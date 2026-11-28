@@ -346,3 +346,64 @@ test("shows published map, information and booking links in the practical event"
   expect(view.getByRole("link", { name: /Открыть ресурс/ })).toHaveAttribute("href", "https://example.com/info");
   expect(view.getByRole("link", { name: /Бронирование/ })).toHaveAttribute("href", "https://example.com/booking");
 });
+
+test("shows the geography in visit order without a nonworking map link", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
+    client_title: "Маршрут", start_date: "2026-11-20", end_date: "2026-11-23", participants: 1,
+    client_note: "Вступление\n\nПолное описание путешествия.",
+    days: ["Токио", "Токио", "Киото", "Токио"].map((city, index) => ({
+      date: `2026-11-${20 + index}`, country: "Япония", city, items: [],
+    })), general_items: [],
+  })));
+  const { container } = render(await Page({ params }));
+  const about = within(within(container).getByRole("heading", { name: "О путешествии" }).closest("section")!);
+  expect(about.getByRole("heading", { name: "География путешествия" })).toBeVisible();
+  expect(about.getByText("Токио — Киото — Токио")).toBeVisible();
+  expect(about.getByText("Япония")).toBeVisible();
+  expect(about.getByText("Полное описание путешествия.")).toBeVisible();
+  expect(about.queryByText("Вступление")).not.toBeInTheDocument();
+  expect(about.queryByRole("link", { name: /карта/i })).not.toBeInTheDocument();
+});
+
+test("omits the geography column when no public geography exists", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
+    client_title: "Маршрут", start_date: "2026-11-20", end_date: "2026-11-20", participants: 1,
+    client_note: "", days: [{ date: "2026-11-20", items: [] }], general_items: [],
+  })));
+  const { container } = render(await Page({ params }));
+  const about = within(within(container).getByRole("heading", { name: "О путешествии" }).closest("section")!);
+  expect(about.queryByRole("heading", { name: "География путешествия" })).not.toBeInTheDocument();
+  expect(about.getByText("Описание путешествия пока не добавлено.")).toBeVisible();
+});
+
+test("does not repeat hero facts when a short note has no geography", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
+    client_title: "Trip", start_date: "2026-11-20", end_date: "2026-11-20", participants: 1,
+    client_note: "Short introduction", days: [], general_items: [],
+  })));
+  const { container } = render(await Page({ params }));
+  const about = within(within(container).getByRole("heading", { name: "\u041e \u043f\u0443\u0442\u0435\u0448\u0435\u0441\u0442\u0432\u0438\u0438" }).closest("section")!);
+  expect(about.queryByText(/2026/)).not.toBeInTheDocument();
+  expect(about.queryByText("Short introduction")).not.toBeInTheDocument();
+  expect(about.queryByText(/\u043f\u043e\u043a\u0430 \u043d\u0435 \u0434\u043e\u0431\u0430\u0432\u043b\u0435\u043d\u043e/)).not.toBeInTheDocument();
+});
+
+test("preserves returning to a country when cities are absent", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
+    client_title: "Trip", start_date: "2026-11-20", end_date: "2026-11-23", participants: 1,
+    days: ["Japan", "Japan", "Korea", "Japan"].map((country, index) => ({ date: `2026-11-${20 + index}`, country, items: [] })), general_items: [],
+  })));
+  const { container } = render(await Page({ params }));
+  expect(within(container).getByText("Japan \u2014 Korea \u2014 Japan")).toBeVisible();
+});
+
+test("keeps a country-only day in a route with cities", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
+    client_title: "Trip", start_date: "2026-11-20", end_date: "2026-11-22", participants: 1,
+    days: [{ date: "2026-11-20", country: "Japan", city: "Tokyo", items: [] },
+      { date: "2026-11-21", country: "Korea", items: [] },
+      { date: "2026-11-22", country: "Japan", city: "Tokyo", items: [] }], general_items: [],
+  })));
+  const { container } = render(await Page({ params }));
+  expect(within(container).getByText("Tokyo \u2014 Korea \u2014 Tokyo")).toBeVisible();
+});

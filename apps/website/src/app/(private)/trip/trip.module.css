@@ -102,17 +102,19 @@
 .modes button { cursor: pointer; color: var(--tc-blue); }
 .modes small { font-size: var(--tc-size-metadata); }
 .about {
-  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
-  column-gap: var(--tc-space-8);
+  display: grid; grid-template-columns: minmax(0, 58fr) minmax(0, 42fr);
+  column-gap: clamp(40px, 4vw, 56px);
   align-items: start;
   padding-block: clamp(44px, 6.3vw, 100px);
 }
+.about[data-geography="false"] { grid-template-columns: minmax(0, 1fr); }
+.about h2 + .aboutCopy { margin-top: var(--tc-space-5); }
+.geography h3 { margin-bottom: var(--tc-space-4); }
 .countries, .chapterHead { font-size: var(--tc-size-caption); font-weight: var(--tc-weight-bold); }
 .destinations { font-size: var(--tc-size-h3); line-height: var(--tc-leading-compact); }
 .countries + .destinations { margin-top: var(--tc-space-2); }
 .aboutCopy, .dayNote, .items p { color: var(--tc-ink); }
 .aboutCopy { max-width: 65ch; }
-.destinations + .aboutCopy, .countries + .aboutCopy { margin-top: var(--tc-space-4); }
 .programme { max-width: 1200px; margin-inline: auto; padding-bottom: var(--tc-space-12); }
 .programme > h2 {
   padding-top: var(--tc-space-8);

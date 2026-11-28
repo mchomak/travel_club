@@ -171,9 +171,10 @@ export function TripItinerary({ trip, photoBase }: { trip: PublicItinerary; phot
   const start = utc(trip.start_date);
   const end = utc(trip.end_date);
   const duration = Math.round((end.getTime() - start.getTime()) / 86_400_000) + 1;
-  const places = trip.days.map(day => day.city?.trim() || day.place?.trim()).filter(Boolean)
-    .filter((place, index, all) => place !== all[index - 1]);
-  const countries = [...new Set(trip.days.map(day => day.country?.trim()).filter(Boolean))];
+  const hasPlaces = trip.days.some(day => day.city?.trim() || day.place?.trim());
+  const places = trip.days.map(day => day.city?.trim() || day.place?.trim() || day.country?.trim() || "")
+    .filter((place, index, all) => place && place !== all[index - 1]);
+  const countries = hasPlaces ? [...new Set(trip.days.map(day => day.country?.trim()).filter(Boolean))] : [];
   const photo = photoFor(trip.cover_photo_id);
   const note = trip.client_note?.trim() || "";
   const [firstParagraph, ...rest] = note.split(/\r?\n\s*\r?\n/);
@@ -208,16 +209,17 @@ export function TripItinerary({ trip, photoBase }: { trip: PublicItinerary; phot
       <button type="button" aria-current={mode === "practical" ? "page" : undefined} onClick={() => setMode("practical")}><Map aria-hidden="true" />Практический план</button>
     </nav>
     {mode === "practical" ? <PracticalPlan trip={trip} /> : <>
-    <section id="about" className={s.about}>
-      <h2>О путешествии</h2>
+    <section id="about" className={s.about} data-geography={Boolean(places.length || countries.length)}>
       <div>
-        {countries.length > 0 && <p className={s.countries}>{countries.join(" · ")}</p>}
-        {places.length > 0 && <p className={s.destinations}>{places.join(" — ")}</p>}
+        <h2>О путешествии</h2>
         {about && <p className={s.aboutCopy}>{about}</p>}
-        {!places.length && !countries.length && !about && <p className={s.aboutCopy}>{intro
-          ? `Поездка с ${date(trip.start_date)}${duration > 1 ? ` по ${date(trip.end_date)}` : ""}.`
-          : "Описание путешествия пока не добавлено."}</p>}
+        {!places.length && !countries.length && !note && <p className={s.aboutCopy}>Описание путешествия пока не добавлено.</p>}
       </div>
+      {(places.length > 0 || countries.length > 0) && <div className={s.geography}>
+        <h3>География путешествия</h3>
+        {countries.length > 0 && <p className={s.countries}>{countries.join(places.length ? " · " : " — ")}</p>}
+        {places.length > 0 && <p className={s.destinations}>{places.join(" — ")}</p>}
+      </div>}
     </section>
     <section id="programme" className={s.programme}>
       <h2>Программа по дням</h2>
