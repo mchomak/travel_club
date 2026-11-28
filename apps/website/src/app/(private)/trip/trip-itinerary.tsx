@@ -151,17 +151,15 @@ export function ItineraryUnavailable() {
 function DayChapter({ day, number, photoBase }: { day: PublicDay; number: number; photoBase?: string }) {
   const photo = photoFor(day.photo_id, photoBase);
   const title = day.title?.trim() || day.city?.trim() || day.place?.trim() || "Программа дня";
-  const places = [...new Set([day.country, day.city, day.place].filter(place => place?.trim() && place !== title))];
   return <section className={s.day} aria-label={`День ${number}`}>
-    <div className={s.chapterHead}>
-      <span className={s.dayNumber}>День <b>{String(number).padStart(2, "0")}</b></span>
-      <time dateTime={day.date}>{date(day.date)}</time>
-    </div>
     <div className={s.chapterBody} data-photo={Boolean(photo)}>
       {photo && <TripPhoto photo={photo} />}
       <div className={s.chapterIntro}>
+        <div className={s.overviewDayHead}>
+          <b>{String(number).padStart(2, "0")}</b>
+          <div><span>День</span><time dateTime={day.date}>{date(day.date)}</time></div>
+        </div>
         <h3>{title}</h3>
-        {places.length > 0 && <p className={s.place}>{places.join(" · ")}</p>}
         {day.client_note?.trim() ? <p className={s.dayNote}>{day.client_note}</p> : <p className={s.empty}>Описание этого дня пока не добавлено.</p>}
       </div>
     </div>

@@ -107,18 +107,19 @@
   align-items: start;
   padding-block: clamp(44px, 6.3vw, 100px);
 }
-.countries, .chapterHead, .place { font-size: var(--tc-size-caption); font-weight: var(--tc-weight-bold); }
+.countries, .chapterHead { font-size: var(--tc-size-caption); font-weight: var(--tc-weight-bold); }
 .destinations { font-size: var(--tc-size-h3); line-height: var(--tc-leading-compact); }
 .countries + .destinations { margin-top: var(--tc-space-2); }
 .aboutCopy, .dayNote, .items p { color: var(--tc-ink); }
 .aboutCopy { max-width: 65ch; }
 .destinations + .aboutCopy, .countries + .aboutCopy { margin-top: var(--tc-space-4); }
+.programme { max-width: 1200px; margin-inline: auto; padding-bottom: var(--tc-space-12); }
 .programme > h2 {
   padding-top: var(--tc-space-8);
   border-top: 1px solid var(--tc-blue);
   margin-bottom: var(--tc-space-8);
 }
-.day { padding-block: var(--tc-space-8) var(--tc-space-12); border-top: 1px solid var(--rule); }
+.day + .day { margin-top: var(--tc-space-16); }
 .chapterHead {
   display: flex; align-items: baseline; justify-content: space-between;
   gap: var(--tc-space-4); margin-bottom: var(--tc-space-5);
@@ -131,17 +132,20 @@
 .chapterBody {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: clamp(32px, 5vw, 80px);
-  align-content: start;
+  column-gap: clamp(40px, 4vw, 56px);
+  align-items: center;
 }
 .dayPhoto { grid-column: 2; grid-row: 1; align-self: start; }
 .day:nth-of-type(even) .dayPhoto { grid-column: 1; }
 .chapterIntro { grid-column: 1; grid-row: 1; }
 .day:nth-of-type(even) .chapterBody[data-photo="true"] .chapterIntro { grid-column: 2; }
 .chapterBody[data-photo="false"] .chapterIntro { grid-column: 1 / -1; }
-.dayPhoto .imageFrame { aspect-ratio: 4 / 3; }
+.overviewDayHead { display: flex; align-items: center; gap: var(--tc-space-3); margin-bottom: var(--tc-space-5); }
+.overviewDayHead > b { color: var(--tc-red); font-size: var(--tc-size-h3); line-height: 1; font-variant-numeric: tabular-nums; }
+.overviewDayHead > div { display: grid; font-size: var(--tc-size-caption); line-height: var(--tc-leading-standard); }
+.overviewDayHead span { font-weight: var(--tc-weight-bold); }
+.dayPhoto .imageFrame { aspect-ratio: 4 / 3; border-radius: 16px; }
 .dayPhoto figcaption { margin-top: var(--tc-space-2); font-size: var(--tc-size-metadata); }
-.place { margin-top: var(--tc-space-2); }
 .dayNote { margin-top: var(--tc-space-4); }
 .items { list-style: none; padding: 0; margin: 0; }
 .items li { border-top: 1px solid var(--rule); padding-block: var(--tc-space-3); }
@@ -223,10 +227,9 @@
   .modes button { display: grid; grid-template-columns: auto 1fr; align-content: center; }
   .modes small { grid-column: 2; text-align: left; line-height: 1; }
   .about { grid-template-columns: minmax(0, 1fr); gap: var(--tc-space-5); }
-  .day { padding-block: var(--tc-space-6) var(--tc-space-8); }
+  .day + .day { margin-top: var(--tc-space-12); }
   .chapterBody { display: flex; flex-direction: column; gap: var(--tc-space-4); }
   .dayPhoto { width: 100%; }
-  .dayPhoto .imageFrame { aspect-ratio: 3 / 2; }
   .general .items { max-width: 100%; }
   .practicalGrid { grid-template-columns: minmax(0, 1fr); gap: var(--tc-space-5); }
   .mapFrame svg { touch-action: pan-y; }

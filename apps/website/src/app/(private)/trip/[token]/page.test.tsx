@@ -56,6 +56,9 @@ test("uses assigned catalogue photos and keeps day events in the practical plan"
   expect(container.innerHTML).not.toContain("untrusted.example");
   const day = within(view.getByRole("region", { name: "День 1" }));
   expect(day.getByText("Day description")).toBeVisible();
+  expect(day.queryByText("Сучжоу")).not.toBeInTheDocument();
+  expect(day.getByText("01").parentElement).toContainElement(day.getByText("20 ноября 2026 г."));
+  expect(day.getByText("Jumbo Jin / Pexels", { selector: "figcaption" })).toBeVisible();
   expect(day.queryByRole("heading", { name: /3$/ })).not.toBeInTheDocument();
   fireEvent.click(view.getByRole("button", { name: "Практический план" }));
   expect(view.getByRole("heading", { name: /5$/ })).toBeVisible();
