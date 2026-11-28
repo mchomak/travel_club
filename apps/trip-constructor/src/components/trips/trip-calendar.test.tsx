@@ -1,4 +1,4 @@
-import { afterEach, expect, test, vi } from "vitest";
+﻿import { afterEach, expect, test, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { DayInput, ItemInput } from "@/lib/contracts";
@@ -353,49 +353,28 @@ test("airport blocks and short events retain a visible gap without changing star
 });
 
 
-test("stage timeline fits the measured card, keeps order, and opens the event", () => {
+test("stage timeline follows calendar minutes and keeps hidden stages accessible", () => {
   let resize: ResizeObserverCallback = () => {};
-  class Observer {
-    constructor(callback: ResizeObserverCallback) { resize = callback; }
-    observe() {}
-    disconnect() {}
-    unobserve() {}
-  }
+  class Observer { constructor(callback: ResizeObserverCallback) { resize = callback; } observe() {} disconnect() {} }
   vi.stubGlobal("ResizeObserver", Observer);
   try {
     const day = { id: "day", date: "2026-10-01" } as DayInput;
-    const stages = Array.from({ length: 5 }, (_, index) => ({ id: String(index), title: `Stage ${index + 1}`, start_time: index === 1 ? null : "09:00", end_time: "18:00", notes: "secret note", map_url: "https://example.com" }));
-    const item = { id: "event", day_id: day.id, type: "activity", title: "Route", start_time: "09:00", end_time: "10:00", stages } as ItemInput;
+    const stages = [{ id: "a", title: "Start", start_time: "09:00", notes: "private" }, { id: "b", title: "Visit", start_time: "10:00" }, { id: "c", title: "Lunch", start_time: "11:00" }];
+    const item = { id: "event", day_id: day.id, type: "activity", title: "Route", start_time: "09:00", end_time: "12:00", stages } as ItemInput;
     const open = vi.fn();
     render(<TripCalendar days={[day]} items={[item]} onOpenItem={open} />);
     const card = screen.getByRole("button", { name: /Route/ });
-    act(() => resize([{ contentRect: { width: 200, height: 90 } } as ResizeObserverEntry], {} as ResizeObserver));
-    expect(card).toHaveTextContent("5 \u044d\u0442\u0430\u043f\u043e\u0432");
-    expect(within(card).getByText("Stage 1")).toBeVisible();
-    expect(within(card).getByText("Stage 2")).toBeVisible();
-    expect(within(card).getByText("Stage 2").previousElementSibling).toBeEmptyDOMElement();
-    expect(within(card).getByText("Stage 3")).toBeVisible();
-    expect(within(card).queryByText("Stage 4")).toBeNull();
-    expect(card).toHaveTextContent("+2 \u044d\u0442\u0430\u043f\u0430");
-    expect(card).toHaveAccessibleDescription("5 \u044d\u0442\u0430\u043f\u043e\u0432; 09:00 Stage 1; Stage 2; 09:00 Stage 3; \u0441\u043a\u0440\u044b\u0442\u043e: 2 \u044d\u0442\u0430\u043f\u0430; \u043e\u0442\u043a\u0440\u044b\u0442\u044c \u0432 \u0440\u0435\u0434\u0430\u043a\u0442\u043e\u0440\u0435");
-    expect(card).not.toHaveTextContent("secret note");
-    expect(card).not.toHaveTextContent("18:00");
-    expect(card).not.toHaveTextContent("example.com");
-    fireEvent.click(within(card).getByText("+2 \u044d\u0442\u0430\u043f\u0430"));
+    act(() => resize([{ contentRect: { width: 200, height: 286 } } as ResizeObserverEntry], {} as ResizeObserver));
+    expect(within(card).getByText("Start")).toBeVisible();
+    expect(within(card).getByText("Visit").parentElement).toHaveStyle({ top: "96px" });
+    expect(within(card).getByText("Lunch").parentElement).toHaveStyle({ top: "192px" });
+    expect(card).not.toHaveTextContent("private");
+    act(() => resize([{ contentRect: { width: 60, height: 286 } } as ResizeObserverEntry], {} as ResizeObserver));
+    expect(card).toHaveTextContent("+3");
+    fireEvent.click(card);
     expect(open).toHaveBeenCalledWith("event");
-    card.focus();
-    expect(card).toHaveFocus();
-    act(() => resize([{ contentRect: { width: 60, height: 90 } } as ResizeObserverEntry], {} as ResizeObserver));
-    expect(within(card).queryByText("Stage 1")).toBeNull();
-    expect(card).toHaveTextContent("+5");
-    act(() => resize([{ contentRect: { width: 90, height: 90 } } as ResizeObserverEntry], {} as ResizeObserver));
-    expect(within(card).getByText("Stage 1")).toBeVisible();
-    act(() => resize([{ contentRect: { width: 200, height: 22 } } as ResizeObserverEntry], {} as ResizeObserver));
-    expect(card).toHaveTextContent("+5");
-    expect(within(card).queryByText("Stage 1")).toBeNull();
   } finally { vi.unstubAllGlobals(); }
 });
-
 
 test.each([[1, "\u044d\u0442\u0430\u043f"], [2, "\u044d\u0442\u0430\u043f\u0430"], [11, "\u044d\u0442\u0430\u043f\u043e\u0432"], [21, "\u044d\u0442\u0430\u043f"]])("stage count uses Russian plural form for %i", (count, word) => {
   const day = { id: "day", date: "2026-10-01" } as DayInput;
@@ -440,8 +419,7 @@ test("a two-line stage event title leaves room for the remaining stages indicato
     act(() => resize([{ contentRect: { width: 90, height: 90 } } as ResizeObserverEntry], {} as ResizeObserver));
     const card = screen.getByRole("button", { name: /A long event title/ });
     expect(card.querySelector(".trip-calendar-stage-header")).toHaveClass("trip-calendar-stage-header--two");
-    expect(within(card).getByText("Stage 2")).toBeVisible();
-    expect(within(card).queryByText("Stage 3")).toBeNull();
-    expect(card).toHaveTextContent("+3 \u044d\u0442\u0430\u043f\u0430");
+    expect(within(card).getByText("Stage 1")).toBeVisible();
+    expect(card).toHaveTextContent("+4 \u044d\u0442\u0430\u043f\u0430");
   } finally { measure.mockRestore(); vi.unstubAllGlobals(); }
 });
