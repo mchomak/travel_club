@@ -407,3 +407,37 @@ test("keeps a country-only day in a route with cities", async () => {
   const { container } = render(await Page({ params }));
   expect(within(container).getByText("Tokyo \u2014 Korea \u2014 Tokyo")).toBeVisible();
 });
+
+test("shows day navigation only for long itineraries and opens the practical plan from the conclusion", async () => {
+  const days = Array.from({ length: 7 }, (_, index) => ({ date: `2028-03-0${index + 1}`, title: `День ${index + 1}`, items: [] }));
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ client_title: "Маршрут", start_date: "2028-03-01", end_date: "2028-03-07", participants: 1, days, general_items: [] })));
+  const { container } = render(await Page({ params }));
+  const view = within(container);
+  const navigation = view.getByRole("navigation", { name: "Переход к дню" });
+  expect(within(navigation).getAllByRole("link")).toHaveLength(7);
+  expect(within(navigation).getByRole("link", { name: "День 7" })).toHaveAttribute("href", "#overview-day-2028-03-07");
+  fireEvent.click(view.getByRole("button", { name: "Открыть практический план" }));
+  expect(view.getByRole("region", { name: "Практический план: день 7" })).toBeVisible();
+});
+
+test("offers the map only when a practical map exists", async () => {
+  const scroll = vi.fn();
+  Element.prototype.scrollIntoView = scroll;
+  const day = { date: "2028-03-01", city: "Осака", items: [{ type: "activity", title: "Парк", map_place: { name: "Парк", latitude: 34.7, longitude: 135.5 } }] };
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ client_title: "Маршрут", start_date: day.date, end_date: day.date, participants: 1, days: [day], general_items: [] })));
+  const { container } = render(await Page({ params }));
+  const view = within(container);
+  expect(view.queryByRole("navigation", { name: "Переход к дню" })).not.toBeInTheDocument();
+  fireEvent.click(view.getByRole("button", { name: "Подробная карта →" }));
+  expect(view.getByText(/Карта дня/)).toBeVisible();
+  expect(scroll).toHaveBeenCalled();
+});
+
+test("returns from the practical plan to the overview", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ client_title: "Маршрут", start_date: "2028-03-01", end_date: "2028-03-01", participants: 1, days: [], general_items: [] })));
+  const { container } = render(await Page({ params }));
+  const view = within(container);
+  fireEvent.click(view.getByRole("button", { name: "Практический план" }));
+  fireEvent.click(view.getByRole("button", { name: "Обзор поездки" }));
+  expect(view.getByRole("heading", { name: "Программа по дням" })).toBeVisible();
+});

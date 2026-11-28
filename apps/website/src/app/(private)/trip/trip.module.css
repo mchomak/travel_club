@@ -7,7 +7,8 @@
   overflow-wrap: anywhere;
 }
 .itinerary { padding-block: clamp(24px, 3vw, 48px) var(--tc-space-16); }
-.itinerary[id], .itinerary section[id] { scroll-margin-top: calc(var(--tc-navigation-height) + var(--tc-space-4)); }
+.itinerary[id] { scroll-margin-top: calc(var(--tc-navigation-height) + var(--tc-space-4)); }
+.itinerary section[id] { scroll-margin-top: calc(var(--tc-navigation-height) + env(safe-area-inset-top, 0px) + 78px); }
 .itinerary :where(h1, h2, h3), .status h1 {
   font-weight: var(--tc-weight-bold);
   letter-spacing: var(--tc-tracking-heading);
@@ -93,6 +94,8 @@
 .calendarMonth { border-top: 1px solid currentColor; padding-top: var(--tc-space-3); }
 
 .modes {
+  position: sticky; top: calc(var(--tc-navigation-height) + env(safe-area-inset-top, 0px)); z-index: 30;
+  background: var(--tc-paper);
   display: flex; flex-wrap: wrap; align-items: stretch;
   gap: 0 var(--tc-space-8);
   border-bottom: 1px solid var(--rule);
@@ -121,6 +124,12 @@
   border-top: 1px solid var(--tc-blue);
   margin-bottom: var(--tc-space-8);
 }
+.dayNavigation { display: flex; flex-wrap: wrap; gap: var(--tc-space-2); margin-bottom: var(--tc-space-8); }
+.dayNavigation a { display: grid; place-items: center; min-width: 44px; min-height: 44px; text-decoration: underline; text-underline-offset: .2em; }
+.itinerary section.day[id], .itinerary .mapTarget { scroll-margin-top: calc(var(--tc-navigation-height) + env(safe-area-inset-top, 0px) + 78px); }
+.textAction, .primaryAction { cursor: pointer; min-height: 44px; text-decoration: underline; text-underline-offset: .2em; }
+.textAction { margin-top: var(--tc-space-3); }
+.primaryAction { font-weight: var(--tc-weight-bold); }
 .day + .day { margin-top: var(--tc-space-16); }
 .chapterHead {
   display: flex; align-items: baseline; justify-content: space-between;
@@ -224,9 +233,9 @@
   .coverPhoto { grid-row: 1; min-height: 0; aspect-ratio: 16 / 10; }
   .calendar { display: none; }
   .coverFacts, .coverLinks { margin-top: var(--tc-space-5); }
-  .modes { gap: 0 var(--tc-space-4); }
+  .modes { gap: 0; flex-wrap: nowrap; }
   .modes a, .modes button { gap: var(--tc-space-1); font-size: var(--tc-size-cta); }
-  .modes button { display: grid; grid-template-columns: auto 1fr; align-content: center; }
+  .modes button { display: grid; grid-template-columns: auto 1fr; align-content: center; flex: 1 1 50%; min-width: 0; }
   .modes small { grid-column: 2; text-align: left; line-height: 1; }
   .about { grid-template-columns: minmax(0, 1fr); gap: var(--tc-space-5); }
   .day + .day { margin-top: var(--tc-space-12); }
@@ -239,7 +248,7 @@
 }
 @media print {
   :global(body):has(.itinerary) :global(header[data-design-section]),
-  :global(body):has(.itinerary) :global(footer), .modes, .end, .cover .coverAction { display: none; }
+  :global(body):has(.itinerary) :global(footer), .modes, .end, .dayNavigation, .textAction, .cover .coverAction { display: none; }
   .itinerary { width: 100%; padding: 0; }
   .cover { display: block; color: var(--tc-ink); background: transparent; }
   .coverCopy { padding: 0; }

@@ -27,7 +27,7 @@ test.afterAll(async () => { if (backend?.listening) await new Promise<void>((res
 
 test("public itinerary works at desktop and mobile widths with isolated fixture data", async ({ page, context }, testInfo) => {
   await context.grantPermissions(["clipboard-write", "clipboard-read"]);
-  for (const viewport of [{ width: 1440, height: 900 }, { width: 320, height: 800 }]) {
+  for (const viewport of [{ width: 1280, height: 800 }, { width: 1366, height: 768 }, { width: 1440, height: 900 }, { width: 1920, height: 1080 }, { width: 768, height: 1024 }, { width: 390, height: 844 }, { width: 320, height: 800 }]) {
     await page.setViewportSize(viewport);
     await page.goto(`/trip/${token}`);
     await expect(page.getByRole("heading", { name: "Путешествие по Японии" })).toBeVisible();

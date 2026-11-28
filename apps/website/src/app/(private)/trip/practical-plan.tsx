@@ -35,6 +35,14 @@ function pointsFor(day: PublicDay, days: PublicDay[]): Point[] {
   return entries.map((entry, index) => ({ ...entry.place, item: entry.item, source: entry.source, number: index + 1 }));
 }
 
+export function firstMapDay(trip: PublicItinerary): number | null {
+  const index = trip.days.findIndex(day => {
+    const hotels = trip.general_items.filter(item => item.type === "hotel" && (item.check_in === day.date || item.check_out === day.date));
+    return pointsFor({ ...day, items: [...day.items, ...hotels] }, trip.days).length > 0;
+  });
+  return index < 0 ? null : index;
+}
+
 function safeUrl(value?: string | null) {
   try {
     const url = new URL(value || "");
@@ -161,7 +169,7 @@ function Event({ item, day, numbers, showPlaces = false, selected = false, selec
   </li>;
 }
 
-function PracticalDay({ day, days, generalItems, number }: { day: PublicDay; days: PublicDay[]; generalItems: PublicItem[]; number: number }) {
+function PracticalDay({ day, days, generalItems, number, mapTarget }: { day: PublicDay; days: PublicDay[]; generalItems: PublicItem[]; number: number; mapTarget: boolean }) {
   const [selected, setSelected] = useState<PublicItem | null>(null);
   const hotels = generalItems.filter(item => item.type === "hotel" && (item.check_in === day.date || item.check_out === day.date));
   const items = [...day.items, ...hotels];
@@ -182,7 +190,7 @@ function PracticalDay({ day, days, generalItems, number }: { day: PublicDay; day
     {places.length > 0 && <p className={s.place}>{places.join(" · ")}</p>}
     {day.client_note && <p className={s.dayNote}>{day.client_note}</p>}
     <div className={s.practicalGrid}>
-      <DayMap points={points} selected={selected} select={setSelected} />
+      <div className={s.mapTarget} id={mapTarget ? "practical-map" : undefined}><DayMap points={points} selected={selected} select={setSelected} /></div>
       {events.length ? <ol className={s.practicalEvents}>{events.map((event, index) => event.arrival
         ? <li key={index} className={s.practicalEvent} data-selected={selected === event.item}><div className={s.eventNumbers}>{points.filter(point => point.item === null && point.source === event.item).map(point => <span key={point.number}>{point.number}</span>)}</div><div><h4><button type="button" className={s.eventSelect} aria-pressed={selected === event.item} onClick={() => setSelected(event.item)}>Прибытие: {event.item.title}</button></h4>{event.item.end_time && <p className={s.eventTime}>{localTime(event.item.end_time, sameFlightOffset(event.item) ? null : event.item.arrival_utc_offset_minutes)}</p>}{event.item.map_end_place?.name && <p>{event.item.map_end_place.name}</p>}</div></li>
         : <Event key={index} item={event.item} day={day.date} numbers={points.filter(point => point.item === event.index).map(point => point.number)} selected={selected === event.item} select={() => setSelected(event.item)} />)}</ol> : <p className={s.empty}>Программа этого дня пока не заполнена.</p>}
@@ -191,9 +199,10 @@ function PracticalDay({ day, days, generalItems, number }: { day: PublicDay; day
 }
 
 export function PracticalPlan({ trip }: { trip: PublicItinerary }) {
+  const mapDay = firstMapDay(trip);
   return <section className={s.practical} aria-label="Практический план">
     <h2>Практический план</h2>
-    {trip.days.map((day, index) => <PracticalDay key={day.date} day={day} days={trip.days} generalItems={trip.general_items} number={index + 1} />)}
+    {trip.days.map((day, index) => <PracticalDay key={day.date} day={day} days={trip.days} generalItems={trip.general_items} number={index + 1} mapTarget={index === mapDay} />)}
     {!trip.days.length && <p className={s.empty}>Программа по дням пока не заполнена.</p>}
     {trip.general_items.some(item => item.type !== "hotel" || !trip.days.some(day => item.check_in === day.date || item.check_out === day.date)) && <section className={s.general}><h3>В течение поездки</h3><ol className={s.practicalEvents}>{trip.general_items.filter(item => item.type !== "hotel" || !trip.days.some(day => item.check_in === day.date || item.check_out === day.date)).map((item, index) => <Event key={index} item={item} numbers={[]} showPlaces />)}</ol></section>}
   </section>;
