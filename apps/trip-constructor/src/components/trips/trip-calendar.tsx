@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import { Pencil } from "lucide-react";
-import type { Calculation, DayInput, ItemInput, ItemType } from "@/lib/contracts";
+import type { Calculation, DayInput, EventStage, ItemInput, ItemType } from "@/lib/contracts";
 import { buildCalendarEntries, type AirportKind } from "@/lib/calendar";
 import { minuteOfTime, moveEvent, moveHotel, selectionRange, timeOfMinute } from "@/lib/calendar-interaction";
 
@@ -74,8 +74,52 @@ type Gesture = { kind: "create" | "event" | "hotel"; pointerId: number; pointerT
 
 function eventCount(count: number): string { return `${count} ${count % 10 === 1 && count % 100 !== 11 ? "событие" : [2, 3, 4].includes(count % 10) && ![12, 13, 14].includes(count % 100) ? "события" : "событий"}`; }
 
+
+function stageCount(count: number): string {
+  const word = count % 10 === 1 && count % 100 !== 11 ? "этап" : [2, 3, 4].includes(count % 10) && ![12, 13, 14].includes(count % 100) ? "этапа" : "этапов";
+  return `${count} ${word}`;
+}
+
+function StageCardContent({ title, time, stages, descriptionId }: { title: string; time: string; stages: EventStage[]; descriptionId: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const titleMeasureRef = useRef<HTMLSpanElement>(null);
+  const [size, setSize] = useState({ width: 0, height: 0, titleWidth: 0 });
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const update = (width: number, height: number) => {
+      const titleWidth = titleMeasureRef.current?.scrollWidth ?? 0;
+      setSize(previous => previous.width === width && previous.height === height && previous.titleWidth === titleWidth ? previous : { width, height, titleWidth });
+    };
+    const rect = element.getBoundingClientRect();
+    update(rect.width, rect.height);
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(entries => {
+      const entry = entries[0];
+      if (entry) update(entry.contentRect.width, entry.contentRect.height);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [title]);
+  const compact = size.height < 30;
+  const twoLineTitle = !compact && size.height >= 60 && size.titleWidth > size.width;
+  const headerHeight = twoLineTitle ? 30 : 15;
+  const slots = size.width >= 75 && !compact ? Math.max(0, Math.floor((size.height - headerHeight - 15) / 15)) : 0;
+  const visible = slots >= stages.length ? stages.length : Math.max(0, slots - 1);
+  const hidden = stages.length - visible;
+  return <div ref={ref} className="trip-calendar-stage-content">
+    <span id={descriptionId} className="trip-calendar-stage-description">{stageCount(stages.length)}{stages.slice(0, visible).map(stage => `; ${stage.start_time ? `${stage.start_time} ` : ""}${stage.title}`).join("")}{hidden > 0 ? `; скрыто: ${stageCount(hidden)}; открыть в редакторе` : ""}</span>
+    <span ref={titleMeasureRef} aria-hidden="true" className="trip-calendar-stage-measure">{title}</span>
+    <div className={`trip-calendar-stage-header${twoLineTitle ? " trip-calendar-stage-header--two" : ""}`}><strong>{compact ? `${title} · ${time}` : title}</strong>{compact && <span>+{stages.length}</span>}</div>
+    {!compact && <div className="trip-calendar-stage-meta"><span>{size.width < 160 ? time.replaceAll(" — ", "–") : time}</span><span>{slots === 0 ? "+" : ""}{size.width < 160 ? stages.length : stageCount(stages.length)}</span></div>}
+    {stages.slice(0, visible).map(stage => <div className="trip-calendar-stage-row" key={stage.id}><span className="trip-calendar-stage-time">{stage.start_time || ""}</span><span>{stage.title}</span></div>)}
+    {!compact && slots > 0 && hidden > 0 && <div className="trip-calendar-stage-more">+{stageCount(hidden)}</div>}
+  </div>;
+}
+
 /** Responsive calendar with local wall-clock positioning and date-only hotel spans. */
 export function TripCalendar({ days, items, calculation, baseCurrency, onOpenItem, onOpenAirport, onCreateRange, onMoveItem, onMoveHotel, onEditDay, onSelectDate, selectedDayId, visibleDayId, title, accessibleLabel = "Календарь поездки", selectedItemId, onSelectItem }: TripCalendarProps) {
+  const calendarId = useId();
   const orderedDays = useMemo(() => [...days].sort((a, b) => a.date.localeCompare(b.date)), [days]);
   const [pageSize, setPageSize] = useState(7);
   const [pageStart, setPageStart] = useState(0);
@@ -262,13 +306,13 @@ export function TripCalendar({ days, items, calculation, baseCurrency, onOpenIte
               if (event.kind !== "event") return null;
               const color = colors[event.itemType];
               const stages = items.find(item => item.id === event.itemId)?.stages ?? [];
+              const descriptionId = `stage-description-${calendarId}-${event.itemId}-${event.date}-${event.endpoint ?? "interval"}`;
               const displayTime = event.endpoint ? `${event.endpoint === "departure" ? "Отправление" : "Прибытие"} ${timeOf(event.startMinute)}` : `${timeOf(event.startMinute)} — ${timeOf(event.endMinute)}`;
               return <button type="button" key={`${event.itemId}-${event.date}-${event.endpoint ?? "interval"}`} className={`trip-calendar-event trip-calendar-${event.itemType} trip-calendar-${priority(event.itemType)}`} onPointerDown={pointer => {
                 pointer.stopPropagation();
                 begin(pointer, { kind: "event", dayId: day.id, anchorMinute: minuteAt(day.id, pointer.clientY), itemId: event.itemId, segmentDate: event.date });
-              }} aria-pressed={selectedItemId == null ? undefined : selectedItemId === event.itemId} onClick={() => open(event.itemId)} aria-label={`Открыть ${labels[event.itemType].toLowerCase()} ${event.title}, ${event.date}, ${displayTime}`} title={`${event.title}, ${event.date}, ${displayTime}`} style={{ position: "absolute", top: cardTop(event.startMinute), height: cardHeight(event.startMinute, event.endMinute), left: `calc(${event.lane / event.laneCount * 100}% + 2px)`, width: `calc(${100 / event.laneCount}% - 4px)`, zIndex: 1, overflow: "hidden", padding: "0 4px", textAlign: "left", color: "#fff", background: color.background, border: 0, boxShadow: `inset 0 0 0 1px ${color.border}`, outline: selectedItemId === event.itemId ? "2px solid #f7d179" : undefined, outlineOffset: -2, borderRadius: 5, fontSize: 11, touchAction: touchSelect ? "none" : "auto", opacity: gesture?.kind === "event" && gesture.itemId === event.itemId && gesture.dragged ? .55 : 1 }}>
-                {cardHeight(event.startMinute, event.endMinute) < 32 ? <strong>{event.title} · {displayTime}</strong> : <><strong>{event.title}</strong><span style={{ display: "block" }}>{displayTime} · {labels[event.itemType]}</span></>}
-                {stages.length > 0 && <div className="trip-calendar-stages">{stages.map(stage => <div className="trip-calendar-stage" key={stage.id}><strong>{stage.title}</strong>{(stage.start_time || stage.end_time) && <span>{[stage.start_time, stage.end_time].filter(Boolean).join(" — ")}</span>}{stage.notes && <span>{stage.notes}</span>}</div>)}</div>}
+              }} aria-describedby={stages.length ? descriptionId : undefined} aria-pressed={selectedItemId == null ? undefined : selectedItemId === event.itemId} onClick={() => open(event.itemId)} aria-label={`Открыть ${labels[event.itemType].toLowerCase()} ${event.title}, ${event.date}, ${displayTime}`} title={`${event.title}, ${event.date}, ${displayTime}`} style={{ position: "absolute", top: cardTop(event.startMinute), height: cardHeight(event.startMinute, event.endMinute), left: `calc(${event.lane / event.laneCount * 100}% + 2px)`, width: `calc(${100 / event.laneCount}% - 4px)`, zIndex: 1, overflow: "hidden", padding: "0 4px", textAlign: "left", color: "#fff", background: color.background, border: 0, boxShadow: `inset 0 0 0 1px ${color.border}`, outline: selectedItemId === event.itemId ? "2px solid #f7d179" : undefined, outlineOffset: -2, borderRadius: 5, fontSize: 11, touchAction: touchSelect ? "none" : "auto", opacity: gesture?.kind === "event" && gesture.itemId === event.itemId && gesture.dragged ? .55 : 1 }}>
+                {stages.length > 0 ? <StageCardContent title={event.title} time={displayTime} stages={stages} descriptionId={descriptionId} /> : cardHeight(event.startMinute, event.endMinute) < 32 ? <strong>{event.title} · {displayTime}</strong> : <><strong>{event.title}</strong><span style={{ display: "block" }}>{displayTime} · {labels[event.itemType]}</span></>}
               </button>;
             })}
             {visualEntries.filter(block => block.kind === "airport" && block.date === day.date).map(block => {
