@@ -280,18 +280,74 @@ test("calendar buttons open both overnight segments and navigate to later dates"
 });
 
 
-test("short neighboring events have separate visual lanes and retain their details", () => {
+test("short and touching events follow their time positions without parallel lanes", () => {
   const day = { id: "day-0", date: "2026-10-01" } as DayInput;
   const items = [
-    { id: "a", day_id: day.id, type: "activity", title: "Museum", start_time: "09:00", end_time: "09:15" },
-    { id: "b", day_id: day.id, type: "meal", title: "Lunch", start_time: "09:15", end_time: "09:30" },
+    { id: "a", day_id: day.id, type: "activity", title: "Museum", start_time: "05:00", end_time: "05:06" },
+    { id: "b", day_id: day.id, type: "meal", title: "Lunch", start_time: "05:15", end_time: "05:30" },
+    { id: "c", day_id: day.id, type: "activity", title: "Walk", start_time: "05:30", end_time: "06:00" },
+    { id: "d", day_id: day.id, type: "activity", title: "Late", start_time: "23:55", end_time: "00:00" },
   ] as ItemInput[];
   render(<TripCalendar days={[day]} items={items} onOpenItem={vi.fn()} />);
-  const activity = screen.getByRole("button", { name: /Museum/ });
-  const meal = screen.getByRole("button", { name: /Lunch/ });
-  expect(activity).toHaveTextContent("09:00");
-  expect(meal).toHaveTextContent("09:15");
-  expect(activity.style.left).not.toBe(meal.style.left);
-  expect(activity).toHaveClass("trip-calendar-primary");
-  expect(meal).toHaveClass("trip-calendar-secondary");
+  const museum = screen.getByRole("button", { name: /Museum/ });
+  const lunch = screen.getByRole("button", { name: /Lunch/ });
+  const walk = screen.getByRole("button", { name: /Walk/ });
+  const late = screen.getByRole("button", { name: /Late/ });
+  expect(museum.style.left).toBe(lunch.style.left);
+  expect(lunch.style.left).toBe(walk.style.left);
+  expect(museum.style.width).toBe(lunch.style.width);
+  expect(museum.style.top).toBe("480px");
+  expect(museum.style.height).toBe(lunch.style.height);
+  expect(lunch.style.top).toBe("504px");
+  expect(lunch.style.height).toBe("22px");
+  expect(parseFloat(walk.style.top) - (parseFloat(lunch.style.top) + parseFloat(lunch.style.height))).toBe(2);
+  expect(walk.style.top).toBe("528px");
+  expect(late.style.top).toBe("2296px");
+  expect(late.style.height).toBe("22px");
+  expect(museum).toHaveAccessibleName(/05:00.*05:06/);
+  expect(museum).toHaveAttribute("title", expect.stringMatching(/Museum.*05:00.*05:06/));
+});
+
+test("visually overlapping short events occupy separate lanes without changing their start or displayed times", () => {
+  const day = { id: "day-0", date: "2026-10-01" } as DayInput;
+  const items = [
+    { id: "a", day_id: day.id, type: "transfer", title: "Transfer", start_time: "09:30", end_time: "09:36" },
+    { id: "b", day_id: day.id, type: "activity", title: "Walk", start_time: "09:40", end_time: "10:00" },
+  ] as ItemInput[];
+  render(<TripCalendar days={[day]} items={items} onOpenItem={vi.fn()} />);
+  const transfer = screen.getByRole("button", { name: /Transfer/ });
+  const walk = screen.getByRole("button", { name: /Walk/ });
+  expect(transfer.style.top).toBe("912px");
+  expect(walk.style.top).toBe("928px");
+  expect(transfer.style.height).toBe("22px");
+  expect(transfer.style.left).not.toBe(walk.style.left);
+  expect(transfer).toHaveAccessibleName(/09:30.*09:36/);
+  expect(transfer).toHaveTextContent(/Transfer.*09:30.*09:36/);
+});
+
+test("genuinely overlapping short events use separate lanes", () => {
+  const day = { id: "day-0", date: "2026-10-01" } as DayInput;
+  const items = [
+    { id: "a", day_id: day.id, type: "activity", title: "Museum", start_time: "05:00", end_time: "05:06" },
+    { id: "b", day_id: day.id, type: "meal", title: "Lunch", start_time: "05:05", end_time: "05:15" },
+  ] as ItemInput[];
+  render(<TripCalendar days={[day]} items={items} onOpenItem={vi.fn()} />);
+  expect(screen.getByRole("button", { name: /Museum/ }).style.left).not.toBe(screen.getByRole("button", { name: /Lunch/ }).style.left);
+});
+
+
+test("airport blocks and short events retain a visible gap without changing start times", () => {
+  const day = { id: "day-0", date: "2026-10-01" } as DayInput;
+  const items = [
+    { id: "flight", day_id: day.id, type: "flight", title: "Flight", start_time: "05:15", end_time: "06:00", airport_before_minutes: 15, airport_after_minutes: 0 },
+    { id: "brief", day_id: day.id, type: "activity", title: "Brief", start_time: "06:00", end_time: "06:01" },
+  ] as ItemInput[];
+  render(<TripCalendar days={[day]} items={items} onOpenItem={vi.fn()} />);
+  const airport = screen.getByRole("button", { name: /Flight.*05:00.*05:15/ });
+  const flight = screen.getByRole("button", { name: /Flight.*05:15.*06:00/ });
+  const brief = screen.getByRole("button", { name: /Brief/ });
+  expect(airport.style.top).toBe("480px");
+  expect(parseFloat(flight.style.top) - (parseFloat(airport.style.top) + parseFloat(airport.style.height))).toBe(2);
+  expect(parseFloat(brief.style.height)).toBeGreaterThan(0);
+  expect(brief).toHaveAttribute("title", expect.stringMatching(/Brief.*06:00.*06:01/));
 });

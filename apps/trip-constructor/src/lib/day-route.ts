@@ -13,8 +13,6 @@ export interface RouteLeg {
   kind: "connection" | "scheduled"; itemId?: string;
   departureDate?: string; arrivalDate?: string;
   departureTime?: string | null; arrivalTime?: string | null;
-  /** Original sources for a saved local auto transfer; itemId identifies its calendar item. */
-  sourceFromKey?: string; sourceToKey?: string;
 }
 export interface BoundaryResolution {
   source: "manual" | "hotel" | "overnight" | "transit" | "ambiguous" | "none";
@@ -63,7 +61,8 @@ export function buildDayRoute(trip: TripInput, dayId: string): DayRoutePlan {
   const day = trip.days.find(day => day.id === dayId);
   if (!day) return { nodes: [], legs: [], start: missingBoundary(), end: missingBoundary(), warnings: ["День не найден"] };
   const hotels = trip.items.filter(item => item.type === "hotel" && item.check_in && item.check_out && item.check_out > item.check_in);
-  const scheduledItems = trip.items.filter(isRouteEvent).map(item => ({ item, schedule: scheduleOf(trip, item) }));
+  // Generated transfers annotate an existing connection; they are not additional stops.
+  const scheduledItems = trip.items.filter(item => !item.auto_transfer && isRouteEvent(item)).map(item => ({ item, schedule: scheduleOf(trip, item) }));
   const resolveBoundary = (side: "start" | "end"): BoundaryResolution => {
     const transit = scheduledItems.filter(({ item, schedule }) => isTransport(item) && schedule?.overnight && schedule.startDate < day.date && day.date < schedule.endDate)
       .sort((a, b) => itemOrder(a.item, b.item)).map(({ item }) => ({ key: `item:${item.id}:transit`, itemId: item.id, label: `В пути · ${item.title}`, place: null }));
@@ -104,9 +103,8 @@ export function buildDayRoute(trip: TripInput, dayId: string): DayRoutePlan {
       ...(schedule.endDate === day.date && (isTransport(item) || schedule.overnight || item.map_end_place) ? [arrival] : []),
     ];
     if (localNodes.length) eventGroups.push({ item, time: localNodes[0].time, nodes: localNodes });
-    if (isTransport(item) && (schedule.startDate <= schedule.endDate ? schedule.startDate <= day.date && schedule.endDate >= day.date : schedule.endDate <= day.date && schedule.startDate >= day.date) && (!item.auto_transfer || schedule.startDate === day.date)) scheduledLegs.push({
-      key: `${departure.key}>${arrival.key}`, from: departure, to: arrival, mode: item.auto_transfer?.mode ?? "transit", kind: item.auto_transfer ? "connection" : "scheduled", itemId: item.id,
-      ...(item.auto_transfer ? { sourceFromKey: item.auto_transfer.from_key, sourceToKey: item.auto_transfer.to_key } : {}),
+    if (isTransport(item) && (schedule.startDate <= schedule.endDate ? schedule.startDate <= day.date && schedule.endDate >= day.date : schedule.endDate <= day.date && schedule.startDate >= day.date)) scheduledLegs.push({
+      key: `${departure.key}>${arrival.key}`, from: departure, to: arrival, mode: "transit", kind: "scheduled", itemId: item.id,
       departureDate: schedule.startDate, arrivalDate: schedule.endDate, departureTime: schedule.startTime, arrivalTime: schedule.endTime,
     });
   }

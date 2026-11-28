@@ -8,19 +8,18 @@ import { buildCalendarEntries, type AirportKind } from "@/lib/calendar";
 import { minuteOfTime, moveEvent, moveHotel, selectionRange, timeOfMinute } from "@/lib/calendar-interaction";
 
 const HOUR_HEIGHT = 96;
-const CARD_HEIGHT = 54;
-const DAY_HEIGHT = 24 * HOUR_HEIGHT;
-const cardTop = (minute: number) => Math.min(minute / 60 * HOUR_HEIGHT + 2, DAY_HEIGHT - CARD_HEIGHT);
-const cardHeight = (start: number, end: number) => Math.min(Math.max(CARD_HEIGHT, (end - start) / 60 * HOUR_HEIGHT - 4), DAY_HEIGHT - cardTop(start));
+const cardTop = (minute: number) => minute / 60 * HOUR_HEIGHT;
+// Leave a two-pixel gap while giving short events the height of 15 minutes.
+const cardHeight = (start: number, end: number) => Math.max(15, end - start) / 60 * HOUR_HEIGHT - 2;
 
-// Short intervals still need enough room for complete lines of text.
+// Lanes are visual only: the underlying schedule retains its real duration.
 function visualLanes<T extends { date: string; startMinute: number; endMinute: number; lane: number; laneCount: number }>(entries: T[]): T[] {
   const result = entries.map(entry => ({ ...entry })).sort((a, b) => a.date.localeCompare(b.date) || a.startMinute - b.startMinute || b.endMinute - a.endMinute);
   let group: T[] = [], active: T[] = [], date = "";
   const finish = () => { const count = Math.max(1, ...group.map(entry => entry.lane + 1)); group.forEach(entry => { entry.laneCount = count; }); group = []; };
   for (const entry of result) {
     if (entry.date !== date) { finish(); active = []; date = entry.date; }
-    active = active.filter(previous => cardTop(previous.startMinute) + cardHeight(previous.startMinute, previous.endMinute) + 4 > cardTop(entry.startMinute));
+    active = active.filter(previous => cardTop(previous.startMinute) + cardHeight(previous.startMinute, previous.endMinute) > cardTop(entry.startMinute));
     if (!active.length && group.length) finish();
     const occupied = new Set(active.map(previous => previous.lane));
     entry.lane = 0;
@@ -30,6 +29,7 @@ function visualLanes<T extends { date: string; startMinute: number; endMinute: n
   finish();
   return result;
 }
+
 const priority = (type: ItemType) => type === "transfer" || type === "meal" ? "secondary" : type === "insurance" || type === "other" ? "tertiary" : "primary";
 const labels: Record<ItemType, string> = {
   flight: "Перелёт", train_bus: "Поезд или автобус", transfer: "Трансфер", hotel: "Отель",
@@ -241,7 +241,7 @@ export function TripCalendar({ days, items, calculation, baseCurrency, onOpenIte
           })()}</div>)}
         </div>}
         </div>
-        <div className="trip-calendar-body" style={gridStyle}>
+        <div className="trip-calendar-body" style={{ ...gridStyle, paddingBottom: 22 }}>
           <div className="trip-calendar-hours" aria-hidden="true" style={{ height: 24 * HOUR_HEIGHT, position: "relative", color: "#b6cad9", fontSize: 11 }}>
             {Array.from({ length: 24 }, (_, hour) => <span key={hour} style={{ position: "absolute", top: hour * HOUR_HEIGHT, right: 8, lineHeight: "14px" }}>{timeOf(hour * 60)}</span>)}
           </div>
@@ -266,16 +266,16 @@ export function TripCalendar({ days, items, calculation, baseCurrency, onOpenIte
               return <button type="button" key={`${event.itemId}-${event.date}-${event.endpoint ?? "interval"}`} className={`trip-calendar-event trip-calendar-${event.itemType} trip-calendar-${priority(event.itemType)}`} onPointerDown={pointer => {
                 pointer.stopPropagation();
                 begin(pointer, { kind: "event", dayId: day.id, anchorMinute: minuteAt(day.id, pointer.clientY), itemId: event.itemId, segmentDate: event.date });
-              }} aria-pressed={selectedItemId == null ? undefined : selectedItemId === event.itemId} onClick={() => open(event.itemId)} aria-label={`Открыть ${labels[event.itemType].toLowerCase()} ${event.title}, ${event.date}, ${displayTime}`} style={{ position: "absolute", top: cardTop(event.startMinute), height: cardHeight(event.startMinute, event.endMinute), left: `calc(${event.lane / event.laneCount * 100}% + 2px)`, width: `calc(${100 / event.laneCount}% - 4px)`, zIndex: 1, overflow: "hidden", padding: "2px 4px", textAlign: "left", color: "#fff", background: color.background, border: `1px solid ${color.border}`, outline: selectedItemId === event.itemId ? "2px solid #f7d179" : undefined, outlineOffset: -2, borderRadius: 5, fontSize: 11, touchAction: touchSelect ? "none" : "auto", opacity: gesture?.kind === "event" && gesture.itemId === event.itemId && gesture.dragged ? .55 : 1 }}>
-                <strong>{event.title}</strong><span style={{ display: "block" }}>{displayTime} · {labels[event.itemType]}</span>
+              }} aria-pressed={selectedItemId == null ? undefined : selectedItemId === event.itemId} onClick={() => open(event.itemId)} aria-label={`Открыть ${labels[event.itemType].toLowerCase()} ${event.title}, ${event.date}, ${displayTime}`} title={`${event.title}, ${event.date}, ${displayTime}`} style={{ position: "absolute", top: cardTop(event.startMinute), height: cardHeight(event.startMinute, event.endMinute), left: `calc(${event.lane / event.laneCount * 100}% + 2px)`, width: `calc(${100 / event.laneCount}% - 4px)`, zIndex: 1, overflow: "hidden", padding: "0 4px", textAlign: "left", color: "#fff", background: color.background, border: 0, boxShadow: `inset 0 0 0 1px ${color.border}`, outline: selectedItemId === event.itemId ? "2px solid #f7d179" : undefined, outlineOffset: -2, borderRadius: 5, fontSize: 11, touchAction: touchSelect ? "none" : "auto", opacity: gesture?.kind === "event" && gesture.itemId === event.itemId && gesture.dragged ? .55 : 1 }}>
+                {cardHeight(event.startMinute, event.endMinute) < 32 ? <strong>{event.title} · {displayTime}</strong> : <><strong>{event.title}</strong><span style={{ display: "block" }}>{displayTime} · {labels[event.itemType]}</span></>}
                 {stages.length > 0 && <div className="trip-calendar-stages">{stages.map(stage => <div className="trip-calendar-stage" key={stage.id}><strong>{stage.title}</strong>{(stage.start_time || stage.end_time) && <span>{[stage.start_time, stage.end_time].filter(Boolean).join(" — ")}</span>}{stage.notes && <span>{stage.notes}</span>}</div>)}</div>}
               </button>;
             })}
             {visualEntries.filter(block => block.kind === "airport" && block.date === day.date).map(block => {
               if (block.kind !== "airport") return null;
               const name = block.airportKind === "before" ? "Приезд в аэропорт" : "Выход из аэропорта";
-              return <button type="button" key={`${block.itemId}-${block.airportKind}-${block.date}`} className="trip-calendar-airport" onPointerDown={pointer => pointer.stopPropagation()} onClick={() => { onSelectItem?.(block.itemId); onOpenAirport?.(block.itemId, block.airportKind); }} aria-label={`Настроить ${name.toLowerCase()}: ${block.title}, ${block.date}, ${timeOf(block.startMinute)} — ${timeOf(block.endMinute)}`} style={{ position: "absolute", top: cardTop(block.startMinute), height: cardHeight(block.startMinute, block.endMinute), left: `calc(${block.lane / block.laneCount * 100}% + 2px)`, width: `calc(${100 / block.laneCount}% - 4px)`, zIndex: 1, overflow: "hidden", padding: "2px 4px", textAlign: "left", color: "#e6f3ff", background: "#24405b", border: "1px dashed #8bb9dc", borderRadius: 5, fontSize: 11 }}>
-                <strong>{name}</strong><span style={{ display: "block" }}>{timeOf(block.startMinute)}–{timeOf(block.endMinute)} · {block.title}</span>
+              return <button type="button" key={`${block.itemId}-${block.airportKind}-${block.date}`} className="trip-calendar-airport" onPointerDown={pointer => pointer.stopPropagation()} onClick={() => { onSelectItem?.(block.itemId); onOpenAirport?.(block.itemId, block.airportKind); }} aria-label={`Настроить ${name.toLowerCase()}: ${block.title}, ${block.date}, ${timeOf(block.startMinute)} — ${timeOf(block.endMinute)}`} title={`${name}: ${block.title}, ${block.date}, ${timeOf(block.startMinute)} - ${timeOf(block.endMinute)}`} style={{ position: "absolute", top: cardTop(block.startMinute), height: cardHeight(block.startMinute, block.endMinute), left: `calc(${block.lane / block.laneCount * 100}% + 2px)`, width: `calc(${100 / block.laneCount}% - 4px)`, zIndex: 1, overflow: "hidden", padding: "0 4px", textAlign: "left", color: "#e6f3ff", background: "#24405b", border: 0, outline: "1px dashed #8bb9dc", outlineOffset: -1, borderRadius: 5, fontSize: 11 }}>
+                {cardHeight(block.startMinute, block.endMinute) < 32 ? <strong>{name} · {timeOf(block.startMinute)}–{timeOf(block.endMinute)}</strong> : <><strong>{name}</strong><span style={{ display: "block" }}>{timeOf(block.startMinute)}–{timeOf(block.endMinute)} · {block.title}</span></>}
               </button>;
             })}
             {entries.markers.filter(marker => marker.date === day.date).map(marker => <button type="button" key={`${marker.itemId}-${marker.kind}`} className={`trip-calendar-marker trip-calendar-${marker.kind}`} aria-pressed={selectedItemId == null ? undefined : selectedItemId === marker.itemId} onClick={() => open(marker.itemId)} aria-label={`Открыть отель ${marker.title}: ${marker.kind === "check-in" ? "заезд" : "выезд"} в ${timeOf(marker.minute)}`} style={{ position: "absolute", top: marker.minute / 60 * HOUR_HEIGHT, right: 2, zIndex: 2, maxWidth: "95%", padding: "2px 5px", border: "1px solid #80d9c6", borderRadius: 4, background: "#255d58", color: "#fff", fontSize: 11 }}>

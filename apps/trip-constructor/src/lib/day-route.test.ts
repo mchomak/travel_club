@@ -183,12 +183,27 @@ test("generated local transfers retain one routed leg and cannot double a direct
   expect(planned.ok).toBe(true); if (!planned.ok) return;
   const saved = { ...input, items: [...input.items, planned.item] };
   const route = buildDayRoute(saved, days[1].id);
-  const generated = route.legs.find(leg => leg.itemId === planned.item.id)!;
-  expect(generated).toMatchObject({ kind: "connection", mode: "drive", sourceFromKey: original.from.key, sourceToKey: original.to.key });
-  expect(route.legs.filter(leg => leg.kind === "scheduled")).toHaveLength(0);
-  expect(route.legs.filter(leg => leg.from.key === original.from.key && leg.to.key === original.to.key)).toHaveLength(0);
-  expect(route.legs.filter(leg => leg.from.place?.latitude !== leg.to.place?.latitude)).toEqual([generated]);
-  expect(summarizeDayRoute(route, { [generated.key]: { status: "ok", distance_m: 900, duration_s: 540 } })).toMatchObject({ distance_m: 900, duration_s: 540, complete: true });
+  expect(route.nodes.map(node => node.key)).toEqual(buildDayRoute(input, days[1].id).nodes.map(node => node.key));
+  expect(route.legs).toEqual(buildDayRoute(input, days[1].id).legs);
+  expect(route.legs.filter(leg => leg.from.key === original.from.key && leg.to.key === original.to.key)).toEqual([original]);
+  expect(summarizeDayRoute(route, { [original.key]: { status: "ok", distance_m: 900, duration_s: 540 } })).toMatchObject({ distance_m: 900, duration_s: 540, complete: true });
+  expect(planAutoTransfer(saved, original, { status: "ok", distance_m: 900, duration_s: 540 })).toMatchObject({ ok: false, reason: "already_exists", existingItemId: planned.item.id });
   const legacyTransit = { ...input, days: input.days.map(day => ({ ...day, map_leg_modes: [{ from_key: original.from.key, to_key: original.to.key, mode: "transit" as const }] })) };
   expect(buildDayRoute(legacyTransit, days[1].id).legs.find(leg => leg.key === original.key)?.mode).toBe("drive");
+});
+
+test("overnight automatic transfers do not replace day boundaries or create extra route stops", () => {
+  const origin = event("origin", { day_id: days[0].id, start_time: "22:00", map_place: place("origin", 35) });
+  const target = event("target", { start_time: "00:05", map_place: place("target", 36) });
+  const input = trip([origin, target]);
+  const transfer = event("auto", { type: "transfer", day_id: days[0].id, end_day_id: days[1].id, start_time: "23:56", end_time: "00:05", map_place: origin.map_place, map_end_place: target.map_place,
+    auto_transfer: { from_key: "item:origin:start", to_key: "item:target:start", mode: "drive", duration_seconds: 540, source_signature: "" } });
+  for (const day of days.slice(0, 2)) {
+    const baseline = buildDayRoute(input, day.id);
+    const saved = buildDayRoute({ ...input, items: [...input.items, transfer] }, day.id);
+    expect(saved).toEqual(baseline);
+  }
+  const manual = buildDayRoute(trip([origin, target, { ...transfer, auto_transfer: null }]), days[1].id);
+  expect(manual.start.source).toBe("overnight");
+  expect(manual.legs.some(leg => leg.kind === "scheduled" && leg.itemId === transfer.id)).toBe(true);
 });

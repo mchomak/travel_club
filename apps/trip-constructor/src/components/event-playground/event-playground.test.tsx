@@ -80,7 +80,7 @@ test("route points can be changed or unlinked without losing their names", async
   const pointMenu = within(dialog).getByLabelText("Действия: Станция отправления").closest("details")!;
   await userEvent.click(within(pointMenu).getByLabelText("Действия: Станция отправления"));
   await userEvent.click(within(pointMenu).getByRole("button", { name: "Удалить привязку" }));
-  expect(within(dialog).getByText("Без привязки к карте")).toBeInTheDocument();
+  expect(within(dialog).queryByRole("link", { name: "Открыть на карте: Станция отправления" })).not.toBeInTheDocument();
   expect(within(dialog).getAllByText("Krung Thep Aphiwat Central Terminal").length).toBeGreaterThan(0);
   await userEvent.click(within(pointMenu).getByLabelText("Действия: Станция отправления"));
   await userEvent.click(within(pointMenu).getByRole("button", { name: "Изменить место" }));
