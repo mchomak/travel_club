@@ -365,12 +365,12 @@ test("stage timeline follows calendar minutes and keeps hidden stages accessible
     render(<TripCalendar days={[day]} items={[item]} onOpenItem={open} />);
     const card = screen.getByRole("button", { name: /Route/ });
     act(() => resize([{ contentRect: { width: 200, height: 286 } } as ResizeObserverEntry], {} as ResizeObserver));
-    expect(within(card).getByText("Start")).toBeVisible();
+    expect(within(card).queryByText("Start")).toBeNull();
     expect(within(card).getByText("Visit").parentElement).toHaveStyle({ top: "96px" });
     expect(within(card).getByText("Lunch").parentElement).toHaveStyle({ top: "192px" });
     expect(card).not.toHaveTextContent("private");
     act(() => resize([{ contentRect: { width: 60, height: 286 } } as ResizeObserverEntry], {} as ResizeObserver));
-    expect(card).toHaveTextContent("+3");
+    expect(card).toHaveTextContent("+2");
     fireEvent.click(card);
     expect(open).toHaveBeenCalledWith("event");
   } finally { vi.unstubAllGlobals(); }
@@ -422,4 +422,71 @@ test("a two-line stage event title leaves room for the remaining stages indicato
     expect(within(card).getByText("Stage 1")).toBeVisible();
     expect(card).toHaveTextContent("+4 \u044d\u0442\u0430\u043f\u0430");
   } finally { measure.mockRestore(); vi.unstubAllGlobals(); }
+});
+
+test("early stage remains visible when the first stage coincides with its event", () => {
+  let resize: ResizeObserverCallback = () => {};
+  class Observer { constructor(callback: ResizeObserverCallback) { resize = callback; } observe() {} disconnect() {} }
+  vi.stubGlobal("ResizeObserver", Observer);
+  try {
+    const day = { id: "day", date: "2026-10-01" } as DayInput;
+    const stages = ["13:15", "13:30", "14:30"].map((start_time, index) => ({ id: String(index), title: `Stop ${index}`, start_time, notes: "" }));
+    const item = { id: "event", day_id: day.id, type: "activity", title: "Route", start_time: "13:15", end_time: "15:00", stages } as ItemInput;
+    render(<TripCalendar days={[day]} items={[item]} onOpenItem={vi.fn()} />);
+    act(() => resize([{ contentRect: { width: 200, height: 168 } } as ResizeObserverEntry], {} as ResizeObserver));
+    const card = screen.getByRole("button", { name: /Route/ });
+    expect(within(card).queryByText("Stop 0")).toBeNull();
+    expect(within(card).getByText("Stop 1")).toBeVisible();
+    expect(within(card).getByText("Stop 2")).toBeVisible();
+    expect(card).toHaveTextContent("2 этапа");
+  } finally { vi.unstubAllGlobals(); }
+});
+
+test("stage text is bounded by the next marker and collisions remain counted", () => {
+  let resize: ResizeObserverCallback = () => {};
+  class Observer { constructor(callback: ResizeObserverCallback) { resize = callback; } observe() {} disconnect() {} }
+  vi.stubGlobal("ResizeObserver", Observer);
+  try {
+    const day = { id: "day", date: "2026-10-01" } as DayInput;
+    const stages = [
+      { id: "a", title: "Long first stage", start_time: "09:30", notes: "" },
+      { id: "b", title: "Second stage", start_time: "09:45", notes: "" },
+      { id: "c", title: "Colliding stage", start_time: "09:45", notes: "" },
+      { id: "d", title: "Untimed stage", start_time: null, notes: "" },
+    ];
+    const item = { id: "event", day_id: day.id, type: "activity", title: "Route", start_time: "09:00", end_time: "12:00", stages } as ItemInput;
+    render(<TripCalendar days={[day]} items={[item]} onOpenItem={vi.fn()} />);
+    act(() => resize([{ contentRect: { width: 200, height: 286 } } as ResizeObserverEntry], {} as ResizeObserver));
+    const card = screen.getByRole("button", { name: /Route/ });
+    expect(within(card).getByText("Long first stage").parentElement).toHaveStyle({ top: "48px", height: "24px" });
+    expect(within(card).getByText("Long first stage")).toHaveStyle({ WebkitLineClamp: "1" });
+    expect(within(card).getByText("Second stage")).toBeVisible();
+    expect(within(card).queryByText("Colliding stage")).toBeNull();
+    expect(within(card).getByText("Untimed stage")).toBeVisible();
+    expect(card).toHaveTextContent("+1 этап");
+  } finally { vi.unstubAllGlobals(); }
+});
+
+test("a lone stage at event start is omitted without a zero counter", () => {
+  const day = { id: "day", date: "2026-10-01" } as DayInput;
+  const item = { id: "event", day_id: day.id, type: "activity", title: "Route", start_time: "09:00:10.123456", end_time: "10:00", stages: [{ id: "a", title: "Start", start_time: "09:00:10.123456", notes: "" }] } as ItemInput;
+  render(<TripCalendar days={[day]} items={[item]} onOpenItem={vi.fn()} />);
+  const card = screen.getByRole("button", { name: /Route/ });
+  expect(card).not.toHaveTextContent("+0");
+  expect(card).not.toHaveTextContent("0 этапов");
+  expect(card).not.toHaveTextContent("Start");
+});
+
+test("a late stage fits without reserving space for a nonexistent hidden counter", () => {
+  let resize: ResizeObserverCallback = () => {};
+  class Observer { constructor(callback: ResizeObserverCallback) { resize = callback; } observe() {} disconnect() {} }
+  vi.stubGlobal("ResizeObserver", Observer);
+  try {
+    const day = { id: "day", date: "2026-10-01" } as DayInput;
+    const item = { id: "event", day_id: day.id, type: "activity", title: "Route", start_time: "09:00", end_time: "10:00", stages: [{ id: "a", title: "Late", start_time: "09:45:00.000000", notes: "" }] } as ItemInput;
+    render(<TripCalendar days={[day]} items={[item]} onOpenItem={vi.fn()} />);
+    act(() => resize([{ contentRect: { width: 200, height: 94 } } as ResizeObserverEntry], {} as ResizeObserver));
+    expect(screen.getByText("Late")).toBeVisible();
+    expect(screen.getByText("Late").parentElement).toHaveStyle({ top: "72px", height: "22px" });
+  } finally { vi.unstubAllGlobals(); }
 });

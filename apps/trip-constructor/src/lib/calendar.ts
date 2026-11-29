@@ -61,7 +61,7 @@ export interface CalendarEntries {
 
 function minuteOf(value: string | null): number | null {
   if (!value) return null;
-  const match = /^(\d{2}):(\d{2})(?::\d{2})?$/.exec(value);
+  const match = /^(\d{2}):(\d{2})(?::[0-5]\d(?:\.\d{1,6})?)?$/.exec(value);
   if (!match) return null;
   const hour = Number(match[1]), minute = Number(match[2]);
   return hour < 24 && minute < 60 ? hour * 60 + minute : null;

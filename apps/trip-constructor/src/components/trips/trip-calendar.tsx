@@ -80,6 +80,13 @@ function stageCount(count: number): string {
   return `${count} ${word}`;
 }
 
+function preciseStageMinute(time: string | null): number | null {
+  if (!time) return null;
+  const match = /^(\d{2}):(\d{2})(?::([0-5]\d)(?:\.(\d{1,6}))?)?$/.exec(time);
+  if (!match || Number(match[1]) > 23 || Number(match[2]) > 59) return null;
+  return Number(match[1]) * 60 + Number(match[2]) + Number(`${match[3] ?? "0"}.${match[4] ?? "0"}`) / 60;
+}
+
 function StageCardContent({ title, time, stages, descriptionId, startMinute }: { title: string; time: string; stages: EventStage[]; descriptionId: string; startMinute: number }) {
   const ref = useRef<HTMLDivElement>(null);
   const titleMeasureRef = useRef<HTMLSpanElement>(null);
@@ -105,22 +112,27 @@ function StageCardContent({ title, time, stages, descriptionId, startMinute }: {
   const twoLineTitle = !compact && size.height >= 60 && size.titleWidth > size.width;
   const headerHeight = twoLineTitle ? 30 : 15;
   const headerBottom = headerHeight + 15;
+  const positionStages = (reserve: number) => {
   const positioned: { stage: EventStage; top: number; height: number }[] = [];
   if (!compact && size.width >= 75) {
     for (const [index, stage] of stages.entries()) {
-      const minute = minuteOfTime(stage.start_time);
+      const minute = preciseStageMinute(stage.start_time);
       const actualTop = minute == null ? null : (minute - startMinute) / 60 * HOUR_HEIGHT;
       if (actualTop != null && (actualTop < 0 || actualTop >= size.height)) continue;
       const previousBottom = positioned.length ? positioned[positioned.length - 1].top + positioned[positioned.length - 1].height : headerBottom;
       const top = actualTop == null ? previousBottom : Math.max(headerBottom, actualTop);
       if (top < previousBottom) continue;
-      const nextMinute = stages.slice(index + 1).map(item => minuteOfTime(item.start_time)).find(value => value != null && (value - startMinute) / 60 * HOUR_HEIGHT > top);
+      const nextMinute = stages.slice(index + 1).map(item => preciseStageMinute(item.start_time)).find(value => value != null && (value - startMinute) / 60 * HOUR_HEIGHT > top);
       const nextTop = nextMinute == null ? size.height : (nextMinute - startMinute) / 60 * HOUR_HEIGHT;
-      const available = Math.min(size.height - top - 18, nextTop - top);
+      const available = Math.min(size.height - top - reserve, nextTop - top);
       if (available < 18) continue;
       positioned.push({ stage, top, height: Math.min(36, available) });
     }
   }
+  return positioned;
+  };
+  const initial = positionStages(0);
+  const positioned = initial.length < stages.length ? positionStages(18) : initial;
   const visible = positioned.length;
   const hidden = stages.length - visible;
   return <div ref={ref} className="trip-calendar-stage-content">
@@ -128,7 +140,8 @@ function StageCardContent({ title, time, stages, descriptionId, startMinute }: {
     <span ref={titleMeasureRef} aria-hidden="true" className="trip-calendar-stage-measure">{title}</span>
     <div className={`trip-calendar-stage-header${twoLineTitle ? " trip-calendar-stage-header--two" : ""}`}><strong>{compact ? `${title} · ${time}` : title}</strong>{compact && <span>+{stages.length}</span>}</div>
     {!compact && <div className="trip-calendar-stage-meta"><span>{size.width < 160 ? time.replaceAll(" — ", "–") : time}</span><span>{visible === 0 ? "+" : ""}{size.width < 160 ? stages.length : stageCount(stages.length)}</span></div>}
-    {positioned.map(({ stage, top, height }) => <div className="trip-calendar-stage-row" style={{ top, height }} key={stage.id}><span className="trip-calendar-stage-time">{stage.start_time || ""}</span><span>{stage.title}</span></div>)}
+    {positioned.length > 1 && <div className="trip-calendar-stage-line" style={{ top: positioned[0].top + 7, height: positioned[positioned.length - 1].top - positioned[0].top }} />}
+    {positioned.map(({ stage, top, height }) => <div className="trip-calendar-stage-row" style={{ top, height }} key={stage.id}><span className="trip-calendar-stage-time">{stage.start_time || ""}</span><span style={{ WebkitLineClamp: height < 36 ? 1 : 2 }}>{stage.title}</span></div>)}
     {!compact && size.height >= headerBottom + 18 && hidden > 0 && <div className="trip-calendar-stage-more">+{stageCount(hidden)}</div>}
   </div>;
 }
@@ -321,7 +334,11 @@ export function TripCalendar({ days, items, calculation, baseCurrency, onOpenIte
             {visualEntries.filter(event => event.kind === "event" && event.date === day.date).map(event => {
               if (event.kind !== "event") return null;
               const color = colors[event.itemType];
-              const stages = items.find(item => item.id === event.itemId)?.stages ?? [];
+              const sourceItem = items.find(item => item.id === event.itemId);
+              const allStages = sourceItem?.stages ?? [];
+              const firstTime = preciseStageMinute(allStages[0]?.start_time ?? null);
+              const parentTime = preciseStageMinute(sourceItem?.start_time ?? null);
+              const stages = firstTime != null && firstTime === parentTime ? allStages.slice(1) : allStages;
               const descriptionId = `stage-description-${calendarId}-${event.itemId}-${event.date}-${event.endpoint ?? "interval"}`;
               const displayTime = event.endpoint ? `${event.endpoint === "departure" ? "Отправление" : "Прибытие"} ${timeOf(event.startMinute)}` : `${timeOf(event.startMinute)} — ${timeOf(event.endMinute)}`;
               return <button type="button" key={`${event.itemId}-${event.date}-${event.endpoint ?? "interval"}`} className={`trip-calendar-event trip-calendar-${event.itemType} trip-calendar-${priority(event.itemType)}`} onPointerDown={pointer => {

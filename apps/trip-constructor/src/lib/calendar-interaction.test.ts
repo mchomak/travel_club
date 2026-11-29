@@ -35,3 +35,10 @@ test("hotel movement preserves nights and allows checkout after the last trip da
   expect(moveHotel({ check_in: "2026-10-01", check_out: "2026-10-03" }, days, "day-1")).toEqual({ dayId: "day-1", checkIn: "2026-10-02", checkOut: "2026-10-04" });
   expect(moveHotel({ check_in: "2026-10-01", check_out: "2026-10-03" }, days, "day-2")).toBeNull();
 });
+
+test("moving an event with fractional seconds is rejected to preserve its stored times", () => {
+  const item = { day_id: "day-0", end_day_id: null, start_time: "01:00:10.123456", end_time: "02:00:15.123456" };
+  expect(moveEvent(item, days, "day-0", 180)).toBeNull();
+  expect(item.start_time).toBe("01:00:10.123456");
+  expect(item.end_time).toBe("02:00:15.123456");
+});
