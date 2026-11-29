@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
-import { ArrowDown, ArrowUp, BookOpen, CalendarDays, Map, UsersRound } from "lucide-react";
+import { ArrowDown, ArrowUp, BookOpen, CalendarDays, Map, MapPin, UsersRound } from "lucide-react";
 import photos from "@shared/trip-photos.json";
 import { PrintButton } from "./print-button";
 import s from "./trip.module.css";
@@ -83,7 +83,7 @@ function TripPhoto({ photo, cover = false }: { photo: NonNullable<ReturnType<typ
       <Image src={photo.src} alt={photo.alt} fill preload={cover}
         unoptimized={photo.uploaded} sizes={cover ? "(max-width: 720px) 100vw, 52vw" : "(max-width: 720px) 100vw, 44vw"} />
     </div>
-    {photo.credit && <figcaption>{photo.credit}</figcaption>}
+    {photo.credit && (cover || !photo.credit.endsWith(" / Pexels")) && <figcaption>{photo.credit}</figcaption>}
   </figure>;
 }
 
@@ -156,8 +156,8 @@ function DayChapter({ day, number, photoBase }: { day: PublicDay; number: number
       {photo && <TripPhoto photo={photo} />}
       <div className={s.chapterIntro}>
         <div className={s.overviewDayHead}>
-          <b>{String(number).padStart(2, "0")}</b>
-          <div><span>День</span><time dateTime={day.date}>{date(day.date)}</time></div>
+          <b>День {String(number).padStart(2, "0")}</b>
+          <time dateTime={day.date}>{date(day.date)}</time>
         </div>
         <h3>{title}</h3>
         {day.client_note?.trim() ? <p className={s.dayNote}>{day.client_note}</p> : <p className={s.empty}>Описание этого дня пока не добавлено.</p>}
@@ -168,6 +168,7 @@ function DayChapter({ day, number, photoBase }: { day: PublicDay; number: number
 
 export function TripItinerary({ trip, photoBase }: { trip: PublicItinerary; photoBase?: string }) {
   const [mode, setMode] = useState<"overview" | "practical">("overview");
+  const [activeDay, setActiveDay] = useState<string | null>(null);
   const mapRequested = useRef(false);
   const overviewTarget = useRef<string | null>(null);
   const mapDay = firstMapDay(trip);
@@ -181,6 +182,31 @@ export function TripItinerary({ trip, photoBase }: { trip: PublicItinerary; phot
       mapRequested.current = false;
     }
   }, [mode]);
+  useEffect(() => {
+    if (mode !== "overview" || trip.days.length < 7) return;
+    const updateActiveDay = () => {
+      const threshold = (document.querySelector(`.${s.modes}`)?.getBoundingClientRect().bottom ?? 0) + 16;
+      const sections = trip.days.map(day => document.getElementById(`overview-day-${day.date}`));
+      const current = sections.findLastIndex(section => section && section.getBoundingClientRect().top <= threshold);
+      setActiveDay(current >= 0 ? trip.days[current].date : null);
+    };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const scheduleUpdate = () => {
+      if (timer !== undefined) return;
+      timer = setTimeout(() => {
+        timer = undefined;
+        updateActiveDay();
+      }, 100);
+    };
+    updateActiveDay();
+    window.addEventListener("scroll", scheduleUpdate, { passive: true });
+    window.addEventListener("resize", scheduleUpdate);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("scroll", scheduleUpdate);
+      window.removeEventListener("resize", scheduleUpdate);
+    };
+  }, [mode, trip.days]);
   const start = utc(trip.start_date);
   const end = utc(trip.end_date);
   const duration = Math.round((end.getTime() - start.getTime()) / 86_400_000) + 1;
@@ -232,18 +258,18 @@ export function TripItinerary({ trip, photoBase }: { trip: PublicItinerary; phot
         <h3>География путешествия</h3>
         {countries.length > 0 && <p className={s.countries}>{countries.join(places.length ? " · " : " — ")}</p>}
         {places.length > 0 && <p className={s.destinations}>{places.join(" — ")}</p>}
-        {mapDay !== null && <button type="button" className={s.textAction} onClick={() => { mapRequested.current = true; setMode("practical"); }}>Подробная карта →</button>}
+        {mapDay !== null && <button type="button" className={s.textAction} onClick={() => { mapRequested.current = true; setMode("practical"); }}><MapPin aria-hidden="true" />Подробная карта</button>}
       </div>}
     </section>
     <section id="programme" className={s.programme}>
       <h2>Программа по дням</h2>
-      {trip.days.length >= 7 && <nav className={s.dayNavigation} aria-label="Переход к дню">{trip.days.map((day, index) => <a key={day.date} href={`#overview-day-${day.date}`} aria-label={`День ${index + 1}`}>{String(index + 1).padStart(2, "0")}</a>)}</nav>}
+      {trip.days.length >= 7 && <nav className={s.dayNavigation} aria-label="Переход к дню">{trip.days.map((day, index) => <a key={day.date} href={`#overview-day-${day.date}`} aria-label={`День ${index + 1}`} aria-current={activeDay === day.date ? "location" : undefined}>{String(index + 1).padStart(2, "0")}</a>)}</nav>}
       {trip.days.map((day, index) => <DayChapter key={day.date} day={day} number={index + 1} photoBase={photoBase} />)}
       {!trip.days.length && <p className={s.empty}>Программа по дням пока не заполнена.</p>}
       {trip.general_items.length > 0 && <section className={s.general}><h3>В течение поездки</h3><Items items={trip.general_items} /></section>}
     </section>
     </>}
     <TripResources trip={trip} />
-    <div className={s.end}>{mode === "overview" && <button type="button" className={s.primaryAction} onClick={() => setMode("practical")}>Открыть практический план</button>}<a href="#overview">К началу <ArrowUp aria-hidden="true" /></a><PrintButton /></div>
+    <div className={s.end}>{mode === "overview" && <button type="button" className={s.primaryAction} onClick={() => setMode("practical")}><Map aria-hidden="true" />Открыть практический план</button>}<a href="#overview">К началу <ArrowUp aria-hidden="true" /></a><PrintButton /></div>
   </article>;
 }

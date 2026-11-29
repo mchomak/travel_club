@@ -118,17 +118,20 @@
 .countries + .destinations { margin-top: var(--tc-space-2); }
 .aboutCopy, .dayNote, .items p { color: var(--tc-ink); }
 .aboutCopy { max-width: 65ch; }
-.programme { max-width: 1200px; margin-inline: auto; padding-bottom: var(--tc-space-12); }
+.programme { padding-bottom: var(--tc-space-12); }
 .programme > h2 {
   padding-top: var(--tc-space-8);
   border-top: 1px solid var(--tc-blue);
   margin-bottom: var(--tc-space-8);
 }
 .dayNavigation { display: flex; flex-wrap: wrap; gap: var(--tc-space-2); margin-bottom: var(--tc-space-8); }
-.dayNavigation a { display: grid; place-items: center; min-width: 44px; min-height: 44px; text-decoration: underline; text-underline-offset: .2em; }
+.dayNavigation a { display: grid; place-items: center; min-width: 40px; min-height: 40px; padding-inline: var(--tc-space-2); border: 1px solid var(--rule); border-radius: 999px; text-decoration: none; font-variant-numeric: tabular-nums; }
+.dayNavigation a:hover, .dayNavigation a[aria-current] { color: var(--tc-paper); background: var(--tc-blue); border-color: var(--tc-blue); }
+.dayNavigation a:focus-visible { outline: 2px solid var(--tc-red); outline-offset: 3px; }
 .itinerary section.day[id], .itinerary .mapTarget { scroll-margin-top: calc(var(--tc-navigation-height) + env(safe-area-inset-top, 0px) + 78px); }
 .textAction, .primaryAction { cursor: pointer; min-height: 44px; text-decoration: underline; text-underline-offset: .2em; }
 .textAction { margin-top: var(--tc-space-3); }
+.textAction, .primaryAction, .print { display: inline-flex; align-items: center; gap: var(--tc-space-2); }
 .primaryAction { font-weight: var(--tc-weight-bold); }
 .day + .day { margin-top: var(--tc-space-16); }
 .chapterHead {
@@ -146,15 +149,14 @@
   column-gap: clamp(40px, 4vw, 56px);
   align-items: center;
 }
-.dayPhoto { grid-column: 2; grid-row: 1; align-self: start; }
+.dayPhoto { grid-column: 2; grid-row: 1; }
 .day:nth-of-type(even) .dayPhoto { grid-column: 1; }
 .chapterIntro { grid-column: 1; grid-row: 1; }
 .day:nth-of-type(even) .chapterBody[data-photo="true"] .chapterIntro { grid-column: 2; }
-.chapterBody[data-photo="false"] .chapterIntro { grid-column: 1 / -1; }
-.overviewDayHead { display: flex; align-items: center; gap: var(--tc-space-3); margin-bottom: var(--tc-space-5); }
-.overviewDayHead > b { color: var(--tc-red); font-size: var(--tc-size-h3); line-height: 1; font-variant-numeric: tabular-nums; }
-.overviewDayHead > div { display: grid; font-size: var(--tc-size-caption); line-height: var(--tc-leading-standard); }
-.overviewDayHead span { font-weight: var(--tc-weight-bold); }
+.chapterBody[data-photo="false"] { display: block; }
+.overviewDayHead { display: grid; gap: var(--tc-space-2); margin-bottom: var(--tc-space-5); }
+.overviewDayHead > b { color: var(--tc-red); font-size: var(--tc-size-h2); line-height: 1; font-variant-numeric: tabular-nums; }
+.overviewDayHead time { font-size: var(--tc-size-caption); line-height: var(--tc-leading-standard); }
 .dayPhoto .imageFrame { aspect-ratio: 4 / 3; border-radius: 16px; }
 .dayPhoto figcaption { margin-top: var(--tc-space-2); font-size: var(--tc-size-metadata); }
 .dayNote { margin-top: var(--tc-space-4); }

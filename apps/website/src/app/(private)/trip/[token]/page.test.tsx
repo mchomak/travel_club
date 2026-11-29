@@ -1,4 +1,4 @@
-import { fireEvent, render, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import Page from "./page";
 
@@ -57,8 +57,8 @@ test("uses assigned catalogue photos and keeps day events in the practical plan"
   const day = within(view.getByRole("region", { name: "День 1" }));
   expect(day.getByText("Day description")).toBeVisible();
   expect(day.queryByText("Сучжоу")).not.toBeInTheDocument();
-  expect(day.getByText("01").parentElement).toContainElement(day.getByText("20 ноября 2026 г."));
-  expect(day.getByText("Jumbo Jin / Pexels", { selector: "figcaption" })).toBeVisible();
+  expect(day.getByText("День 01").parentElement).toContainElement(day.getByText("20 ноября 2026 г."));
+  expect(day.queryByText("Jumbo Jin / Pexels", { selector: "figcaption" })).not.toBeInTheDocument();
   expect(day.queryByRole("heading", { name: /3$/ })).not.toBeInTheDocument();
   fireEvent.click(view.getByRole("button", { name: "Практический план" }));
   expect(view.getByRole("heading", { name: /5$/ })).toBeVisible();
@@ -416,6 +416,17 @@ test("shows day navigation only for long itineraries and opens the practical pla
   const navigation = view.getByRole("navigation", { name: "Переход к дню" });
   expect(within(navigation).getAllByRole("link")).toHaveLength(7);
   expect(within(navigation).getByRole("link", { name: "День 7" })).toHaveAttribute("href", "#overview-day-2028-03-07");
+  const measurements = days.map((day, index) => {
+    const section = container.querySelector(`#overview-day-${day.date}`)!;
+    return vi.spyOn(section, "getBoundingClientRect").mockReturnValue({ top: index === 0 ? -100 : index === 1 ? 10 : 500, bottom: 0 } as DOMRect);
+  });
+  vi.useFakeTimers();
+  fireEvent.scroll(window);
+  fireEvent.scroll(window);
+  act(() => { vi.advanceTimersByTime(100); });
+  vi.useRealTimers();
+  expect(measurements[1]).toHaveBeenCalledTimes(1);
+  expect(within(navigation).getByRole("link", { name: "День 2" })).toHaveAttribute("aria-current", "location");
   fireEvent.click(view.getByRole("button", { name: "Открыть практический план" }));
   expect(view.getByRole("region", { name: "Практический план: день 7" })).toBeVisible();
 });
@@ -428,7 +439,7 @@ test("offers the map only when a practical map exists", async () => {
   const { container } = render(await Page({ params }));
   const view = within(container);
   expect(view.queryByRole("navigation", { name: "Переход к дню" })).not.toBeInTheDocument();
-  fireEvent.click(view.getByRole("button", { name: "Подробная карта →" }));
+  fireEvent.click(view.getByRole("button", { name: "Подробная карта" }));
   expect(view.getByText(/Карта дня/)).toBeVisible();
   expect(scroll).toHaveBeenCalled();
 });
