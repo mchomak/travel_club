@@ -1,13 +1,20 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { date, localTime, sameFlightOffset, schedule, transportRoute, type PublicDay, type PublicItem, type PublicItinerary, type PublicPlace } from "./trip-itinerary";
+import { Bus, Car, ChevronDown, CircleHelp, Footprints, Plane, Ship, TrainFront, type LucideIcon } from "lucide-react";
+import { date, localTime, schedule, transportRoute, type PublicDay, type PublicItem, type PublicItinerary, type PublicPlace } from "./trip-itinerary";
 import s from "./trip.module.css";
 
 type Point = PublicPlace & { number: number; item: number | null; source: PublicItem };
 
 function validPlace(place: PublicPlace | null | undefined): place is PublicPlace {
   return !!place && Number.isFinite(place.latitude) && Number.isFinite(place.longitude) && Math.abs(place.latitude) <= 90 && Math.abs(place.longitude) <= 180;
+}
+
+// The public API may infer an overnight date from clock order when the
+// departure offset is absent. Its response does not identify inferred dates.
+function reliableEndDate(item: PublicItem) {
+  return !(item.departure_utc_offset_minutes == null && item.start_time && item.end_time && item.end_time < item.start_time);
 }
 
 function pointsFor(day: PublicDay, days: PublicDay[]): Point[] {
@@ -134,14 +141,29 @@ function DayMap({ points, selected, select }: { points: Point[]; selected: Publi
   </div>;
 }
 
+function differentOffsets(item: PublicItem) {
+  return Boolean(item.start_time && item.end_time && item.departure_utc_offset_minutes != null && item.arrival_utc_offset_minutes != null && item.departure_utc_offset_minutes !== item.arrival_utc_offset_minutes);
+}
+
+function practicalSchedule(item: PublicItem, day?: string) {
+  if (item.type === "hotel" && (item.check_in || item.check_out)) return schedule(item, day);
+  const showOffsets = differentOffsets(item);
+  const start = localTime(item.start_time, showOffsets ? item.departure_utc_offset_minutes : null);
+  const end = [item.end_date && (!day || (item.end_date !== day && reliableEndDate(item))) ? date(item.end_date) : "", localTime(item.end_time, showOffsets ? item.arrival_utc_offset_minutes : null)].filter(Boolean).join(" ");
+  return [start, end].filter(Boolean).join(" — ");
+}
+
 function Event({ item, day, numbers, showPlaces = false, selected = false, select }: { item: PublicItem; day?: string; numbers: number[]; showPlaces?: boolean; selected?: boolean; select?: () => void }) {
-  const timing = schedule(item, day);
+  const timing = practicalSchedule(item, day);
   const route = transportRoute(item);
   const link = safeUrl(item.external_url);
   const mapLink = safeUrl(item.map_url);
   const bookingLink = safeUrl(item.booking_url);
+  const hasPlaceLinks = showPlaces && [item.map_place, item.map_end_place].some(validPlace);
   const transportModes: Record<string, string> = { bus: "Автобус", train: "Поезд", taxi: "Такси", car: "Автомобиль", walk: "Пеший переход", rental: "Аренда", water: "Водный транспорт", other: "Другой транспорт" };
-  const mode = ["transfer", "train_bus", "rental"].includes(item.type) && item.subtype ? transportModes[item.subtype] : null;
+  const mode = item.type === "flight" ? "Самолёт" : ["transfer", "train_bus", "rental"].includes(item.type) && item.subtype ? transportModes[item.subtype] : null;
+  const icons: Record<string, LucideIcon | undefined> = { bus: Bus, train: TrainFront, taxi: Car, car: Car, walk: Footprints, rental: Car, water: Ship, other: CircleHelp };
+  const ModeIcon = item.type === "flight" ? Plane : icons[item.subtype ?? ""];
   const seconds = item.movement?.duration_seconds;
   const minutes = typeof seconds === "number" && Number.isFinite(seconds) && seconds >= 0 ? Math.round(seconds / 60) : null;
   const movement = minutes !== null && (item.movement?.mode === "walk" || item.movement?.mode === "drive") ? `${item.movement.mode === "walk" ? "Пешком" : "На автомобиле"} · ${minutes >= 60 ? `${Math.floor(minutes / 60)} ч${minutes % 60 ? ` ${minutes % 60} мин` : ""}` : `${minutes} мин`}` : null;
@@ -149,18 +171,17 @@ function Event({ item, day, numbers, showPlaces = false, selected = false, selec
     <div className={s.eventNumbers}>{numbers.map(number => <span key={number}>{number}</span>)}</div>
     <div><h4>{select ? <button type="button" className={s.eventSelect} aria-label={`Выбрать событие: ${item.title}`} aria-pressed={selected} onClick={select}>{item.title}</button> : item.title}</h4>
       {timing && <p className={s.eventTime}>{timing}</p>}
-      {movement && <p className={s.movement}>{movement}</p>}
-      {mode && <p>{mode}</p>}
+      {(mode && ModeIcon || movement) && <div className={s.transportIcons}>{mode && ModeIcon && <span aria-label={mode} title={mode}><ModeIcon aria-hidden="true" /></span>}{movement && <span aria-label={movement} title={movement}>{item.movement?.mode === "walk" ? <Footprints aria-hidden="true" /> : <Car aria-hidden="true" />}{movement.split(" · ")[1]}</span>}</div>}
       {route && <p>{route}</p>}
-      {item.type !== "flight" && item.location && <p>{item.location}</p>}
-      {(item.description || item.client_note) && <details className={s.eventDetails}><summary>Подробнее</summary>{item.description && <p>{item.description}</p>}{item.client_note && <p>{item.client_note}</p>}</details>}
+      {item.client_note && <p>{item.client_note}</p>}
+      {(item.description || (item.type !== "flight" && item.location)) && <details className={s.eventDetails}><summary>Подробнее <ChevronDown aria-hidden="true" /></summary>{item.description && <p>{item.description}</p>}{item.type !== "flight" && item.location && <p>{item.location}</p>}</details>}
       {item.stages && item.stages.length > 0 && <ol className={s.stages}>{item.stages.map(stage => <li key={stage.id}>
         <strong>{stage.title}</strong>
         {(stage.start_time || stage.end_time) && <p>{[stage.start_time?.slice(0, 5), stage.end_time?.slice(0, 5)].filter(Boolean).join(" — ")}</p>}
         {stage.notes && <p>{stage.notes}</p>}
       </li>)}</ol>}
-      {(mapLink || link || bookingLink) && <div className={s.eventLinks}>
-        {mapLink && <a href={mapLink} target="_blank" rel="noopener noreferrer">Карта ↗</a>}
+      {((mapLink && !numbers.length && !hasPlaceLinks) || link || bookingLink) && <div className={s.eventLinks}>
+        {mapLink && !numbers.length && !hasPlaceLinks && <a href={mapLink} target="_blank" rel="noopener noreferrer">Карта ↗</a>}
         {link && <a href={link} target="_blank" rel="noopener noreferrer">Открыть ресурс ↗</a>}
         {bookingLink && <a href={bookingLink} target="_blank" rel="noopener noreferrer">Бронирование / оплата ↗</a>}
       </div>}
@@ -184,15 +205,15 @@ function PracticalDay({ day, days, generalItems, number, mapTarget }: { day: Pub
   events.sort((a, b) => a.time.localeCompare(b.time) || a.order - b.order);
   const title = day.title?.trim() || day.city?.trim() || day.place?.trim() || "Программа дня";
   const places = [...new Set([day.country, day.city, day.place].filter(place => place?.trim() && place !== title))];
-  return <section className={s.practicalDay} aria-label={`Практический план: день ${number}`}>
-    <div className={s.chapterHead}><span className={s.dayNumber}>День <b>{String(number).padStart(2, "0")}</b></span><time dateTime={day.date}>{date(day.date)}</time></div>
+  return <section id={`practical-day-${day.date}`} className={s.practicalDay} aria-label={`Практический план: день ${number}`}>
+    <div className={s.overviewDayHead}><b>День {String(number).padStart(2, "0")}</b><time dateTime={day.date}>{date(day.date)}</time></div>
     <h3>{title}</h3>
     {places.length > 0 && <p className={s.place}>{places.join(" · ")}</p>}
     {day.client_note && <p className={s.dayNote}>{day.client_note}</p>}
     <div className={s.practicalGrid}>
       <div className={s.mapTarget} id={mapTarget ? "practical-map" : undefined}><DayMap points={points} selected={selected} select={setSelected} /></div>
       {events.length ? <ol className={s.practicalEvents}>{events.map((event, index) => event.arrival
-        ? <li key={index} className={s.practicalEvent} data-selected={selected === event.item}><div className={s.eventNumbers}>{points.filter(point => point.item === null && point.source === event.item).map(point => <span key={point.number}>{point.number}</span>)}</div><div><h4><button type="button" className={s.eventSelect} aria-pressed={selected === event.item} onClick={() => setSelected(event.item)}>Прибытие: {event.item.title}</button></h4>{event.item.end_time && <p className={s.eventTime}>{localTime(event.item.end_time, sameFlightOffset(event.item) ? null : event.item.arrival_utc_offset_minutes)}</p>}{event.item.map_end_place?.name && <p>{event.item.map_end_place.name}</p>}</div></li>
+        ? <li key={index} className={s.practicalEvent} data-selected={selected === event.item}><div className={s.eventNumbers}>{points.filter(point => point.item === null && point.source === event.item).map(point => <span key={point.number}>{point.number}</span>)}</div><div><h4><button type="button" className={s.eventSelect} aria-pressed={selected === event.item} onClick={() => setSelected(event.item)}>Прибытие: {event.item.title}</button></h4>{event.item.end_time && <p className={s.eventTime}>{localTime(event.item.end_time, differentOffsets(event.item) ? event.item.arrival_utc_offset_minutes : null)}</p>}{event.item.map_end_place?.name && <p>{event.item.map_end_place.name}</p>}</div></li>
         : <Event key={index} item={event.item} day={day.date} numbers={points.filter(point => point.item === event.index).map(point => point.number)} selected={selected === event.item} select={() => setSelected(event.item)} />)}</ol> : <p className={s.empty}>Программа этого дня пока не заполнена.</p>}
     </div>
   </section>;
@@ -200,8 +221,38 @@ function PracticalDay({ day, days, generalItems, number, mapTarget }: { day: Pub
 
 export function PracticalPlan({ trip }: { trip: PublicItinerary }) {
   const mapDay = firstMapDay(trip);
+  const [activeDay, setActiveDay] = useState<string | null>(null);
+  useEffect(() => {
+    let openedForPrint: HTMLDetailsElement[] = [];
+    const beforePrint = () => {
+      openedForPrint = Array.from(document.querySelectorAll<HTMLDetailsElement>(`.${s.eventDetails}:not([open])`));
+      openedForPrint.forEach(details => { details.open = true; });
+    };
+    const afterPrint = () => {
+      openedForPrint.forEach(details => { details.open = false; });
+      openedForPrint = [];
+    };
+    window.addEventListener("beforeprint", beforePrint);
+    window.addEventListener("afterprint", afterPrint);
+    return () => { window.removeEventListener("beforeprint", beforePrint); window.removeEventListener("afterprint", afterPrint); afterPrint(); };
+  }, []);
+  useEffect(() => {
+    if (!trip.days.length) return;
+    const update = () => {
+      const threshold = (document.querySelector(`.${s.modes}`)?.getBoundingClientRect().bottom ?? 0) + 16;
+      const index = trip.days.findLastIndex(day => (document.getElementById(`practical-day-${day.date}`)?.getBoundingClientRect().top ?? Infinity) <= threshold);
+      setActiveDay(index >= 0 ? trip.days[index].date : null);
+    };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const scheduleUpdate = () => { if (timer === undefined) timer = setTimeout(() => { timer = undefined; update(); }, 100); };
+    update();
+    window.addEventListener("scroll", scheduleUpdate, { passive: true });
+    window.addEventListener("resize", scheduleUpdate);
+    return () => { clearTimeout(timer); window.removeEventListener("scroll", scheduleUpdate); window.removeEventListener("resize", scheduleUpdate); };
+  }, [trip.days]);
   return <section className={s.practical} aria-label="Практический план">
     <h2>Практический план</h2>
+    {trip.days.length > 0 && <nav className={s.dayNavigation} aria-label="Переход к дню">{trip.days.map((day, index) => <a key={day.date} href={`#practical-day-${day.date}`} aria-label={`День ${index + 1}`} aria-current={activeDay === day.date ? "location" : undefined}>{String(index + 1).padStart(2, "0")}</a>)}</nav>}
     {trip.days.map((day, index) => <PracticalDay key={day.date} day={day} days={trip.days} generalItems={trip.general_items} number={index + 1} mapTarget={index === mapDay} />)}
     {!trip.days.length && <p className={s.empty}>Программа по дням пока не заполнена.</p>}
     {trip.general_items.some(item => item.type !== "hotel" || !trip.days.some(day => item.check_in === day.date || item.check_out === day.date)) && <section className={s.general}><h3>В течение поездки</h3><ol className={s.practicalEvents}>{trip.general_items.filter(item => item.type !== "hotel" || !trip.days.some(day => item.check_in === day.date || item.check_out === day.date)).map((item, index) => <Event key={index} item={item} numbers={[]} showPlaces />)}</ol></section>}

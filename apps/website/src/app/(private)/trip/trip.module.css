@@ -216,7 +216,11 @@
 .eventSelect { color: inherit; cursor: pointer; text-align: left; min-height: 44px; }
 .eventSelect:focus-visible { outline: 2px solid var(--tc-red); outline-offset: 2px; }
 .eventLinks { display: flex; flex-wrap: wrap; gap: 0 var(--tc-space-4); }
-.eventDetails summary { min-height: 44px; align-content: center; cursor: pointer; text-decoration: underline; text-underline-offset: .2em; }
+.eventDetails summary { min-height: 44px; display: flex; align-items: center; gap: var(--tc-space-2); cursor: pointer; list-style: none; }
+.eventDetails summary::-webkit-details-marker { display: none; }
+.eventDetails[open] summary svg { transform: rotate(180deg); }
+.transportIcons { display: flex; gap: var(--tc-space-2); margin-top: var(--tc-space-1); }
+.transportIcons span { display: inline-flex; align-items: center; gap: var(--tc-space-1); }
 .movement { font-size: var(--tc-size-caption); }
 .resources { border-top: 1px solid var(--tc-blue); padding-block: var(--tc-space-8); }
 .resources > div { border-top: 1px solid var(--rule); padding-block: var(--tc-space-4); }
@@ -259,6 +263,7 @@
   .chapterBody { display: block; }
   .dayPhoto { max-width: 45%; margin-bottom: 12pt; }
   .more::details-content { content-visibility: visible; }
+  .eventDetails summary { display: none; }
   .more summary { display: none; }
   .items li { break-inside: avoid; }
 }

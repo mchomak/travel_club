@@ -297,7 +297,7 @@ test("connects map selection to events and groups unique public resources", asyn
   expect(view.getByRole("button", { name: "Выбрать место: Музей" })).toHaveAttribute("aria-pressed", "false");
   fireEvent.click(view.getByRole("button", { name: "Выбрать событие: Музей" }));
   expect(view.getByRole("button", { name: "Выбрать место: Музей" })).toHaveAttribute("aria-pressed", "true");
-  expect(view.getByText("Пешком · 1 ч 5 мин")).toBeVisible();
+  expect(view.getByLabelText("Пешком · 1 ч 5 мин")).toBeVisible();
   const resources = within(view.getByRole("region", { name: "Организация поездки" }));
   expect(resources.getByRole("heading", { name: "Экскурсии и активности" })).toBeVisible();
   expect(resources.getAllByRole("link")).toHaveLength(1);
@@ -441,6 +441,7 @@ test("offers the map only when a practical map exists", async () => {
   expect(view.queryByRole("navigation", { name: "Переход к дню" })).not.toBeInTheDocument();
   fireEvent.click(view.getByRole("button", { name: "Подробная карта" }));
   expect(view.getByText(/Карта дня/)).toBeVisible();
+  expect(within(view.getByRole("navigation", { name: "Переход к дню" })).getByRole("link", { name: "День 1" })).toHaveAttribute("href", "#practical-day-2028-03-01");
   expect(scroll).toHaveBeenCalled();
 });
 
@@ -451,4 +452,108 @@ test("returns from the practical plan to the overview", async () => {
   fireEvent.click(view.getByRole("button", { name: "Практический план" }));
   fireEvent.click(view.getByRole("button", { name: "Обзор поездки" }));
   expect(view.getByRole("heading", { name: "Программа по дням" })).toBeVisible();
+});
+
+test("practical events keep public notes visible and put descriptions and addresses in details with map fallback", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
+    client_title: "Маршрут", start_date: "2028-03-01", end_date: "2028-03-07", participants: 1,
+    days: Array.from({ length: 7 }, (_, index) => ({ date: `2028-03-0${index + 1}`, items: index ? [] : [
+      { type: "transfer", subtype: "bus", title: "Переезд", description: "Описание", client_note: "Возьмите паспорт", location: "Адрес", map_url: "https://example.com/map", map_place: { name: "Вокзал", latitude: 35, longitude: 139 } },
+      { type: "activity", title: "Прогулка", map_url: "https://example.com/fallback" },
+    ] })), general_items: [],
+  })));
+  const { container } = render(await Page({ params }));
+  const view = within(container);
+  fireEvent.click(view.getByRole("button", { name: "Практический план" }));
+  expect(within(view.getByRole("navigation", { name: "Переход к дню" })).getByRole("link", { name: "День 7" })).toHaveAttribute("href", "#practical-day-2028-03-07");
+  const event = view.getByRole("heading", { name: "Переезд" }).closest("li")!;
+  const content = within(event);
+  expect(content.getByText("Возьмите паспорт")).toBeVisible();
+  expect(content.getByText("Описание")).not.toBeVisible();
+  expect(content.getByText("Адрес")).not.toBeVisible();
+  expect(content.queryByRole("link", { name: /Карта/ })).not.toBeInTheDocument();
+  expect(content.getByLabelText("Автобус")).toBeInTheDocument();
+  fireEvent.click(content.getByText("Подробнее"));
+  expect(content.getByText("Адрес")).toBeVisible();
+  expect(view.getByRole("link", { name: /Карта/ })).toHaveAttribute("href", "https://example.com/fallback");
+});
+
+test("practical schedules retain a known arrival date and a single local time", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
+    client_title: "Маршрут", start_date: "2028-03-01", end_date: "2028-03-01", participants: 1,
+    days: [{ date: "2028-03-01", items: [{ type: "flight", title: "Прибытие", end_time: "06:30", arrival_utc_offset_minutes: -210 }] }],
+    general_items: [{ type: "flight", title: "Без даты отправления", end_time: "07:00", end_date: "2028-03-02" }, { type: "activity", title: "Место без точки", map_url: "https://example.com/map" }],
+  })));
+  const { container } = render(await Page({ params }));
+  const view = within(container);
+  fireEvent.click(view.getByRole("button", { name: "Практический план" }));
+  const arrival = view.getByRole("heading", { name: "Прибытие" }).closest("li")!;
+  expect(arrival).toHaveTextContent("06:30");
+  expect(arrival).not.toHaveTextContent("UTC");
+  const general = view.getByRole("heading", { name: "Без даты отправления" }).closest("li")!;
+  expect(general).toHaveTextContent("07:00");
+  expect(general).toHaveTextContent("2 марта 2028 г. 07:00");
+  expect(view.getByRole("link", { name: /Карта/ })).toHaveAttribute("href", "https://example.com/map");
+});
+
+
+test("practical transport shows offsets only when both are known and differ", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
+    client_title: "Маршрут", start_date: "2028-03-01", end_date: "2028-03-01", participants: 1,
+    days: [{ date: "2028-03-01", items: [
+      { type: "transfer", title: "Одна зона", start_time: "10:00", end_time: "12:00", departure_utc_offset_minutes: 180, arrival_utc_offset_minutes: 180 },
+      { type: "train_bus", title: "Разные зоны", start_time: "13:00", end_time: "15:00", departure_utc_offset_minutes: -210, arrival_utc_offset_minutes: 540 },
+      { type: "flight", title: "Неполная зона", start_time: "16:00", end_time: "18:00", departure_utc_offset_minutes: 180 },
+    ] }], general_items: [],
+  })));
+  const { container } = render(await Page({ params }));
+  const view = within(container);
+  fireEvent.click(view.getByRole("button", { name: "Практический план" }));
+  const event = (title: string) => view.getByRole("heading", { name: title }).closest("li")!;
+  expect(event("Одна зона")).toHaveTextContent("10:00 — 12:00");
+  expect(event("Одна зона")).not.toHaveTextContent("UTC");
+  expect(event("Разные зоны")).toHaveTextContent("13:00 UTC−03:30 — 15:00 UTC+09:00");
+  expect(event("Неполная зона")).toHaveTextContent("16:00 — 18:00");
+  expect(event("Неполная зона")).not.toHaveTextContent("UTC");
+});
+
+
+test("opens event details for printing and restores the previous state", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
+    client_title: "Маршрут", start_date: "2028-03-01", end_date: "2028-03-01", participants: 1,
+    days: [{ date: "2028-03-01", items: [
+      { type: "activity", title: "Первое", description: "Первое описание" },
+      { type: "activity", title: "Второе", description: "Второе описание" },
+    ] }], general_items: [],
+  })));
+  const { container } = render(await Page({ params }));
+  const view = within(container);
+  fireEvent.click(view.getByRole("button", { name: "Практический план" }));
+  const first = view.getByText("Первое описание").closest("details")!;
+  const second = view.getByText("Второе описание").closest("details")!;
+  fireEvent.click(within(second).getByText("Подробнее"));
+  expect(first).not.toHaveAttribute("open");
+  expect(second).toHaveAttribute("open");
+  fireEvent(window, new Event("beforeprint"));
+  expect(first).toHaveAttribute("open");
+  expect(second).toHaveAttribute("open");
+  fireEvent(window, new Event("afterprint"));
+  expect(first).not.toHaveAttribute("open");
+  expect(second).toHaveAttribute("open");
+});
+
+
+test("does not print an uncertain overnight date while retaining the arrival", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
+    client_title: "Маршрут", start_date: "2028-03-01", end_date: "2028-03-02", participants: 1,
+    days: [{ date: "2028-03-01", items: [{ type: "transfer", title: "Ночной переезд", start_time: "23:00", end_time: "01:00", end_date: "2028-03-02", map_end_place: { name: "Прибытие", latitude: 35, longitude: 139 } }] }, { date: "2028-03-02", items: [] }], general_items: [],
+  })));
+  const { container } = render(await Page({ params }));
+  const view = within(container);
+  fireEvent.click(view.getByRole("button", { name: "Практический план" }));
+  const first = within(view.getByRole("region", { name: "Практический план: день 1" }));
+  const second = within(view.getByRole("region", { name: "Практический план: день 2" }));
+  expect(first.getByText("23:00 — 01:00")).toBeVisible();
+  expect(second.getByRole("heading", { name: "Прибытие: Ночной переезд" })).toBeVisible();
+  expect(second.getByRole("link", { name: /Открыть Прибытие/ })).toBeVisible();
 });

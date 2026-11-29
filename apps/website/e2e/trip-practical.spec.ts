@@ -39,7 +39,7 @@ test("public itinerary works at desktop and mobile widths with isolated fixture 
     await expect(event).toHaveAttribute("aria-pressed", "true");
     await day.getByRole("button", { name: "Выбрать событие: Переезд к музею" }).click();
     await expect(day.getByRole("button", { name: "Выбрать место: Музей" })).toHaveAttribute("aria-pressed", "true");
-    await expect(day.getByText("На автомобиле · 25 мин")).toBeVisible();
+    await expect(day.getByLabel("На автомобиле · 25 мин")).toBeVisible();
     await day.getByText("Подробнее").click();
     await expect(day.getByText("Вход через северные ворота.")).toBeVisible();
     await day.getByRole("button", { name: "Скопировать ссылку: Сад" }).click();
