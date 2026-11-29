@@ -21,7 +21,7 @@ git diff --cached --name-only
 
 Review the listed paths and diffs locally. Confirm that local `.env` files, credentials, logs, and generated state are not included in the approved revision. Never print or transfer secrets. Do not continue if the working tree contains changes outside the approved revision or if the selected revision has not passed review.
 
-Build the source-free Linux/amd64 images from the approved revision available in the local checkout. These commands do not use `.env` values. Keep the resulting tar files out of Git and transfer them to the VPS using the approved artifact-transfer path.
+Build the source-free Linux/amd64 images from the approved revision available in the local checkout. Build and deploy the Constructor and backend images as a matched pair from that revision; do not reuse an older backend image with a newer Constructor. Record the revision and image IDs for the deployment. These commands do not use `.env` values. Keep the resulting tar files out of Git and transfer them to the VPS using the approved artifact-transfer path.
 
 ```powershell
 docker buildx build --platform linux/amd64 --file infra/local/next.Dockerfile --build-arg APP=website --build-arg WEBSITE_LEADS_API_URL=http://website-api:8001 --build-arg NEXT_ASSET_PREFIX=/_app/website/_next --tag travel-club-website:preview --load .
@@ -36,6 +36,8 @@ docker buildx build --platform linux/amd64 --tag travel-club-backend:preview --b
 docker save --output travel-club-backend-amd64.tar travel-club-backend:preview
 docker buildx build --platform linux/amd64 --file infra/website-db/Dockerfile --tag travel-club-website-postgres:preview --load .
 docker save --output travel-club-website-postgres-amd64.tar travel-club-website-postgres:preview
+git rev-parse HEAD
+docker image inspect --format '{{.Id}}' travel-club-trip-constructor:preview travel-club-backend:preview
 ```
 
 ## 2. Connect and record the baseline
@@ -330,6 +332,17 @@ docker compose -p travel_club -f compose.deploy.yaml exec backend python -m app.
 ```
 
 The read-only query lists logins in the internal `travel_club` database without exposing password hashes. Confirm that both `postgres` and `website-postgres` are healthy and that the `website-migrate` one-shot completed successfully before expecting lead submissions to work. If the internal database is not healthy, its migrations have not completed, or the query fails, stop before bootstrap. If `traveladmin` is already listed, do not bootstrap with that login: choose a unique unused suffix from the listed names and enter it when prompted. If it is absent, use `traveladmin`. Run bootstrap interactively so the password is entered through `getpass`; never put a password in command arguments, files, shell history, fixtures, or logs.
+
+Confirm the running Constructor and backend containers use the image IDs recorded for the same approved revision. Then check the export route through the gateway without a session or real trip ID. A GET must return `405` because the route accepts POST; `404` indicates a missing route or incorrect upstream and must be investigated before accepting the release. This probe does not export or change data:
+
+```bash
+docker inspect --format '{{.Name}} {{.Image}}' \
+  "$(docker compose -p travel_club -f compose.deploy.yaml ps -q trip-constructor)" \
+  "$(docker compose -p travel_club -f compose.deploy.yaml ps -q backend)"
+status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+  "http://${GATEWAY_UPSTREAM}/api/trips/00000000-0000-0000-0000-000000000000/reimport/export")
+test "$status" = 405 || { printf 'Export route check failed: HTTP %s\n' "$status" >&2; exit 1; }
+```
 
 Repeat the baseline measurements and checks:
 
