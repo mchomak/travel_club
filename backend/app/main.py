@@ -11,6 +11,7 @@ from app.photo_uploads import router as photo_uploads_router
 from app.pricing import PricingError
 from app.public_trips import router as public_trips_router
 from app.research import router as research_router
+from app.static_map_routes import router as static_maps_router
 from app.trip_reimport_api import router as trip_reimport_router
 from app.trips import router as trips_router
 from app.validation import validation_message
@@ -27,6 +28,7 @@ def create_app() -> FastAPI:
     application.include_router(public_trips_router)
     application.include_router(research_router)
     application.include_router(maps_router)
+    application.include_router(static_maps_router)
     application.include_router(photo_uploads_router)
 
     @application.exception_handler(PricingError)
@@ -50,7 +52,8 @@ def create_app() -> FastAPI:
                     status_code=403,
                 )
         response = await call_next(request)
-        response.headers["Cache-Control"] = "no-store"
+        if "Cache-Control" not in response.headers:
+            response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
         return response
 

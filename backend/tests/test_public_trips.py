@@ -76,7 +76,7 @@ def test_public_link_lifecycle(authenticated):
     inactive = {"active": False, "token": None}
     assert client.get(admin_path).json() == inactive
     first = client.post(admin_path, headers=HEADERS)
-    assert first.status_code == 200 and set(first.json()) == {"token"}
+    assert first.status_code == 200 and set(first.json()) == {"token", "map_warning"}
     first_token = first.json()["token"]
     assert first.headers["cache-control"] == "no-store"
     status = client.get(admin_path)
@@ -186,6 +186,7 @@ def test_anonymous_itinerary_is_live_and_allowlisted(authenticated):
         "days",
         "general_items",
         "cover_photo_id",
+        "overview_map",
     }
     assert public["client_title"] == "Autumn trip" and public["client_note"] == "Pack a jacket"
     assert set(public["days"][0]) == {

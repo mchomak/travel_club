@@ -10,11 +10,13 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     Integer,
+    LargeBinary,
     Numeric,
     String,
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -118,6 +120,38 @@ class Trip(Base):
             "pricing_percent >= 0 AND (pricing_mode <> 'target_margin' OR pricing_percent < 100)",
             name="trip_pricing_percent",
         ),
+    )
+
+
+class TripStaticMap(Base):
+    __tablename__ = "trip_static_maps"
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    trip_id: Mapped[UUID] = mapped_column(ForeignKey("trips.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(String(12))
+    day_id: Mapped[UUID | None]
+    stops: Mapped[list] = mapped_column(JSONB, default=list)
+    proof_key: Mapped[bytes] = mapped_column(LargeBinary)
+    lease: Mapped[UUID | None]
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    failed_hash: Mapped[str | None] = mapped_column(String(64))
+    error: Mapped[str | None] = mapped_column(Text)
+    input_hash: Mapped[str | None] = mapped_column(String(64))
+    content: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
+    mime_type: Mapped[str | None] = mapped_column(String(30))
+    width: Mapped[int | None]
+    height: Mapped[int | None]
+    size_bytes: Mapped[int | None]
+    generated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    render_version: Mapped[int | None]
+    __table_args__ = (
+        ForeignKeyConstraint(["trip_id", "day_id"], ["trip_days.trip_id", "trip_days.id"],
+                             ondelete="CASCADE", name="fk_map_day_same_trip"),
+        CheckConstraint("(kind = 'overview' AND day_id IS NULL) OR "
+                        "(kind = 'day' AND day_id IS NOT NULL)", name="map_kind_scope"),
+        Index("uq_static_map_overview", "trip_id", unique=True,
+              postgresql_where=text("kind = 'overview'")),
+        Index("uq_static_map_day", "trip_id", "day_id", unique=True,
+              postgresql_where=text("kind = 'day'")),
     )
 
 

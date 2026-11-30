@@ -26,7 +26,7 @@ DNS_POOL = ThreadPoolExecutor(max_workers=3, thread_name_prefix="maps-dns")
 
 class _RedactProviderRequests(logging.Filter):
     def filter(self, record):
-        if "api.geoapify.com" in record.getMessage():
+        if ".geoapify.com" in record.getMessage():
             record.msg = "Geoapify HTTP request (URL redacted)"
             record.args = ()
             record.exc_info = None
