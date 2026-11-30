@@ -11,7 +11,7 @@ from app.config import get_settings
 
 WIDTH, HEIGHT = 800, 600
 STYLE = "positron"
-RENDER_VERSION = 1
+RENDER_VERSION = 2
 MAX_STOPS = 12
 MAX_PNG = 1024 * 1024
 MAX_RESPONSE = 4 * MAX_PNG
@@ -35,6 +35,8 @@ def viewport(coordinates):
         11, math.log2((WIDTH - 160) / (512 * max(max(xs) - min(xs), 1e-9))),
         math.log2((HEIGHT - 160) / (512 * max(max(ys) - min(ys), 1e-9))),
     )
+    if zoom < 1:
+        raise MapFailure("Для этих остановок нужен слишком мелкий масштаб. Уточните выбор мест.")
     lon = (max(xs) + min(xs)) * 180 - 180
     lat = math.degrees(math.atan(math.sinh(math.pi * (1 - max(ys) - min(ys)))))
     return {"center": f"lonlat:{lon:.7f},{lat:.7f}", "zoom": round(zoom, 3)}
@@ -56,7 +58,7 @@ def map_params(points):
             raise MapFailure("Слишком много совпадающих остановок для читаемой подписи.")
         size = max(36, 12 + len(label) * 9)
         markers.append(f"lonlat:{lon:.7f},{lat:.7f};type:circle;color:#184970;size:{size};"
-                       f"text:{label};contentsize:16;contentcolor:#ffffff;shadow:no")
+                       f"text:{label};contentsize:16;contentcolor:#ffffff;whitecircle:no;shadow:no")
     return {**SETTINGS, **viewport(visits), "marker": "|".join(markers)}
 
 
@@ -65,7 +67,7 @@ def fetch_png(params):
     if not key:
         raise MapFailure("На сервере не настроен ключ Geoapify.")
     url = httpx.URL("https://maps.geoapify.com/v1/staticmap", params={**params, "apiKey": key})
-    if len(str(url)) > 7500:
+    if len(str(url)) > 2048:
         raise MapFailure("Слишком длинный запрос карты. Сократите список остановок.")
     try:
         deadline = monotonic() + 15

@@ -9,8 +9,12 @@ type MapStatus = { status: "missing" | "needs_confirmation" | "current" | "stale
 type Result = { name: string; address: string | null; confirmation: string };
 const labels: Record<MapStatus["status"], string> = { missing: "Не создана", needs_confirmation: "Требуется подтверждение точек", current: "Актуальна", stale: "Устарела", generating: "Создаётся", error: "Ошибка" };
 function serviceError(error: unknown) {
- if (error instanceof ApiError && (error.status === 401 || error.status === 403)) return "Нет доступа к сервису карт. Проверьте настройки доступа и повторите.";
- if (error instanceof ApiError && error.status === 429) return "Достигнут лимит запросов к сервису карт. Повторите позже.";
+ if (error instanceof ApiError) {
+  if (error.code === "provider_not_configured") return "Для поиска мест нужен серверный ключ Geoapify. Проверьте настройки сервера.";
+  if (error.code === "provider_access_denied") return "Geoapify отклонил запрос. Проверьте серверный ключ и ограничения доступа в настройках Geoapify.";
+  if (error.code === "provider_rate_limited" || error.status === 429) return "Достигнут лимит запросов к сервису карт. Повторите позже.";
+  if (error.status === 401 || error.status === 403) return "Нет доступа к сервису карт. Проверьте настройки доступа и повторите.";
+ }
  return "Сервис карт временно недоступен. Проверьте подключение и повторите позже.";
 }
 

@@ -118,6 +118,12 @@ def provider_json(path: str, params: dict):
             with client.stream(
                 "GET", f"https://api.geoapify.com/v1/{path}", params=params
             ) as response:
+                if response.status_code in {401, 403}:
+                    raise HTTPException(502, {
+                        "code": "provider_access_denied",
+                        "message": "Geoapify отклонил запрос. Проверьте серверный ключ "
+                                   "и ограничения доступа в настройках Geoapify.",
+                    })
                 if response.status_code == 429:
                     raise provider_error(503, "provider_rate_limited")
                 if response.status_code != 200:

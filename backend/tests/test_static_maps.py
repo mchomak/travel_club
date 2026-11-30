@@ -161,7 +161,10 @@ def test_png_optimizes_without_pixel_changes_or_upscaling():
             render.optimize_png(invalid)
 
 
-def test_overview_requires_explicit_selection_and_forward_confirmation(authenticated, monkeypatch):
+@pytest.mark.parametrize("issue_path", ["/public-link", "/public-link/rotate"])
+def test_overview_requires_explicit_selection_and_forward_confirmation(
+    authenticated, monkeypatch, issue_path,
+):
     from app import maps
 
     trip = create_trip(authenticated)
@@ -199,7 +202,7 @@ def test_overview_requires_explicit_selection_and_forward_confirmation(authentic
     assert save({**source, "confirmation": result["confirmation"]}).json()["status"] == "missing"
     calls = []
     monkeypatch.setattr(render, "fetch_png", lambda params: calls.append(params) or png())
-    issued = authenticated.post(path + "/public-link", headers=HEADERS).json()
+    issued = authenticated.post(path + issue_path, headers=HEADERS).json()
     public = "/api/public/trips/" + issued["token"]
     assert issued.get("map_warning") is None
     assert len(calls) == 1
@@ -495,3 +498,100 @@ def test_provider_timeout_is_sanitized(monkeypatch):
     with pytest.raises(render.MapFailure) as error:
         render.fetch_png({"width": 800})
     assert "fixture-secret" not in str(error.value)
+
+
+def test_widely_separated_stops_need_a_supported_zoom():
+    with pytest.raises(render.MapFailure, match="масштаб"):
+        render.map_params([{"longitude": 0, "latitude": -80}, {"longitude": 0, "latitude": 80}])
+
+
+def test_numbered_markers_use_white_text_directly_on_blue_including_returns():
+    berlin = {"longitude": 13.4, "latitude": 52.52}
+    paris = {"longitude": 2.35, "latitude": 48.86}
+    marker = render.map_params([berlin, paris, berlin])["marker"]
+    pins = [dict(part.split(":", 1) for part in pin.split(";")) for pin in marker.split("|")]
+    assert [pin["text"] for pin in pins] == ["1/3", "2"]
+    for pin in pins:
+        assert pin["color"] == "#184970"
+        assert pin["contentcolor"] == "#ffffff"
+        assert pin.get("whitecircle") == "no"
+
+
+def test_oversized_encoded_get_request_stops_before_provider(monkeypatch):
+    monkeypatch.setattr(render, "get_settings", lambda: SimpleNamespace(
+        geoapify_api_key=SimpleNamespace(get_secret_value=lambda: "fixture-only")))
+    monkeypatch.setattr(render.httpx, "Client", lambda **_: pytest.fail("provider called"))
+    with pytest.raises(render.MapFailure, match="Слишком длинный запрос"):
+        render.fetch_png({"marker": "|" * 700})
+
+
+def test_selection_order_replaces_one_image_for_active_link(authenticated, db, monkeypatch):
+    from app import maps
+
+    calls = []
+    monkeypatch.setattr(render, "fetch_png", lambda params: calls.append(params) or png())
+    cities = {"Berlin": (52.52, 13.4), "Paris": (48.86, 2.35)}
+
+    def search(path, params):
+        assert path == "geocode/search"
+        city = params["text"]
+        lat, lon = cities[city]
+        return {"results": [{"name": city, "formatted": city, "lat": lat, "lon": lon}]}
+
+    monkeypatch.setattr(maps, "provider_json", search)
+    trip = create_trip(authenticated)
+    path = "/api/trips/" + trip["id"]
+    base = path + "/static-maps/overview"
+    image_path = "/static-maps/overview/image"
+    membership = authenticated.post(path + "/public-link", headers=HEADERS).json()
+    public = "/api/public/trips/" + membership["token"]
+    other = create_trip(authenticated)
+    other_link = authenticated.post("/api/trips/" + other["id"] + "/public-link",
+                                    headers=HEADERS).json()
+    edit = editable(trip)
+    edit["days"][0]["city"], edit["days"][1]["city"] = cities
+    assert authenticated.put(path, headers=HEADERS, json=edit).status_code == 200
+    chosen = []
+    for stop in authenticated.get(base).json()["candidates"]:
+        key = stop["source_key"]
+        proof = authenticated.get(base + "/search", params={"source_key": key, "q": stop["label"]})
+        chosen.append({"source_key": key, "source_hash": stop["source_hash"],
+                       "confirmation": proof.json()["results"][0]["confirmation"]})
+
+    def save(stops):
+        return authenticated.put(base + "/selection", headers=HEADERS, json={"stops": stops})
+
+    assert save(chosen).json()["status"] == "missing"
+    assert authenticated.get(public + image_path).status_code == 404
+    assert calls == []
+    with monkeypatch.context() as legacy:
+        legacy.setattr(render, "RENDER_VERSION", 1)
+        assert authenticated.post(base + "/generate", headers=HEADERS).json()["status"] == "current"
+    assert authenticated.get(base).json()["status"] == "stale"
+    assert authenticated.get(public + image_path).status_code == 404
+    assert len(calls) == 1
+    assert authenticated.post(base + "/generate", headers=HEADERS).json()["status"] == "current"
+    assert len(calls) == 2
+    assert authenticated.get(public).json()["overview_map"]["labels"] == ["Berlin", "Paris"]
+    map_ids = select(TripStaticMap.id).where(TripStaticMap.trip_id == trip["id"])
+    row_id = db.scalars(map_ids).one()
+    other_image = "/api/public/trips/" + other_link["token"] + image_path
+    assert authenticated.get(other_image).status_code == 404
+    edit = editable(authenticated.get(path).json())
+    edit["client_note"] = "Only the text changed"
+    assert authenticated.put(path, headers=HEADERS, json=edit).status_code == 200
+    assert authenticated.get(public + image_path).status_code == 200
+    assert authenticated.post(base + "/generate", headers=HEADERS).json()["status"] == "current"
+    assert save(chosen[::-1]).json()["status"] == "stale"
+    assert authenticated.get(public + image_path).status_code == 404
+    assert len(calls) == 2
+    assert authenticated.post(base + "/generate", headers=HEADERS).json()["status"] == "current"
+    assert authenticated.get(public).json()["overview_map"]["labels"] == ["Paris", "Berlin"]
+    assert calls[1]["marker"] != calls[2]["marker"]
+    assert db.scalars(map_ids).one() == row_id
+    assert authenticated.delete(path + "/public-link", headers=HEADERS).status_code == 204
+    assert authenticated.get(public + image_path).status_code == 404
+    authenticated.cookies.clear()
+    assert authenticated.get(base + "/image").status_code == 401
+    assert authenticated.post(base + "/generate", headers=HEADERS).status_code == 401
+    assert len(calls) == 3

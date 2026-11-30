@@ -35,6 +35,25 @@ test('blocks map mutations while the itinerary has unsaved changes', async () =>
  expect(fetcher).toHaveBeenCalledTimes(1);
 });
 
+test.each<[string, number, RegExp]>([
+ ['provider_not_configured', 503, /ключ Geoapify/i],
+ ['provider_rate_limited', 503, /лимит запросов/i],
+ ['provider_access_denied', 502, /проверьте серверный ключ и ограничения доступа/i],
+])('explains the search failure %s without displaying provider details', async (code, status, message) => {
+ const user = userEvent.setup();
+ const candidate = {source_key:'city',source_hash:'hash',label:'Paris'};
+ const fetcher = vi.fn()
+  .mockResolvedValueOnce(Response.json({status:'needs_confirmation',message:null,candidates:[candidate],stops:[{...candidate,confirmed:false}],generated_at:null,size_bytes:null}))
+  .mockResolvedValueOnce(Response.json({code, message:'Unexpected provider detail'}, {status}));
+ vi.stubGlobal('fetch',fetcher);
+ render(<TravelMaps id="example" dirty={false} version={1}/>);
+ await user.click(screen.getByText('Карты путешествия'));
+ await user.click(await screen.findByRole('button',{name:'Найти Paris'}));
+ const alert = await screen.findByRole('alert');
+ expect(alert).toHaveTextContent(message);
+ expect(alert).not.toHaveTextContent('Unexpected provider detail');
+});
+
 test('supports repeated stops with shared confirmation and individual ordering and removal', async () => {
  const user = userEvent.setup();
  const candidates = [{source_key:'a',source_hash:'ha',label:'Paris'}, {source_key:'b',source_hash:'hb',label:'Rome'}];

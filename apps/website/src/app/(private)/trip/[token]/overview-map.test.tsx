@@ -32,6 +32,19 @@ test("omits the image when metadata is unavailable", async () => {
   expect(view.getByText("Япония")).toBeVisible();
 });
 
+test("keeps the detailed map available when only event geography remains after an image failure", async () => {
+  const day = {
+    ...trip.days[0], city: "", country: "",
+    items: [{ type: "activity", title: "Сад", map_place: { name: "Сад", latitude: 35.68, longitude: 139.76 } }],
+  };
+  const fetcher = vi.fn().mockResolvedValue(Response.json({ ...trip, days: [day] }));
+  vi.stubGlobal("fetch", fetcher);
+  const view = within(render(await Page({ params: Promise.resolve({ token }) })).container);
+  fireEvent.error(view.getByRole("img", { name: /Карта маршрута/ }));
+  expect(view.getByRole("button", { name: "Подробная карта" })).toBeVisible();
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
 test("removes the geography column when the map fails and days have no geography", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
     ...trip, days: [{ ...trip.days[0], city: "", country: "" }],
