@@ -1,0 +1,10 @@
+# Python 3.11+ standard library only. Keep credentials out of this file.
+input = "input/channels.csv"
+output = "data"
+start = "2026-10-30"
+end = "2026-11-29" # Exclusive, Europe/Moscow (+03:00).
+sections = ["get", "stat", "posts", "mentions", "forwards", "subscribers"]
+max_requests = 1000 # Conservative maximum; quota check happens before data calls.
+min_interval = 1.2 # Seconds, sequential calls only. No retry loop.
+timeout = 30.0
+max_retry_after = 30.0 # Honor a bounded Retry-After, then stop without retrying.

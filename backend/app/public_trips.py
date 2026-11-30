@@ -10,11 +10,13 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import Field, ValidationError, field_validator
-from sqlalchemy import func, select, update
+from sqlalchemy import select, update
 
 from app.auth import Admin, Database
 from app.models import Trip, TripDay, TripImportDraft, TripItem
 from app.schemas import DTO, AutoTransfer, EventStage, ItemInput, ItemSubtype, ItemType
+from app.static_map_inputs import MapScope
+from app.static_maps import existing_link_map_warning, link_map_warning, public_metadata
 from app.trip_photos import PhotoId
 
 router = APIRouter(tags=["trip sharing"])
@@ -33,6 +35,7 @@ ITINERARY_TRIP = select(
 
 class PublicLink(DTO):
     token: str
+    map_warning: str | None = None
 
 
 class PublicLinkStatus(DTO):
@@ -117,6 +120,7 @@ class PublicItinerary(DTO):
     client_note: str
     days: list[PublicDay]
     general_items: list[PublicItem]
+    overview_map: dict | None = None
 
 
 @router.get(ADMIN_PATH)
@@ -144,18 +148,27 @@ def save_link(db: Database, trip_id: UUID, value) -> str | None:
     return row.public_link_token
 
 
+def publish_link(db: Database, trip_id: UUID, *, rotate: bool) -> PublicLink:
+    previous = db.execute(select(Trip.public_link_token).where(Trip.id == trip_id)
+                          .with_for_update()).one_or_none()
+    if previous is None:
+        raise HTTPException(404, "Поездка не найдена")
+    value = previous.public_link_token
+    if rotate or value is None:
+        value = secrets.token_urlsafe(32)
+    token = save_link(db, trip_id, value)
+    warning = (existing_link_map_warning if previous.public_link_token else link_map_warning)
+    return PublicLink(token=token, map_warning=warning(db, trip_id))
+
+
 @router.post(ADMIN_PATH)
 def issue_link(trip_id: UUID, user: Admin, db: Database) -> PublicLink:
-    # PostgreSQL evaluates COALESCE under the row lock, including after a concurrent issue.
-    value = func.coalesce(Trip.public_link_token, secrets.token_urlsafe(32))
-    return PublicLink(token=save_link(db, trip_id, value))
+    return publish_link(db, trip_id, rotate=False)
 
 
 @router.post(ADMIN_PATH + "/rotate")
 def rotate_link(trip_id: UUID, user: Admin, db: Database) -> PublicLink:
-    token = secrets.token_urlsafe(32)
-    save_link(db, trip_id, token)
-    return PublicLink(token=token)
+    return publish_link(db, trip_id, rotate=True)
 
 
 @router.delete(ADMIN_PATH, status_code=204)
@@ -616,6 +629,7 @@ def public_itinerary(db: Database, trip) -> PublicItinerary:
             for day in day_rows
         ],
         general_items=by_day[None],
+        overview_map=public_metadata(db, MapScope(trip.id)),
     )
 
 

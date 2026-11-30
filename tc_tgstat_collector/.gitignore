@@ -1,0 +1,6 @@
+.private/
+data/
+config.toml
+__pycache__/
+*.py[cod]
+.venv/

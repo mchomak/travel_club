@@ -19,5 +19,5 @@ export default async function Page({ params }: { params: Promise<{ token: string
     return <ItineraryUnavailable />;
   }
   if (!trip) notFound();
-  return <TripItinerary trip={trip} photoBase={`/api/public/trips/${token}/photos`} />;
+  return <TripItinerary trip={trip} photoBase={`/api/public/trips/${token}/photos`} overviewMapSrc={`/api/public/trips/${token}/static-maps/overview/image`} />;
 }

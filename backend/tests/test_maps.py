@@ -261,7 +261,7 @@ def test_transit_fallback_only_after_empty_route(client, admin, monkeypatch):
     assert "приближён" in result["message"] and "расписания" in result["message"]
 
 
-@pytest.mark.parametrize("failure", ["429", "403", "timeout", "json", "row", "oversize"])
+@pytest.mark.parametrize("failure", ["429", "401", "403", "timeout", "json", "row", "oversize"])
 def test_provider_failures_are_controlled_redacted_and_not_retried(
     client,
     admin,
@@ -278,7 +278,7 @@ def test_provider_failures_are_controlled_redacted_and_not_retried(
         calls.append(request)
         if failure == "timeout":
             raise httpx.ReadTimeout("TEST-ONLY-SERVER-KEY raw secret", request=request)
-        if failure in {"429", "403"}:
+        if failure in {"429", "401", "403"}:
             return httpx.Response(int(failure), json={"message": "TEST-ONLY-SERVER-KEY"})
         if failure == "json":
             return httpx.Response(200, content=b"not json")
@@ -299,6 +299,8 @@ def test_provider_failures_are_controlled_redacted_and_not_retried(
             },
         )
     assert response.status_code == (503 if failure == "429" else 502)
+    if failure in {"401", "403"}:
+        assert response.json()["code"] == "provider_access_denied"
     assert route.status_code == 200
     assert route.json()["status"] == "unavailable"
     assert route.json()["distance_m"] is None and route.json()["geometry"] is None

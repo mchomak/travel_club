@@ -180,8 +180,14 @@ test("practical plan shows ordered events, both places and copy failure", async 
   expect(view.queryByRole("heading", { name: "Программа по дням" })).not.toBeInTheDocument();
   expect(view.getByRole("heading", { name: "Рейс" })).toBeVisible();
   expect(view.getByRole("heading", { name: "Обед" })).toBeVisible();
+  const program = view.getByText("Программа события · 1 этап").closest("details")!;
+  expect(program).not.toHaveAttribute("open");
+  expect(view.getByText("First stage")).not.toBeVisible();
+  fireEvent.click(within(program).getByText("Программа события · 1 этап"));
   expect(view.getByText("First stage")).toBeVisible();
   expect(view.getByText("12:00 — 13:00")).toBeVisible();
+  expect(view.getByText("Stage note")).not.toBeVisible();
+  fireEvent.click(view.getByText("First stage"));
   expect(view.getByText("Stage note")).toBeVisible();
   expect(view.getByRole("link", { name: /Открыть ресурс/ })).toHaveAttribute("href", "https://example.com/ticket");
   fireEvent.click(view.getByText(/Карта дня/));
@@ -282,7 +288,7 @@ test("connects map selection to events and groups unique public resources", asyn
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
     client_title: "Маршрут", start_date: "2026-11-20", end_date: "2026-11-20", participants: 1,
     days: [{ date: "2026-11-20", items: [
-      { type: "activity", title: "Музей", map_place: { name: "Музей", latitude: 45, longitude: 30 }, movement: { mode: "walk", duration_seconds: 3900 }, external_url: "https://example.com/tickets" },
+      { type: "activity", title: "Музей", stages: [{ id: "stage", title: "Экспозиция", notes: "Вход справа" }], map_place: { name: "Музей", latitude: 45, longitude: 30 }, movement: { mode: "walk", duration_seconds: 3900 }, external_url: "https://example.com/tickets" },
       { type: "activity", title: "Галерея", external_url: "https://example.com/tickets" },
       { type: "hotel", title: "Отель", external_url: "javascript:alert(1)" },
     ] }], general_items: [],
@@ -291,7 +297,13 @@ test("connects map selection to events and groups unique public resources", asyn
   const view = within(container);
   fireEvent.click(view.getByRole("button", { name: "Практический план" }));
   await waitFor(() => expect(view.getByRole("button", { name: "Выбрать место: Музей" })).toBeInTheDocument());
+  const marker = view.getByRole("button", { name: "Выбрать место: Музей" });
+  const program = view.getByText("Программа события · 1 этап").closest("details")!;
+  fireEvent.click(within(program).getByText("Программа события · 1 этап"));
   fireEvent.click(view.getByRole("button", { name: "Выбрать место: Музей" }));
+  expect(program).toHaveAttribute("open");
+  expect(view.getByText("Экспозиция")).toBeVisible();
+  expect(view.getByRole("button", { name: "Выбрать место: Музей" })).toBe(marker);
   expect(view.getByRole("button", { name: "Выбрать событие: Музей" })).toHaveAttribute("aria-pressed", "true");
   fireEvent.click(view.getByRole("button", { name: "Выбрать событие: Галерея" }));
   expect(view.getByRole("button", { name: "Выбрать место: Музей" })).toHaveAttribute("aria-pressed", "false");
@@ -510,19 +522,36 @@ test("practical transport shows offsets only when both are known and differ", as
   const view = within(container);
   fireEvent.click(view.getByRole("button", { name: "Практический план" }));
   const event = (title: string) => view.getByRole("heading", { name: title }).closest("li")!;
-  expect(event("Одна зона")).toHaveTextContent("10:00 — 12:00");
+  expect(within(event("Одна зона")).getByText("10:00")).toBeVisible();
+  expect(within(event("Одна зона")).getByText("12:00")).toBeVisible();
   expect(event("Одна зона")).not.toHaveTextContent("UTC");
-  expect(event("Разные зоны")).toHaveTextContent("13:00 UTC−03:30 — 15:00 UTC+09:00");
-  expect(event("Неполная зона")).toHaveTextContent("16:00 — 18:00");
+  expect(within(event("Разные зоны")).getByText("13:00 UTC−03:30")).toBeVisible();
+  expect(within(event("Разные зоны")).getByText("15:00 UTC+09:00")).toBeVisible();
+  expect(within(event("Неполная зона")).getByText("16:00")).toBeVisible();
+  expect(within(event("Неполная зона")).getByText("18:00")).toBeVisible();
   expect(event("Неполная зона")).not.toHaveTextContent("UTC");
 });
 
+
+test("labels the hotel's checkout time as checkout in the timeline", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
+    client_title: "Маршрут", start_date: "2028-03-01", end_date: "2028-03-02", participants: 1,
+    days: [{ date: "2028-03-01", items: [] }, { date: "2028-03-02", items: [] }],
+    general_items: [{ type: "hotel", title: "Отель", check_in: "2028-03-01", check_out: "2028-03-02", check_in_time: "14:00", check_out_time: "11:00" }],
+  })));
+  const { container } = render(await Page({ params }));
+  const view = within(container);
+  fireEvent.click(view.getByRole("button", { name: "Практический план" }));
+  const checkout = within(view.getByRole("region", { name: "Практический план: день 2" }));
+  expect(checkout.getByText("Выезд:")).toBeInTheDocument();
+  expect(checkout.queryByText("Начало:")).not.toBeInTheDocument();
+});
 
 test("opens event details for printing and restores the previous state", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
     client_title: "Маршрут", start_date: "2028-03-01", end_date: "2028-03-01", participants: 1,
     days: [{ date: "2028-03-01", items: [
-      { type: "activity", title: "Первое", description: "Первое описание" },
+      { type: "activity", title: "Первое", description: "Первое описание", stages: [{ id: "one", title: "Этап один", notes: "Заметка" }] },
       { type: "activity", title: "Второе", description: "Второе описание" },
     ] }], general_items: [],
   })));
@@ -534,10 +563,18 @@ test("opens event details for printing and restores the previous state", async (
   fireEvent.click(within(second).getByText("Подробнее"));
   expect(first).not.toHaveAttribute("open");
   expect(second).toHaveAttribute("open");
+  const program = view.getByText("Программа события · 1 этап").closest("details")!;
+  const stage = view.getByText("Этап один").closest("details")!;
+  expect(program).not.toHaveAttribute("open");
+  expect(stage).not.toHaveAttribute("open");
   fireEvent(window, new Event("beforeprint"));
+  expect(program).toHaveAttribute("open");
+  expect(stage).toHaveAttribute("open");
   expect(first).toHaveAttribute("open");
   expect(second).toHaveAttribute("open");
   fireEvent(window, new Event("afterprint"));
+  expect(program).not.toHaveAttribute("open");
+  expect(stage).not.toHaveAttribute("open");
   expect(first).not.toHaveAttribute("open");
   expect(second).toHaveAttribute("open");
 });
@@ -553,7 +590,8 @@ test("does not print an uncertain overnight date while retaining the arrival", a
   fireEvent.click(view.getByRole("button", { name: "Практический план" }));
   const first = within(view.getByRole("region", { name: "Практический план: день 1" }));
   const second = within(view.getByRole("region", { name: "Практический план: день 2" }));
-  expect(first.getByText("23:00 — 01:00")).toBeVisible();
+  expect(first.getByText("23:00")).toBeVisible();
+  expect(first.getByText("01:00")).toBeVisible();
   expect(second.getByRole("heading", { name: "Прибытие: Ночной переезд" })).toBeVisible();
   expect(second.getByRole("link", { name: /Открыть Прибытие/ })).toBeVisible();
 });

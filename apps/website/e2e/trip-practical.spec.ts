@@ -9,7 +9,7 @@ const trip = {
     { type: "hotel", title: "Отель у вокзала", external_url: "https://example.com/hotel" },
     { type: "insurance", title: "Страхование", external_url: "javascript:alert(1)" },
   ], days: [{ date: "2027-04-10", title: "День в Токио", city: "Токио", items: [
-    { type: "activity", title: "Прогулка по саду", start_time: "10:00", description: "Вход через северные ворота.", client_note: "Возьмите воду.", map_place: place("Сад", 35.68, 139.76), external_url: "https://example.com/garden" },
+    { type: "activity", title: "Прогулка по саду", start_time: "10:00", description: "Вход через северные ворота.", client_note: "Возьмите воду.", stages: [{ id: "one", title: "Встреча у ворот", start_time: "10:00", notes: "У северного входа" }, { id: "two", title: "Прогулка", start_time: "10:15" }], map_place: place("Сад", 35.68, 139.76), external_url: "https://example.com/garden" },
     { type: "transfer", title: "Переезд к музею", start_time: "11:30", movement: { mode: "drive", duration_seconds: 1500 }, map_place: place("Музей", 35.69, 139.77), external_url: "https://example.com/garden" },
   ] }, { date: "2027-04-11", title: "Свободный день", items: [] }],
 };
@@ -42,6 +42,16 @@ test("public itinerary works at desktop and mobile widths with isolated fixture 
     await expect(day.getByLabel("На автомобиле · 25 мин")).toBeVisible();
     await day.getByText("Подробнее").click();
     await expect(day.getByText("Вход через северные ворота.")).toBeVisible();
+    const program = day.locator("details").filter({ hasText: "Программа события · 2 этапа" });
+    await expect(program).not.toHaveAttribute("open", "");
+    await program.locator(":scope > summary").focus();
+    await page.keyboard.press("Enter");
+    await expect(program.getByText("Встреча у ворот")).toBeVisible();
+    await program.getByText("Встреча у ворот").click();
+    await expect(program.getByText("У северного входа")).toBeVisible();
+    await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
+    await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+    await expect(program).toHaveAttribute("open", "");
     await day.getByRole("button", { name: "Скопировать ссылку: Сад" }).click();
     await expect(day.getByText(/скопирована/)).toBeVisible();
     await expect(day.getByRole("link", { name: "Открыть Сад в Google Maps" })).toHaveAttribute("href", /google\.com\/maps/);

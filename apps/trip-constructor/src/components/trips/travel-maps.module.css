@@ -1,0 +1,10 @@
+.block { margin: 1rem 0; padding: 1rem; border: 1px solid var(--border, #d7d7d7); border-radius: 12px; }
+.block summary { cursor: pointer; font-weight: 600; }
+.content { display: grid; gap: .75rem; padding-top: 1rem; }
+.content p { margin: 0; }
+.content fieldset { display: grid; gap: .5rem; min-width: 0; }
+.candidate { display: flex; align-items: center; gap: .5rem; }
+.stops { display: grid; gap: .75rem; padding-left: 1.5rem; }
+.actions { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; }
+.result { display: block; text-align: left; margin-top: .5rem; }
+.preview { display: block; width: 100%; max-width: 600px; height: auto; border-radius: 8px; }

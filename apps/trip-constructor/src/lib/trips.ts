@@ -17,8 +17,8 @@ export const tripApi = {
   duplicate: (id: string) => apiRequest<TripDocument>(`/trips/${id}/duplicate`, { method: "POST" }),
   remove: (id: string) => apiRequest<void>(`/trips/${id}`, { method: "DELETE" }),
   linkStatus: (id: string) => apiRequest<{ active: boolean; token: string | null }>(`/trips/${id}/public-link`),
-  issueLink: (id: string) => apiRequest<{ token: string }>(`/trips/${id}/public-link`, { method: "POST" }),
-  rotateLink: (id: string) => apiRequest<{ token: string }>(`/trips/${id}/public-link/rotate`, { method: "POST" }),
+  issueLink: (id: string) => apiRequest<{ token: string; map_warning?: string | null }>(`/trips/${id}/public-link`, { method: "POST" }),
+  rotateLink: (id: string) => apiRequest<{ token: string; map_warning?: string | null }>(`/trips/${id}/public-link/rotate`, { method: "POST" }),
   revokeLink: (id: string) => apiRequest<void>(`/trips/${id}/public-link`, { method: "DELETE" }),
 };
 

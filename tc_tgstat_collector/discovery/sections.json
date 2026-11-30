@@ -1,0 +1,213 @@
+{
+  "project": "TGStat collector discovery",
+  "status": "PARTIAL_UNVERIFIED",
+  "subject": "C01 @trips_travel_community only for observed UI route inventory",
+  "observation_date": "2026-11-30",
+  "window_msk": {
+    "start_inclusive": "2026-10-30T00:00:00+03:00",
+    "end_exclusive": "2026-11-29T00:00:00+03:00"
+  },
+  "legal_boundary": {
+    "agreement": "https://tgstat.ru/p/agreement",
+    "clause": "5.1.1",
+    "rule": "Automated information collection from the web interface is forbidden. No further UI traversal, API calls, screenshots, HTML, metric transcription, or account-control interaction."
+  },
+  "ui_routes": [
+    {
+      "label": "???????",
+      "href": "/channel/@trips_travel_community/stat",
+      "status": "ROUTE_OBSERVED; ANALYTICS_NOT_COLLECTED"
+    },
+    {
+      "label": "??????????",
+      "href": "/channel/@trips_travel_community/stat/subscribers",
+      "status": "ROUTE_OBSERVED; ANALYTICS_NOT_COLLECTED"
+    },
+    {
+      "label": "?????? ?????????",
+      "href": "/channel/@trips_travel_community/stat/audience",
+      "status": "ROUTE_OBSERVED; ANALYTICS_NOT_COLLECTED"
+    },
+    {
+      "label": "?????? ???????????",
+      "href": "/channel/@trips_travel_community/stat/citation-index",
+      "status": "ROUTE_OBSERVED; ANALYTICS_NOT_COLLECTED"
+    },
+    {
+      "label": "???????????",
+      "href": "/channel/@trips_travel_community/stat/citation",
+      "status": "ROUTE_OBSERVED; ANALYTICS_NOT_COLLECTED"
+    },
+    {
+      "label": "?????? ??????????",
+      "href": "/channel/@trips_travel_community/stat/posts-views",
+      "status": "ROUTE_OBSERVED; ANALYTICS_NOT_COLLECTED"
+    },
+    {
+      "label": "????????????? ???????????",
+      "href": "/channel/@trips_travel_community/stat/engagements",
+      "status": "ROUTE_OBSERVED; ANALYTICS_NOT_COLLECTED"
+    },
+    {
+      "label": "?????? ??????????",
+      "href": "/channel/@trips_travel_community/stat/posts-views-analyze",
+      "status": "ROUTE_OBSERVED; ANALYTICS_NOT_COLLECTED"
+    },
+    {
+      "label": "????????????? ???????",
+      "href": "/channel/@trips_travel_community/stat/ads-efficiency",
+      "status": "ROUTE_OBSERVED; ANALYTICS_NOT_COLLECTED"
+    },
+    {
+      "label": "??????????? ???????????",
+      "href": "/channel/@trips_travel_community/stat/members-attraction",
+      "status": "ROUTE_OBSERVED; ANALYTICS_NOT_COLLECTED"
+    },
+    {
+      "label": "??????????????? ??????",
+      "href": "/channel/@trips_travel_community/stat/invite-links",
+      "status": "ROUTE_OBSERVED; ANALYTICS_NOT_COLLECTED"
+    },
+    {
+      "label": "??? ??????????",
+      "href": "/channel/@trips_travel_community/stat/posts-popular",
+      "status": "ROUTE_OBSERVED; ANALYTICS_NOT_COLLECTED"
+    },
+    {
+      "label": "?????? ??????????",
+      "href": "/channel/@trips_travel_community/stat/posts-chart",
+      "status": "ROUTE_OBSERVED; ANALYTICS_NOT_COLLECTED"
+    }
+  ],
+  "access_observation": {
+    "route": "/channel/@trips_travel_community/stat/posts-views-analyze",
+    "logged_out": "Displayed authorization-required text",
+    "signed_in": "Normal page title and UI appeared; no data rows retained"
+  },
+  "api_catalog": {
+    "source": "Official TGStat API documentation, observed 2026-11-30; catalog only",
+    "called": false,
+    "methods": [
+      {
+        "method": "/channels/get",
+        "documentation_url": "https://api.tgstat.ru/docs/ru/channels/get.html",
+        "status": "DOCUMENTED_METHOD_ONLY; NOT_CALLED"
+      },
+      {
+        "method": "/channels/search",
+        "documentation_url": "https://api.tgstat.ru/docs/ru/channels/search.html",
+        "status": "DOCUMENTED_METHOD_ONLY; NOT_CALLED"
+      },
+      {
+        "method": "/channels/stat",
+        "documentation_url": "https://api.tgstat.ru/docs/ru/channels/stat.html",
+        "status": "DOCUMENTED_METHOD_ONLY; NOT_CALLED"
+      },
+      {
+        "method": "/channels/posts",
+        "documentation_url": "https://api.tgstat.ru/docs/ru/channels/posts.html",
+        "status": "DOCUMENTED_METHOD_ONLY; NOT_CALLED"
+      },
+      {
+        "method": "/channels/stories",
+        "documentation_url": "https://api.tgstat.ru/docs/ru/channels/stories.html",
+        "status": "DOCUMENTED_METHOD_ONLY; NOT_CALLED"
+      },
+      {
+        "method": "/channels/mentions",
+        "documentation_url": "https://api.tgstat.ru/docs/ru/channels/mentions.html",
+        "status": "DOCUMENTED_METHOD_ONLY; NOT_CALLED"
+      },
+      {
+        "method": "/channels/forwards",
+        "documentation_url": "https://api.tgstat.ru/docs/ru/channels/forwards.html",
+        "status": "DOCUMENTED_METHOD_ONLY; NOT_CALLED"
+      },
+      {
+        "method": "/channels/subscribers",
+        "documentation_url": "https://api.tgstat.ru/docs/ru/channels/subscribers.html",
+        "status": "DOCUMENTED_METHOD_ONLY; NOT_CALLED"
+      },
+      {
+        "method": "/channels/views",
+        "documentation_url": "https://api.tgstat.ru/docs/ru/channels/views.html",
+        "status": "DOCUMENTED_METHOD_ONLY; NOT_CALLED"
+      },
+      {
+        "method": "/channels/avg-posts-reach",
+        "documentation_url": "https://api.tgstat.ru/docs/ru/channels/avg-posts-reach.html",
+        "status": "DOCUMENTED_METHOD_ONLY; NOT_CALLED"
+      },
+      {
+        "method": "/channels/er",
+        "documentation_url": "https://api.tgstat.ru/docs/ru/channels/er.html",
+        "status": "DOCUMENTED_METHOD_ONLY; NOT_CALLED"
+      },
+      {
+        "method": "/channels/err",
+        "documentation_url": "https://api.tgstat.ru/docs/ru/channels/err.html",
+        "status": "DOCUMENTED_METHOD_ONLY; NOT_CALLED"
+      },
+      {
+        "method": "/channels/err24",
+        "documentation_url": "https://api.tgstat.ru/docs/ru/channels/err24.html",
+        "status": "DOCUMENTED_METHOD_ONLY; NOT_CALLED"
+      },
+      {
+        "method": "/channels/add",
+        "documentation_url": "https://api.tgstat.ru/docs/ru/channels/add.html",
+        "status": "DOCUMENTED_METHOD_ONLY; NOT_CALLED"
+      },
+      {
+        "method": "/posts/get",
+        "documentation_url": "https://api.tgstat.ru/docs/ru/posts/get.html",
+        "status": "DOCUMENTED_METHOD_ONLY; NOT_CALLED"
+      },
+      {
+        "method": "/posts/stat",
+        "documentation_url": "https://api.tgstat.ru/docs/ru/posts/stat.html",
+        "status": "DOCUMENTED_METHOD_ONLY; NOT_CALLED"
+      },
+      {
+        "method": "/database/categories",
+        "documentation_url": "https://api.tgstat.ru/docs/ru/database/categories.html",
+        "status": "DOCUMENTED_METHOD_ONLY; NOT_CALLED"
+      },
+      {
+        "method": "/database/countries",
+        "documentation_url": "https://api.tgstat.ru/docs/ru/database/countries.html",
+        "status": "DOCUMENTED_METHOD_ONLY; NOT_CALLED"
+      },
+      {
+        "method": "/database/languages",
+        "documentation_url": "https://api.tgstat.ru/docs/ru/database/languages.html",
+        "status": "DOCUMENTED_METHOD_ONLY; NOT_CALLED"
+      },
+      {
+        "method": "/usage/stat",
+        "documentation_url": "https://api.tgstat.ru/docs/ru/usage/stat.html",
+        "status": "DOCUMENTED_METHOD_ONLY; NOT_CALLED"
+      }
+    ],
+    "terms_observed": {
+      "Free": "2 owned channels; 50 requests/month; posts and mentions 3 days",
+      "S": "30 arbitrary channels; 6000 requests; posts 60 days, mentions 30 days, dynamics 10 days",
+      "M": "500 arbitrary channels; 100000 requests; posts 180 days, mentions 60 days, dynamics 100 days"
+    },
+    "note": "No plan purchased and no API request made. Confirm current prices/quotas and written authorization before use.",
+    "catalog_status": "Official method names confirmed from observed documentation. Documentation-only; no API calls made; no request parameters asserted.",
+    "additional_observed_scope": {
+      "mentions_and_forwards": "Both use startDate/endDate; limit maximum 50; response.items. No API calls made.",
+      "not_collected": [
+        "comments",
+        "participant data"
+      ]
+    }
+  },
+  "limitations": [
+    "Only route labels/hrefs and access behavior were observed.",
+    "No analytics values, selectors, table contents, or publication data were collected.",
+    "No company/channel traversal was performed.",
+    "Missing from attached registers means not found in these registers and not searched; it does not mean no Telegram presence."
+  ]
+}
