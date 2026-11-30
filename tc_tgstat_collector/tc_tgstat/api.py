@@ -14,8 +14,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from .core import CollectorError, Window, redact
 
 SECTIONS = ('get', 'stat', 'posts', 'mentions', 'forwards', 'subscribers', 'views', 'avg-posts-reach', 'er', 'err', 'err24')
-UNCONFIRMED_SECTIONS = {'err', 'err24'}
-ENDPOINTS = {'/usage/stat', *('/channels/' + section for section in SECTIONS if section not in UNCONFIRMED_SECTIONS)}
+ENDPOINTS = {'/usage/stat', *('/channels/' + section for section in SECTIONS)}
 # Verified 2026-11-30 public API plan depths, in days. Unknown plans fail closed.
 DEPTHS = {
     'api_stat_s': {'posts': 60, 'mentions': 30, 'forwards': 30, 'dynamics': 10},

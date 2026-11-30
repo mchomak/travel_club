@@ -26,7 +26,7 @@ For optional settings, copy the example once:
 Copy-Item config.example.toml config.toml
 ```
 
-Review `config.toml` before collection. Do not put a token in it. No dependency manifest or lockfile is necessary for this standard-library utility.
+Review `config.toml` before collection. Do not put a token in it. `requirements.txt` records that there are no third-party runtime dependencies; no install or lockfile is needed.
 
 ## Credentials and paid access
 
@@ -68,7 +68,7 @@ python -m tc_tgstat validate --company C02
 
 The two non-dry `collect` examples above **make API requests** when credentials are present. `report` and `validate` are always local. Report output is written to stdout, so the utility does not overwrite the separate research reports. CSV cells are protected from spreadsheet formula injection.
 
-Default supported sections are `get`, `stat`, `posts`, `mentions`, `forwards`, `subscribers`, `views`, `avg-posts-reach`, and `er`. Dynamics use daily `period` records with the documented metric fields: `participants_count`, `views_count`, `avg_posts_reach`, or `er`. `views_count` is the day's total view increments across channel posts; it is **not** the views of only the posts published that day. Missing or invalid metric fields stop with `SCHEMA_ERROR`. ERR and ERR24 contracts have not been verified: `--section err` and `--section err24` return `UNSUPPORTED` before any network request, including the preflight.
+Default supported sections are `get`, `stat`, `posts`, `mentions`, `forwards`, `subscribers`, `views`, `avg-posts-reach`, `er`, `err`, and `err24`. Dynamics use daily `period` records with the documented metric fields: `participants_count`, `views_count`, `avg_posts_reach`, `er`, `err`, or `err24`. `views_count` is the day's total view increments across channel posts; it is **not** the views of only the posts published that day. ERR and ERR24 are returned values at the end of each daily period. Missing or invalid metric fields stop with `SCHEMA_ERROR`.
 
 `--dry-run` has no network, credential access, or output-file side effects, including for `login`. It prints the selected channels, exact window, deterministic run ID, and worst-case data-request count. It cannot verify access or report actual channel metrics.
 

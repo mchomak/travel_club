@@ -85,17 +85,16 @@ class AccessTests(unittest.TestCase):
         client = APIClient('secret', transport=Mock(return_value=HTTPResponse(200, {}, b'{"status":"ok","response":{"text":"secret","token":"other"}}')), min_interval=0)
         self.assertEqual(client.get('/usage/stat')['response'], {'text': '[REDACTED]', 'token': '[REDACTED]'})
 
-    def test_unconfirmed_err_contracts_are_blocked_even_after_authorization(self):
-        transport = Mock()
+    def test_confirmed_err_methods_use_the_official_transport(self):
+        transport = Mock(return_value=HTTPResponse(200, {}, b'{"status":"ok","response":[]}'))
         client = APIClient('secret', transport=transport, min_interval=0)
         client.authorized = True
         client.remaining_requests = 10
         for section in ('err', 'err24'):
             with self.subTest(section=section):
-                with self.assertRaises(CollectorError) as caught:
-                    client.get('/channels/' + section)
-                self.assertEqual(caught.exception.status, 'UNSUPPORTED')
-        transport.assert_not_called()
+                self.assertEqual(client.get('/channels/' + section)['response'], [])
+                self.assertEqual(transport.call_args.args[0], '/channels/' + section)
+        self.assertEqual(transport.call_count, 2)
 
 
 if __name__ == '__main__':

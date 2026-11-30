@@ -15,7 +15,7 @@ from .core import CollectorError, Window, atomic_json, csv_cell, read_json, safe
 from .runner import build_plan, collect, load_channels, summarize, validate_run
 
 DEFAULTS = {'input': 'input/channels.csv', 'output': 'data', 'start': '2026-10-30', 'end': '2026-11-29',
-            'sections': ['get', 'stat', 'posts', 'mentions', 'forwards', 'subscribers', 'views', 'avg-posts-reach', 'er'], 'max_requests': 1000,
+            'sections': list(SECTIONS), 'max_requests': 1000,
             'min_interval': 1.2, 'timeout': 30.0, 'max_retry_after': 30.0}
 
 

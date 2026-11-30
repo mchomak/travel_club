@@ -163,15 +163,13 @@ class RunnerTests(unittest.TestCase):
             self.assertEqual(client.get.call_count, 2)
             self.assertEqual(validate_run(Path(directory) / plan['run_id'])['status'], 'VALID')
 
-    def test_unconfirmed_err_sections_are_refused_at_planning(self):
+    def test_confirmed_err_sections_are_plannable(self):
         for section in ('err', 'err24'):
             with self.subTest(section=section):
-                with self.assertRaises(CollectorError) as caught:
-                    build_plan(self.channels, [section], self.window)
-                self.assertEqual(caught.exception.status, 'UNSUPPORTED')
+                self.assertEqual(build_plan(self.channels, [section], self.window)['sections'], [section])
 
     def test_confirmed_dynamics_preserve_metrics_and_use_daily_date_query(self):
-        for section, metric in (('views', 'views_count'), ('avg-posts-reach', 'avg_posts_reach'), ('er', 'er')):
+        for section, metric in (('views', 'views_count'), ('avg-posts-reach', 'avg_posts_reach'), ('er', 'er'), ('err', 'err'), ('err24', 'err24')):
             with self.subTest(section=section), tempfile.TemporaryDirectory() as directory:
                 client = Mock()
                 client.preflight.return_value = {}
