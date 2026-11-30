@@ -22,11 +22,13 @@ export function TripPreview({ id }: { id: string }) {
   const [confirmation, setConfirmation] = useState<"rotate" | "revoke" | null>(null);
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState("");
+  const [mapWarning, setMapWarning] = useState("");
 
   async function changeLink(action: LinkAction) {
     setBusy(true);
     setError("");
     setFeedback("");
+    setMapWarning("");
     try {
       await client.cancelQueries({ queryKey: key });
       if (action === "revoke") {
@@ -35,6 +37,7 @@ export function TripPreview({ id }: { id: string }) {
       } else {
         const result = action === "issue" ? await tripApi.issueLink(id) : await tripApi.rotateLink(id);
         client.setQueryData(key, { active: true, token: result.token });
+        setMapWarning(result.map_warning ?? "");
       }
     } catch {
       // A lost response may follow a successful mutation. Check before offering another action.
@@ -81,6 +84,7 @@ export function TripPreview({ id }: { id: string }) {
         </div>
       </div>}
     {feedback && <p role="status" className="mt-4">{feedback}</p>}
+    {mapWarning && <p role="alert" className="finance-warning mt-4">Ссылка создана, но карта недоступна: {mapWarning} Вернитесь в редактор, чтобы проверить карту.</p>}
     {error && <p role="alert" className="text-danger mt-4">{error}</p>}
     {confirmation && <Confirm
       title={confirmation === "rotate" ? "Заменить ссылку?" : "Отключить ссылку?"}

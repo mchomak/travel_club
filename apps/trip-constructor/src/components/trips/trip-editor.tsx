@@ -21,6 +21,7 @@ import { TripCalendar } from "./trip-calendar";
 import { AirportBlockForm } from "./airport-block-form";
 import { DayRouteMap } from './day-route-map';
 import { TripBuilder } from './trip-builder';
+import { TravelMaps } from "./travel-maps";
 import { TripReimport } from './trip-reimport';
 import { ImportSourceLink, TripValidationPanel, ValidationIssueContext, type IssueLocation, type ValidationIssue } from "./trip-validation-panel";
 import { flightEditorConfig } from "./flight-editor";
@@ -80,6 +81,7 @@ function Editor({ document, mode, initialStep, initialDay, persist }: { document
   const [airportEditing, setAirportEditing] = useState<{ itemId: string; kind: AirportKind } | null>(null), [airportPanelOpen, setAirportPanelOpen] = useState(false);
   const [reloadConfirm, setReloadConfirm] = useState(false), [dismissedDateError, setDismissedDateError] = useState<Error | null>(null), [previewBusy, setPreviewBusy] = useState(false);
   const [formDirty, setFormDirty] = useState(false);
+  const [mapDirty, setMapDirty] = useState(false);
   const [discardEditor, setDiscardEditor] = useState<"inline" | "panel" | null>(null);
   const [validationOpen, setValidationOpen] = useState(false), [validation, setValidation] = useState<TripValidation | null>(null);
   const [validationBusy, setValidationBusy] = useState(false), [validationError, setValidationError] = useState("");
@@ -105,7 +107,7 @@ function Editor({ document, mode, initialStep, initialDay, persist }: { document
     return () => window.clearTimeout(timer);
   }, [session, state.dirty, state.status, state.draft, estimate.value, datesChanged]);
   useEffect(() => {
-    const dirty = () => session.getSnapshot().dirty || formDirty;
+    const dirty = () => session.getSnapshot().dirty || formDirty || mapDirty;
     const unload = (event: BeforeUnloadEvent) => {
       if (confirmedReload.current) { confirmedReload.current = false; return; }
       if (dirty()) { event.preventDefault(); event.returnValue = ""; }
@@ -117,6 +119,7 @@ function Editor({ document, mode, initialStep, initialDay, persist }: { document
       if (!target || anchor?.target === "_blank" || event.ctrlKey || event.metaKey || event.shiftKey || event.button !== 0) return;
       if (!dirty()) return;
       event.preventDefault(); event.stopPropagation();
+      if (mapDirty) { setNavigationNotice("Сначала сохраните или отмените выбор остановок карты."); return; }
       if (formDirty) { setNavigationNotice("Сначала примените или отмените изменения в открытой форме."); return; }
       void session.save().then(() => {
         if (formDirtyRef.current) { setNavigationNotice("Сначала примените или отмените изменения в открытой форме."); return; }
@@ -127,12 +130,13 @@ function Editor({ document, mode, initialStep, initialDay, persist }: { document
     if (mode === "builder" && !builderEntry.current) builderEntry.current = { url: window.location.href, state: window.history.state };
     const back = (event: PopStateEvent) => {
       if (mode !== "builder") { if (dirty() && !window.confirm("Есть несохранённые изменения. Покинуть поездку?")) history.forward(); return; }
-      if (!session.getSnapshot().dirty && !formDirtyRef.current) return;
+      if (!session.getSnapshot().dirty && !formDirtyRef.current && !mapDirty) return;
       // Popstate has already moved the URL. Restore the mounted builder before
       // the App Router receives the event; replay Back only after the latest ack.
       event.stopImmediatePropagation();
       const entry = builderEntry.current!;
       window.history.pushState(entry.state, "", entry.url);
+      if (mapDirty) { setNavigationNotice("Сначала сохраните или отмените выбор остановок карты."); return; }
       if (formDirtyRef.current) { setNavigationNotice("Сначала примените или отмените изменения в открытой форме."); return; }
       if (backSaving.current) return;
       backSaving.current = true;
@@ -143,7 +147,7 @@ function Editor({ document, mode, initialStep, initialDay, persist }: { document
     };
     window.addEventListener("beforeunload", unload); window.addEventListener("popstate", back, mode === "builder"); window.document.addEventListener("click", navigation, true);
     return () => { window.removeEventListener("beforeunload", unload); window.removeEventListener("popstate", back, mode === "builder"); window.document.removeEventListener("click", navigation, true); };
-  }, [session, formDirty, router, mode]);
+  }, [session, formDirty, mapDirty, router, mode]);
   const change = (patch: Partial<TripInput>) => session.change({ ...session.draft, ...patch });
   const days = trip.days.filter(d => d.date >= trip.start_date && d.date <= trip.end_date).sort((a, b) => a.date.localeCompare(b.date));
   const day = days.find(d => d.id === selected) ?? (selected || mode === "builder" ? days[0] : undefined);
@@ -163,6 +167,7 @@ function Editor({ document, mode, initialStep, initialDay, persist }: { document
   function restoreDates() { setDismissedDateError(error); change({ start_date: state.document.start_date, end_date: state.document.end_date }); }
   async function save(confirm = false) { try { await session.save(confirm); } catch { /* Error is presented alongside the retained draft. */ } }
   async function leave(path: string) {
+    if (mapDirty) { setNavigationNotice("Сначала сохраните или отмените выбор остановок карты."); return; }
     if (formDirty || dialog || itemPanelOpen || airportPanelOpen || inlineEditing) { setNavigationNotice("Сначала сохраните или отмените открытую форму."); return; }
     setPreviewBusy(true);
     try { await session.save(); if (!formDirtyRef.current) router.push(path); else setNavigationNotice("Сначала примените или отмените изменения в открытой форме."); } catch { /* Stay with the retained draft and error. */ } finally { setPreviewBusy(false); }
@@ -418,6 +423,7 @@ function Editor({ document, mode, initialStep, initialDay, persist }: { document
     {trip.items.some(item => item.price_pending) && <p className="finance-warning" role="status">Смета неполная: стоимость некоторых переездов не указана. Добавьте цены в финансовой сводке.</p>}
     {error && <ErrorNotice error={error} retry={() => { void save(); }} />}{error instanceof ApiError && error.code === "VERSION_CONFLICT" && <button className="secondary-button mt-3" onClick={() => setReloadConfirm(true)}>Перечитать с сервера</button>}{!parity && <div className="error-notice" role="alert">Предварительный расчёт отличается от сервера. {state.dirty ? "До сохранения показан предварительный расчёт." : "Показана сохранённая серверная смета."} Проверьте условия расчёта.</div>}
     {datesChanged && error instanceof ApiError && error.status === 422 && <div className="mt-3 mb-6" role="status"><p className="text-muted mb-3">Новые даты ещё не сохранены. Исправьте условия элементов или верните диапазон {formatDate(state.document.start_date)} — {formatDate(state.document.end_date)}. Остальные изменения останутся в черновике.</p><button className="secondary-button" onClick={restoreDates}>Вернуть прежние даты</button></div>}
+    <TravelMaps id={document.id} dirty={state.dirty || formDirty || state.status === "saving"} version={state.document.version} onDirtyChange={setMapDirty} />
     {mode === "builder" ? <TripBuilder trip={trip} days={days} dayId={dayId} step={step} selectedItemId={selectedItemId} activeItem={inlineEditing} calculation={calculation}
       renderItemForm={itemId => inlineEditing?.id === itemId ? <ItemForm key={inlineEditing.id} context={step === 2 ? "long-haul" : "default"} initial={inlineEditing} trip={trip} flightHistory={flightHistory} playgroundCompact
         onDirtyChange={updateFormDirty} onDelete={isSavedItem(inlineEditing) ? () => requestDelete(inlineEditing) : undefined}

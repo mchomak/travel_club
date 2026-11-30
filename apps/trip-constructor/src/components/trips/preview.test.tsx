@@ -46,6 +46,18 @@ test("offers a private preview before a client link is issued", async () => {
   expect(fetcher.mock.calls.some(([, options]) => options.method === "POST")).toBe(false);
 });
 
+test("keeps the issued link visible when map generation reports a warning", async () => {
+  const user = userEvent.setup();
+  const token = "a".repeat(43);
+  vi.stubGlobal("fetch", vi.fn(async (_url: string, options: RequestInit) => options.method === "POST"
+    ? Response.json({ token, map_warning: "Подтвердите выбранные остановки." })
+    : Response.json({ active: false, token: null })));
+  render(<TripProvider><TripPreview id="example" /></TripProvider>);
+  await user.click(await screen.findByRole("button", { name: "Создать ссылку" }));
+  expect(await screen.findByRole("link", { name: "Открыть клиентский вид" })).toBeVisible();
+  expect(screen.getByRole("alert")).toHaveTextContent("Подтвердите выбранные остановки");
+});
+
 test("opens the private preview at the configured Website origin", async () => {
   vi.stubEnv("NEXT_PUBLIC_WEBSITE_URL", "http://localhost:3100");
   mockLinkApi(false);
