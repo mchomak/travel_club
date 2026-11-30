@@ -50,6 +50,7 @@ export interface PublicDay {
 }
 
 export interface PublicItinerary {
+  overview_map?: { width: number; height: number; labels: string[] } | null;
   cover_photo_id?: string | null;
   client_title: string;
   start_date: string;
@@ -166,9 +167,19 @@ function DayChapter({ day, number, photoBase }: { day: PublicDay; number: number
   </section>;
 }
 
-export function TripItinerary({ trip, photoBase }: { trip: PublicItinerary; photoBase?: string }) {
+function OverviewMap({ map, src, onError }: { map: NonNullable<PublicItinerary["overview_map"]>; src: string; onError: () => void }) {
+  const labels = map.labels.join(" — ");
+  return <figure className={s.overviewMap}>
+    <Image src={src} alt={labels ? `Карта маршрута: ${labels}` : "Карта маршрута путешествия"}
+      width={map.width} height={map.height} unoptimized onError={onError} />
+    {labels && <figcaption>{labels}</figcaption>}
+  </figure>;
+}
+
+export function TripItinerary({ trip, photoBase, overviewMapSrc }: { trip: PublicItinerary; photoBase?: string; overviewMapSrc?: string }) {
   const [mode, setMode] = useState<"overview" | "practical">("overview");
   const [activeDay, setActiveDay] = useState<string | null>(null);
+  const [mapFailed, setMapFailed] = useState(false);
   const mapRequested = useRef(false);
   const overviewTarget = useRef<string | null>(null);
   const mapDay = firstMapDay(trip);
@@ -214,6 +225,7 @@ export function TripItinerary({ trip, photoBase }: { trip: PublicItinerary; phot
   const places = trip.days.map(day => day.city?.trim() || day.place?.trim() || day.country?.trim() || "")
     .filter((place, index, all) => place && place !== all[index - 1]);
   const countries = hasPlaces ? [...new Set(trip.days.map(day => day.country?.trim()).filter(Boolean))] : [];
+  const overviewMap = !mapFailed && overviewMapSrc && trip.overview_map;
   const photo = photoFor(trip.cover_photo_id);
   const note = trip.client_note?.trim() || "";
   const [firstParagraph, ...rest] = note.split(/\r?\n\s*\r?\n/);
@@ -248,16 +260,17 @@ export function TripItinerary({ trip, photoBase }: { trip: PublicItinerary; phot
       <button type="button" aria-current={mode === "practical" ? "page" : undefined} onClick={() => setMode("practical")}><Map aria-hidden="true" />Практический план</button>
     </nav>
     {mode === "practical" ? <PracticalPlan trip={trip} /> : <>
-    <section id="about" className={s.about} data-geography={Boolean(places.length || countries.length)}>
+    <section id="about" className={s.about} data-geography={Boolean(places.length || countries.length || overviewMap)}>
       <div>
         <h2>О путешествии</h2>
         {about && <p className={s.aboutCopy}>{about}</p>}
         {!places.length && !countries.length && !note && <p className={s.aboutCopy}>Описание путешествия пока не добавлено.</p>}
       </div>
-      {(places.length > 0 || countries.length > 0) && <div className={s.geography}>
+      {(places.length > 0 || countries.length > 0 || overviewMap) && <div className={s.geography}>
         <h3>География путешествия</h3>
         {countries.length > 0 && <p className={s.countries}>{countries.join(places.length ? " · " : " — ")}</p>}
         {places.length > 0 && <p className={s.destinations}>{places.join(" — ")}</p>}
+        {overviewMap && <OverviewMap map={overviewMap} src={overviewMapSrc} onError={() => setMapFailed(true)} />}
         {mapDay !== null && <button type="button" className={s.textAction} onClick={() => { mapRequested.current = true; setMode("practical"); }}><MapPin aria-hidden="true" />Подробная карта</button>}
       </div>}
     </section>

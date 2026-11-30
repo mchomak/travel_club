@@ -116,6 +116,9 @@
 .countries, .chapterHead { font-size: var(--tc-size-caption); font-weight: var(--tc-weight-bold); }
 .destinations { font-size: var(--tc-size-h3); line-height: var(--tc-leading-compact); }
 .countries + .destinations { margin-top: var(--tc-space-2); }
+.overviewMap { margin-top: var(--tc-space-4); }
+.overviewMap img { display: block; width: 100%; height: auto; border-radius: 12px; }
+.overviewMap figcaption { margin-top: var(--tc-space-2); font-size: var(--tc-size-caption); line-height: var(--tc-leading-standard); }
 .aboutCopy, .dayNote, .items p { color: var(--tc-ink); }
 .aboutCopy { max-width: 65ch; }
 .programme { padding-bottom: var(--tc-space-12); }
