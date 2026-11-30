@@ -45,6 +45,64 @@ def confirm(authenticated, base, source, monkeypatch):
     return {**source, "confirmation": proof["confirmation"]}
 
 
+def test_committed_map_survives_new_app_and_trip_deletion_cascades(monkeypatch):
+    schema = f"test_static_map_persistence_{uuid4().hex}"
+    isolated = engine.execution_options(schema_translate_map={None: schema})
+    with engine.begin() as connection:
+        connection.execute(CreateSchema(schema))
+    try:
+        Base.metadata.create_all(isolated)
+        with Session(isolated, expire_on_commit=False) as db:
+            user = User(login="static-map-persistence", password_hash="fixture-only")
+            db.add(user)
+            db.commit()
+
+        def independent_db():
+            with Session(isolated) as session:
+                yield session
+
+        def application():
+            app = create_app()
+            app.dependency_overrides[get_db] = independent_db
+            app.dependency_overrides[require_admin] = lambda: user
+            return app
+
+        calls = []
+        monkeypatch.setattr(render, "fetch_png", lambda params: calls.append(params) or png())
+        with TestClient(application()) as client:
+            trip = create_trip(client)
+            path = f"/api/trips/{trip['id']}"
+            base = path + "/static-maps/overview"
+            edit = editable(trip)
+            edit["days"][0]["city"] = "Berlin"
+            assert client.put(path, headers=HEADERS, json=edit).status_code == 200
+            candidate = client.get(base).json()["candidates"][0]
+            source = {k: candidate[k] for k in ("source_key", "source_hash")}
+            source = confirm(client, base, source, monkeypatch)
+            assert client.put(base + "/selection", headers=HEADERS,
+                              json={"stops": [source]}).status_code == 200
+            assert client.post(base + "/generate", headers=HEADERS).json()["status"] == "current"
+            original = client.get(base + "/image").content
+            assert original.startswith(b"\x89PNG")
+            assert len(calls) == 1
+
+        engine.dispose()
+        with TestClient(application()) as reopened:
+            assert reopened.get(path).status_code == 200
+            assert reopened.get(base).json()["status"] == "current"
+            image = reopened.get(base + "/image")
+            assert image.status_code == 200 and image.content == original
+            assert len(calls) == 1
+            assert reopened.delete(path, headers=HEADERS).status_code == 204
+
+        with Session(isolated) as db:
+            row = db.scalar(select(TripStaticMap).where(TripStaticMap.trip_id == trip["id"]))
+            assert row is None
+    finally:
+        with engine.begin() as connection:
+            connection.execute(DropSchema(schema, cascade=True))
+
+
 def test_repeated_source_rejects_conflicting_places_without_changing_selection(
     authenticated, db, monkeypatch,
 ):
