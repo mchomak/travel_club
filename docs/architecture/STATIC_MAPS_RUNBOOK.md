@@ -1,6 +1,6 @@
 # Static overview maps: operations
 
-Local candidate: commits `82c8a4c`, `14075b3`, `f4b1397`, `737e86b` on top of `84d9e6d`. Deployment is requested; server access is not yet available. Preflight and backup must be completed before deployment. Live API verification is deferred to the server.
+Identify the local release candidate with `git rev-parse HEAD` after the checks. Deployment is requested; server access is not yet available. Preflight and backup must be completed before deployment. Live API verification is deferred to the server.
 
 ## Preparation and migration
 
@@ -18,8 +18,8 @@ There is no dedicated feature flag in this candidate. Operationally stop initiat
 
 ## Local verification, 2026-11-30
 
-- `backend/tests/test_static_maps.py`: 14 passed using isolated PostgreSQL container `travel-static-maps-backend-test-1130`, test credentials injected into process environment and `Settings.model_config['env_file'] = None`. Live provider calls were not made.
-- A new empty database in that test container upgraded to `f31a6c72bd04` head. A separate database `static_maps_acceptance_upgrade_1130` upgraded from `e72d48a2c501` to head with a synthetic user row preserved. Restart persistence was not separately exercised.
-- Constructor: lint, typecheck and build passed. Full Vitest: 424 passed, 4 failed (three editor/builder expectations and one timeout); these failures need investigation.
-- Website at detached `737e86b`: 106 tests passed, lint and typecheck passed. Build failed because Turbopack rejects the junction to existing dependencies outside the detached worktree. The alternative `npm.cmd run build -- --webpack` passed in that detached worktree; the default Turbopack build remains unverified with locally installed dependencies.
-- Browser mock scenario and live server verification were not run. No claim of full acceptance or production readiness is made.
+- `backend/tests/test_static_maps.py`: 15 passed using isolated PostgreSQL container `travel-static-maps-backend-test-1130`, test credentials injected into process environment and `Settings.model_config['env_file'] = None`. The persistence check opens new app and database connections after mocked map generation and verifies no further provider call; it does not restart an OS process or container. Live provider calls were not made.
+- A new empty database in that test container upgraded to `f31a6c72bd04` head. A separate database `static_maps_acceptance_upgrade_1130` upgraded from `e72d48a2c501` to head with a synthetic user row preserved.
+- Lint, typecheck and builds passed for all apps. Constructor full Vitest: 424 passed and 4 failed initially; three pre-existing missing-label/combobox failures repeated, and the timeout passed on rerun. Gateway: 10/10 passed; Interviews: 51/51 passed.
+- Both isolated browser mock checks passed: `node e2e/static-maps-browser-check.mjs` from `apps/trip-constructor` checks a component fixture, and `npm.cmd exec --prefix apps/website -- playwright test --config apps/website/e2e/static-overview-map.config.ts` checks synthetic UI at five widths. Neither validates the real provider or server.
+- Production and live server verification were not run because requested access is missing. No claim of full acceptance or production readiness is made.
