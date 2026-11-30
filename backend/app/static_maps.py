@@ -83,9 +83,14 @@ def get_status(db, scope):
 def save_selection(db, scope, selection):
     lock_trip(db, scope, write=True)
     state = MapState(db, scope, create=True)
-    old = {(e["source_key"], e["source_hash"]): e["point"] for e in state.row.stops
-           if e.get("point") and e["point"].get("provider") == "geoapify_forward"}
+    old = {}
+    for saved in state.row.stops:
+        if saved.get("point") and saved["point"].get("provider") == "geoapify_forward":
+            key = (saved["source_key"], saved["source_hash"])
+            old.setdefault(key, []).append(saved["point"])
     updated = []
+    chosen = {}
+    conflict = "Для повторной остановки выберите одно и то же место и подтвердите его снова."
     for entry in selection.stops:
         source = state.sources.get(entry.source_key)
         if not source or source["source_hash"] != entry.source_hash:
@@ -93,7 +98,15 @@ def save_selection(db, scope, selection):
         if entry.confirmation:
             point = confirmed_point(state.row.proof_key, source, entry.confirmation)
         else:
-            point = old.get((entry.source_key, entry.source_hash))
+            previous = old.get((entry.source_key, entry.source_hash), [])
+            if previous and any(point != previous[0] for point in previous[1:]):
+                raise HTTPException(422, conflict)
+            point = previous[0] if previous else None
+        key = (entry.source_key, entry.source_hash)
+        if point is not None and key in chosen and point != chosen[key]:
+            raise HTTPException(422, conflict)
+        if point is not None:
+            chosen[key] = point
         updated.append({**source, "point": point})
     state.row.stops = updated
     db.flush()

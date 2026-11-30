@@ -45,6 +45,54 @@ def confirm(authenticated, base, source, monkeypatch):
     return {**source, "confirmation": proof["confirmation"]}
 
 
+def test_repeated_source_rejects_conflicting_places_without_changing_selection(
+    authenticated, db, monkeypatch,
+):
+    from app import maps
+
+    trip = create_trip(authenticated)
+    path = f"/api/trips/{trip['id']}"
+    base = path + "/static-maps/overview"
+    edit = editable(trip)
+    edit["days"][0]["city"] = "Berlin"
+    assert authenticated.put(path, headers=HEADERS, json=edit).status_code == 200
+    candidate = authenticated.get(base).json()["candidates"][0]
+    source = {k: candidate[k] for k in ("source_key", "source_hash")}
+    monkeypatch.setattr(maps, "provider_json", lambda path, params: {"results": [
+        {"name": "First", "formatted": "First", "lat": 52.52, "lon": 13.4},
+        {"name": "Second", "formatted": "Second", "lat": 52.53, "lon": 13.41},
+    ]})
+    results = authenticated.get(base + "/search", params={"source_key": source["source_key"],
+                                                        "q": "Berlin"}).json()["results"]
+    first, second = [{**source, "confirmation": result["confirmation"]} for result in results]
+
+    def save(stops):
+        return authenticated.put(base + "/selection", headers=HEADERS, json={"stops": stops})
+
+    assert save([first, first]).status_code == 200
+    row = db.scalar(select(TripStaticMap).where(TripStaticMap.trip_id == trip["id"]))
+    original = row.stops
+    response = save([first, second])
+    assert response.status_code == 422
+    assert "одно и то же место" in response.json()["message"]
+    db.refresh(row)
+    assert row.stops == original
+
+    # Old data could already contain distinct confirmations; saving must not collapse them.
+    from app.static_map_inputs import confirmed_point
+    other = confirmed_point(row.proof_key, candidate, second["confirmation"])
+    row.stops = [original[0], {**original[1], "point": other}]
+    db.commit()
+    response = save([source, source])
+    assert response.status_code == 422
+    db.refresh(row)
+    assert [entry["point"]["name"] for entry in row.stops] == ["First", "Second"]
+    assert save([first, first]).status_code == 200
+    assert save([source, source]).status_code == 200
+    db.refresh(row)
+    assert [entry["point"]["name"] for entry in row.stops] == ["First", "First"]
+
+
 def test_png_optimizes_without_pixel_changes_or_upscaling():
     original = png(compress_level=0)
     optimized = render.optimize_png(original)
