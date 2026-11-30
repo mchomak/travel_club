@@ -68,6 +68,8 @@ python -m tc_tgstat validate --company C02
 
 The two non-dry `collect` examples above **make API requests** when credentials are present. `report` and `validate` are always local. Report output is written to stdout, so the utility does not overwrite the separate research reports. CSV cells are protected from spreadsheet formula injection.
 
+Default supported sections are `get`, `stat`, `posts`, `mentions`, `forwards`, `subscribers`, `views`, `avg-posts-reach`, and `er`. Dynamics use daily `period` records with the documented metric fields: `participants_count`, `views_count`, `avg_posts_reach`, or `er`. `views_count` is the day's total view increments across channel posts; it is **not** the views of only the posts published that day. Missing or invalid metric fields stop with `SCHEMA_ERROR`. ERR and ERR24 contracts have not been verified: `--section err` and `--section err24` return `UNSUPPORTED` before any network request, including the preflight.
+
 `--dry-run` has no network, credential access, or output-file side effects, including for `login`. It prints the selected channels, exact window, deterministic run ID, and worst-case data-request count. It cannot verify access or report actual channel metrics.
 
 Default window:

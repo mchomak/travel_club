@@ -3,14 +3,15 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+import math
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .api import SECTIONS
+from .api import SECTIONS, UNCONFIRMED_SECTIONS
 from .core import CollectorError, Window, atomic_json, normalize_handle, read_json, safe_path
 
 PAGED = {'posts', 'mentions', 'forwards'}
-DYNAMICS = set(SECTIONS) - PAGED - {'get', 'stat'}
+DYNAMICS = {'subscribers': 'participants_count', 'views': 'views_count', 'avg-posts-reach': 'avg_posts_reach', 'er': 'er'}
 PAGE_SIZE = 50
 MAX_OFFSET = 1000
 
@@ -44,6 +45,8 @@ def build_plan(channels: list[dict], sections: list[str], window: Window) -> dic
         raise CollectorError('INVALID_INPUT', 'No verified content channels match the selection.')
     if not sections or any(section not in SECTIONS for section in sections):
         raise CollectorError('UNSUPPORTED', 'Unknown API section.')
+    if set(sections) & UNCONFIRMED_SECTIONS:
+        raise CollectorError('UNSUPPORTED', 'ERR and ERR24 response contracts have not been verified; these sections are disabled.')
     channels = sorted(channels, key=lambda row: row['handle'])
     if len({normalize_handle(row['handle']) for row in channels}) != len(channels):
         raise CollectorError('INVALID_INPUT', 'The selection contains duplicate channels.')
@@ -76,6 +79,11 @@ def _records(payload: dict, section: str) -> list:
         raise CollectorError('SCHEMA_ERROR', 'Expected API record objects.')
     if section in PAGED and len(records) > PAGE_SIZE:
         raise CollectorError('SCHEMA_ERROR', 'API page exceeds the requested page size.')
+    if section in DYNAMICS:
+        for record in records:
+            metric = record.get(DYNAMICS[section])
+            if isinstance(metric, bool) or not isinstance(metric, (int, float)) or (isinstance(metric, float) and not math.isfinite(metric)):
+                raise CollectorError('SCHEMA_ERROR', 'API dynamics record lacks a valid documented metric.')
     return records
 
 

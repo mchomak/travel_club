@@ -19,7 +19,7 @@ class AccessTests(unittest.TestCase):
         self.assertEqual(result['service_key'], 'api_stat_m')
 
     def test_rejects_free_expired_insufficient_and_unknown(self):
-        for payload in (usage(key='api_stat_free'), usage(expires=1), usage(channels='499/500'), usage(requests='99999/100000'), usage(key='unverified'), usage(channels='unknown')):
+        for payload in (usage(key='api_stat_free'), usage(expires=1), usage(expires='Infinity'), usage(channels='499/500'), usage(requests='99999/100000'), usage(key='unverified'), usage(channels='unknown')):
             with self.subTest(payload=payload), self.assertRaises(CollectorError) as caught:
                 check_access(payload, 8, 200, ['posts'], Window.parse('2026-10-30', '2026-11-29'), NOW)
             self.assertEqual(caught.exception.status, 'PAYWALL')
@@ -84,6 +84,18 @@ class AccessTests(unittest.TestCase):
     def test_response_secret_is_redacted_before_returning(self):
         client = APIClient('secret', transport=Mock(return_value=HTTPResponse(200, {}, b'{"status":"ok","response":{"text":"secret","token":"other"}}')), min_interval=0)
         self.assertEqual(client.get('/usage/stat')['response'], {'text': '[REDACTED]', 'token': '[REDACTED]'})
+
+    def test_unconfirmed_err_contracts_are_blocked_even_after_authorization(self):
+        transport = Mock()
+        client = APIClient('secret', transport=transport, min_interval=0)
+        client.authorized = True
+        client.remaining_requests = 10
+        for section in ('err', 'err24'):
+            with self.subTest(section=section):
+                with self.assertRaises(CollectorError) as caught:
+                    client.get('/channels/' + section)
+                self.assertEqual(caught.exception.status, 'UNSUPPORTED')
+        transport.assert_not_called()
 
 
 if __name__ == '__main__':

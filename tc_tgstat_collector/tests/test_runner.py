@@ -163,6 +163,33 @@ class RunnerTests(unittest.TestCase):
             self.assertEqual(client.get.call_count, 2)
             self.assertEqual(validate_run(Path(directory) / plan['run_id'])['status'], 'VALID')
 
+    def test_unconfirmed_err_sections_are_refused_at_planning(self):
+        for section in ('err', 'err24'):
+            with self.subTest(section=section):
+                with self.assertRaises(CollectorError) as caught:
+                    build_plan(self.channels, [section], self.window)
+                self.assertEqual(caught.exception.status, 'UNSUPPORTED')
+
+    def test_confirmed_dynamics_preserve_metrics_and_use_daily_date_query(self):
+        for section, metric in (('views', 'views_count'), ('avg-posts-reach', 'avg_posts_reach'), ('er', 'er')):
+            with self.subTest(section=section), tempfile.TemporaryDirectory() as directory:
+                client = Mock()
+                client.preflight.return_value = {}
+                client.get.return_value = {'status': 'ok', 'response': [{'period': '2026-10-30', metric: 12}, {'period': '2026-11-29', metric: 99}]}
+                plan = build_plan(self.channels, [section], self.window)
+                result = collect(Path(directory), plan, client)
+                self.assertEqual(client.get.call_args.args[1], {'channelId': '@travel_club', 'startDate': 1793307600, 'endDate': 1795899599, 'group': 'day'})
+                self.assertEqual(result['sections']['travel_club/' + section]['included_records'], 1)
+                self.assertEqual(validate_run(Path(directory) / plan['run_id'])['status'], 'VALID')
+
+    def test_missing_dynamics_metric_fails_explicitly(self):
+        with tempfile.TemporaryDirectory() as directory:
+            client = Mock()
+            client.preflight.return_value = {}
+            client.get.return_value = {'status': 'ok', 'response': [{'period': '2026-10-30'}]}
+            result = collect(Path(directory), build_plan(self.channels, ['views'], self.window), client)
+            self.assertEqual(result['status'], 'SCHEMA_ERROR')
+
 
 if __name__ == '__main__':
     unittest.main()

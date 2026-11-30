@@ -14,7 +14,8 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from .core import CollectorError, Window, redact
 
 SECTIONS = ('get', 'stat', 'posts', 'mentions', 'forwards', 'subscribers', 'views', 'avg-posts-reach', 'er', 'err', 'err24')
-ENDPOINTS = {'/usage/stat', *('/channels/' + section for section in SECTIONS)}
+UNCONFIRMED_SECTIONS = {'err', 'err24'}
+ENDPOINTS = {'/usage/stat', *('/channels/' + section for section in SECTIONS if section not in UNCONFIRMED_SECTIONS)}
 # Verified 2026-11-30 public API plan depths, in days. Unknown plans fail closed.
 DEPTHS = {
     'api_stat_s': {'posts': 60, 'mentions': 30, 'forwards': 30, 'dynamics': 10},
@@ -71,7 +72,8 @@ def check_access(payload: dict, channels: int, requests: int, sections: list[str
     for service in payload['response']:
         try:
             key = service['serviceKey']
-            if key not in DEPTHS or float(service['expiredAt']) <= now.timestamp():
+            expiry = float(service['expiredAt'])
+            if key not in DEPTHS or not math.isfinite(expiry) or expiry <= now.timestamp():
                 continue
             used_channels, allowed_channels = _quota(service['spentChannels'])
             used_requests, allowed_requests = _quota(service['spentRequests'])
