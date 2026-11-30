@@ -1,4 +1,4 @@
-﻿# Static overview maps: operations
+# Static overview maps: operations
 
 Local candidate: commits `82c8a4c`, `14075b3`, `f4b1397`, `737e86b` on top of `84d9e6d`. Deployment is requested; server access is not yet available. Preflight and backup must be completed before deployment. Live API verification is deferred to the server.
 
@@ -23,5 +23,3 @@ There is no dedicated feature flag in this candidate. Operationally stop initiat
 - Constructor: lint, typecheck and build passed. Full Vitest: 424 passed, 4 failed (three editor/builder expectations and one timeout); these failures need investigation.
 - Website at detached `737e86b`: 106 tests passed, lint and typecheck passed. Build failed because Turbopack rejects the junction to existing dependencies outside the detached worktree. The alternative `npm.cmd run build -- --webpack` passed in that detached worktree; the default Turbopack build remains unverified with locally installed dependencies.
 - Browser mock scenario and live server verification were not run. No claim of full acceptance or production readiness is made.
-
-
