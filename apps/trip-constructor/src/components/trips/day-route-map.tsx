@@ -7,6 +7,7 @@ import {autoTransferRouteKey,autoTransferStatus,planAutoTransfer,refreshAutoTran
 import {getTripPlaceOptions,type TripPlaceOption} from '@/lib/trip-places';
 import {useMapsConfig} from '@/lib/use-maps-config';
 import {formatDate} from '@/lib/trip-ui';
+import {importedMapLink} from '@/lib/imported-map-link';
 import {LocationPicker} from './location-picker';
 import {PlaceCombobox} from './place-combobox';
 import {MapCanvas} from './map-canvas';
@@ -49,8 +50,10 @@ export function DayRouteMap({trip,dayId,onChange,onAddTransfer,onOpenItem,hideBo
  const untimed=trip.items.filter(item=>item.day_id===dayId&&!item.start_time&&item.type!=='hotel').sort((a,b)=>a.position-b.position||a.id.localeCompare(b.id));
  function move(index:number,direction:number){const ordered=[...untimed];[ordered[index],ordered[index+direction]]=[ordered[index+direction],ordered[index]];const positions=new Map(ordered.map((item,index)=>[item.id,index]));onChange({items:trip.items.map(item=>positions.has(item.id)?{...item,position:positions.get(item.id)!}:item)});}
  const savedTransfers=trip.items.filter(item=>item.auto_transfer&&item.day_id===dayId);
+ const linkedItems=trip.items.filter(item=>item.map_url&&((item.day_id===dayId&&!item.map_place)||(['flight','train_bus','transfer'].includes(item.type)&&(item.end_day_id??item.day_id)===dayId&&!item.map_end_place)));
  return <section className={styles.section} aria-label="Маршрут дня"><div className={styles.heading}><h2>Маршрут дня</h2><time dateTime={day.date}>{formatDate(day.date)}</time></div>
   {!hideBoundaries&&<DayRouteBoundaries trip={trip} dayId={dayId} onChange={onChange}/>}
+  {linkedItems.length>0&&<details className={styles.notice}><summary>Проверить места из ссылок · {linkedItems.length}</summary><p>Ссылка сама по себе не добавляет точку на карту. Найдите и подтвердите подходящее место для каждого события.</p>{linkedItems.map(item=><ImportedLinkPlace key={item.id} item={item} onChoose={(field,place)=>{const current=latest.current;current.onChange({items:current.trip.items.map(value=>value.id===item.id?{...value,[field]:place}:value)});}}/>)}</details>}
   {plan.warnings.map((warning,index)=><p key={index} role="status" className={styles.warning}>{warning}</p>)}
   {savedTransfers.map(item=>{const status=autoTransferStatus(trip,item);return status.stale?<div key={item.id} className={styles.notice} role="status"><strong>{item.title}</strong><p>{status.state==='source_missing'?'Исходное место удалено или не указано. Переезд сохранён: уточните его вручную.':'Исходные места или расписание изменились. Сохранённое время переезда осталось прежним.'}</p>{onOpenItem&&<button type="button" className="text-link" onClick={()=>onOpenItem(item.id)}>Редактировать {item.title}</button>}</div>:null;})}
   {!config&&!error&&<p role="status">Загружаем настройки карты…</p>}
@@ -68,6 +71,14 @@ export function DayRouteMap({trip,dayId,onChange,onAddTransfer,onOpenItem,hideBo
   <div className={styles.summary} role="status">Местные участки: {formatRouteDistance(summary.distance_m)} · {formatRouteDuration(summary.duration_s)}{!summary.complete&&<p>Неполный итог · рассчитано {summary.resolved_legs} из {summary.total_legs} участков. Неизвестные места и переезды по расписанию не подменяются дорожным маршрутом.</p>}</div>
   {untimed.length>0&&<details><summary>Порядок событий без времени</summary><p>События со временем следуют расписанию. Порядок остальных можно изменить.</p>{untimed.map((item,index)=><div className={styles.actions} key={item.id}><span>{item.title}</span><button type="button" className="secondary-button" aria-label={`Переместить ${item.title} вверх`} disabled={index===0} onClick={()=>move(index,-1)}>↑</button><button type="button" className="secondary-button" aria-label={`Переместить ${item.title} вниз`} disabled={index===untimed.length-1} onClick={()=>move(index,1)}>↓</button></div>)}</details>}
  </section>;
+}
+
+function ImportedLinkPlace({item,onChoose}:{item:ItemInput;onChoose:(field:'map_place'|'map_end_place',place:MapPlace)=>void}){
+ const [open,setOpen]=useState(false);
+ const transport=['flight','train_bus','transfer'].includes(item.type);
+ return <details onToggle={event=>setOpen(event.currentTarget.open)}><summary>{item.title}</summary>{open&&<>
+  {(['start','end'] as const).filter(side=>side==='start'?!item.map_place:transport&&!item.map_end_place).map(side=><LocationPicker key={side} label={transport?(side==='start'?'Отправление':'Прибытие'):'Место события'} value={null} initialUrl={importedMapLink(item.map_url,side)} onChange={place=>{if(place)onChoose(side==='start'?'map_place':'map_end_place',place);}}/>)}
+ </>}</details>;
 }
 
 export type DayRouteBoundariesProps=Pick<DayRouteMapProps,'trip'|'dayId'|'onChange'>;

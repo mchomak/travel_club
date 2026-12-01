@@ -13,6 +13,24 @@ vi.mock('@/lib/use-maps-config',()=>({useMapsConfig:()=>({...configState,error:n
 vi.mock('./map-canvas',()=>({MapCanvas:({nodes,geometries,label}:{nodes:unknown[];geometries:unknown[];label:string})=><div aria-label={label} data-nodes={JSON.stringify(nodes)} data-lines={JSON.stringify(geometries)}/> }));
 afterEach(()=>{cleanup();vi.restoreAllMocks();configState.config.routing_enabled=false;configState.config.maps_key=null;});
 
+test('an imported Google link can be confirmed as a map point without changing the link',async()=>{
+ configState.config={maps_key:'test',search_enabled:true,routing_enabled:false};
+ const day=emptyDay('2027-02-01'),url='https://www.google.com/maps/search/?api=1&query=Grand+Palace';
+ const item={...newItem('excursion',day,'RUB',day.date),title:'Дворец',map_url:url};
+ const point:MapPlace={name:'Grand Palace',address:'Bangkok',latitude:13.75,longitude:100.49,provider:'geoapify'};
+ vi.spyOn(mapsClient,'resolveLink').mockResolvedValue({place:null,query:'Grand Palace'});
+ vi.spyOn(mapsClient,'search').mockResolvedValue({places:[point]});
+ function Harness(){const [trip,setTrip]=useState<TripInput>({...newTrip(),days:[day],items:[item],rates:[]});return <DayRouteMap trip={trip} dayId={day.id} onChange={patch=>setTrip(current=>({...current,...patch}))}/>;}
+ const user=userEvent.setup();render(<Harness/>);
+ await user.click(screen.getByText(/Проверить места из ссылок/));
+ await user.click(screen.getByText('Дворец',{selector:'summary'}));
+ expect(screen.getByLabelText('Ссылка Google Maps')).toHaveValue(url);
+ await user.click(screen.getByRole('button',{name:'Найти'}));
+ await user.click(await screen.findByRole('option',{name:/Grand Palace.*Bangkok/}));
+ const nodes=JSON.parse(screen.getByLabelText('Карта выбранного дня').getAttribute('data-nodes')!);
+ expect(nodes.some((node:{place:MapPlace|null})=>node.place?.latitude===13.75)).toBe(true);
+});
+
 test('separate boundaries and right map share aggregate updates and selection without duplicate provider requests',async()=>{
  configState.config.routing_enabled=true;
  const day=emptyDay('2026-10-01'),p:MapPlace={name:'Hotel',address:'Street',latitude:1,longitude:2,provider:'manual'};

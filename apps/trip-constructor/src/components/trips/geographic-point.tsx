@@ -8,9 +8,9 @@ import { PlaceCombobox, type PlaceOption } from "./place-combobox";
 import styles from "./geographic-point.module.css";
 
 /** A place and its optional map binding, independent of the event category. */
-export function GeographicPoint({ label, place, name, options, onChange, fieldName }: {
+export function GeographicPoint({ label, place, name, options, onChange, fieldName, initialUrl }: {
   label: string; place: MapPlace | null; name: string; options: readonly (PlaceOption & { place?: MapPlace | null })[];
-  fieldName?: string;
+  fieldName?: string; initialUrl?: string;
   onChange: (place: MapPlace | null, name: string, action: "unlink" | "name" | "place" | "unmapped-place") => void;
 }) {
   const [editing, setEditing] = useState(false);
@@ -32,7 +32,7 @@ export function GeographicPoint({ label, place, name, options, onChange, fieldNa
       <details id={editorId} open={editing} onToggle={event => setEditing(event.currentTarget.open)} className={styles.editor}>
         <summary style={{ display: "none" }}>Изменить место</summary>
         <PlaceCombobox name={fieldName} label={`Выбрать: ${label.toLocaleLowerCase("ru")}`} value={null} options={options} allowCustom onCustomValue={value => { onChange(null, value.slice(0, 200), "name"); setEditing(false); }} onChange={key => { const selected = options.find(option => option.key === key); if (selected) { onChange(selected.place ?? null, selected.place?.name ?? selected.label, selected.place ? "place" : "unmapped-place"); setEditing(false); } }} />
-        <LocationPicker label="Добавить по ссылке Google Maps" value={place} initialEditing onChange={value => { onChange(value, value?.name ?? name, value ? "place" : "unlink"); setEditing(false); }} />
+        <LocationPicker label="Добавить по ссылке Google Maps" value={place} initialUrl={place ? undefined : initialUrl} initialEditing onChange={value => { onChange(value, value?.name ?? name, value ? "place" : "unlink"); setEditing(false); }} />
       </details>
     </div>
   </div>;

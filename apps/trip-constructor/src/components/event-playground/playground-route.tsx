@@ -7,6 +7,7 @@ import type { ItemInput } from "@/lib/contracts";
 import { getTripPlaceOptions } from "@/lib/trip-places";
 import { EventTitleField, type ItineraryEditorProps } from "@/components/trips/event-itinerary-sections";
 import { GeographicPoint } from "@/components/trips/geographic-point";
+import { importedMapLink } from "@/lib/imported-map-link";
 import { CountryCity, type PreviousFlightPlace } from "@/components/trips/country-city";
 import { Field } from "@/components/trips/ui";
 import { maxTextLength } from "@/components/trips/event-editor-validation";
@@ -62,7 +63,7 @@ export function PlaygroundRoute({ item, trip, isNew, requireTypeChoice, labels, 
       const name = start ? item.departure_label : item.arrival_label;
       const dayId = (start ? item.day_id : item.end_day_id ?? item.day_id) ?? "";
       const options = getTripPlaceOptions(trip, dayId, { endpoint: side, time: start ? item.start_time : item.end_time, excludeItemId: item.id });
-      const field = <GeographicPoint fieldName={item.type === "flight" ? undefined : start ? "departure_label" : "arrival_label"} label={transport ? names[index] : start ? "Место события" : "Место окончания"} place={point ?? null} name={name ?? ""} options={options} onChange={(place, nextName, action) => {
+      const field = <GeographicPoint initialUrl={importedMapLink(item.map_url,side)} fieldName={item.type === "flight" ? undefined : start ? "departure_label" : "arrival_label"} label={transport ? names[index] : start ? "Место события" : "Место окончания"} place={point ?? null} name={name ?? ""} options={options} onChange={(place, nextName, action) => {
         manual.current[side] = true;
         if (item.type === "flight" && (action === "name" || action === "unmapped-place")) {
           setValue(start ? "departure_label" : "arrival_label", nextName, { shouldDirty: true, shouldValidate: true });
