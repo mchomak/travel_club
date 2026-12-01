@@ -4,6 +4,8 @@ import csv
 import hashlib
 import json
 import math
+import re
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -40,18 +42,20 @@ def load_channels(path: Path, company: list[str] | None = None, handle: list[str
     return values[:limit] if limit else values
 
 
-def build_plan(channels: list[dict], sections: list[str], window: Window) -> dict:
+def build_plan(channels: list[dict], sections: list[str], window: Window, *, post_excerpt_length: int = 280) -> dict:
     if not channels:
         raise CollectorError('INVALID_INPUT', 'No verified content channels match the selection.')
     if not sections or any(section not in SECTIONS for section in sections):
         raise CollectorError('UNSUPPORTED', 'Unknown API section.')
+    if isinstance(post_excerpt_length, bool) or not isinstance(post_excerpt_length, int) or not 0 <= post_excerpt_length <= 10000:
+        raise CollectorError('INVALID_INPUT', 'post_excerpt_length must be an integer between 0 and 10000.')
     channels = sorted(channels, key=lambda row: row['handle'])
     if len({normalize_handle(row['handle']) for row in channels}) != len(channels):
         raise CollectorError('INVALID_INPUT', 'The selection contains duplicate channels.')
     sections = sorted(set(sections))
-    identity = {'version': 1, 'channels': channels, 'sections': sections, 'window': window.as_dict(), 'page_size': PAGE_SIZE, 'max_offset': MAX_OFFSET}
-    run_id = hashlib.sha256(json.dumps(identity, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:20]
-    return {**identity, 'run_id': run_id, 'max_data_requests': len(channels) * sum(21 if section in PAGED else 1 for section in sections),
+    identity = {'version': 2, 'channels': channels, 'sections': sections, 'window': window.as_dict(), 'page_size': PAGE_SIZE, 'max_offset': MAX_OFFSET, 'post_excerpt_length': post_excerpt_length}
+    selection_id = hashlib.sha256(json.dumps(identity, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:20]
+    return {**identity, 'selection_id': selection_id, 'max_data_requests': len(channels) * sum(21 if section in PAGED else 1 for section in sections),
             'access': 'REQUIRES_PAID_API_PREFLIGHT', 'source': 'https://api.tgstat.ru'}
 
 
@@ -124,12 +128,14 @@ def _parameters(section: str, handle: str, offset: int, window: Window) -> dict:
 
 
 def validate_run(run_dir: Path, expected_plan: dict | None = None) -> dict:
-    manifest = read_json(safe_path(run_dir, 'manifest.json'))
+    manifest = read_json(safe_path(run_dir, 'run_manifest.json'))
     try:
         plan = manifest['plan']
+        if manifest['run_id'] != run_dir.name or not re.fullmatch(r'\d{8}T\d{12}Z-[0-9a-f]{8}', manifest['run_id']):
+            raise CollectorError('INVALID_STATE', 'Run identity does not match its snapshot directory.')
         if expected_plan is not None and plan != expected_plan:
             raise CollectorError('INVALID_STATE', 'Resume selection or date window differs from the saved plan.')
-        if build_plan(plan['channels'], plan['sections'], _window(plan)) != plan:
+        if build_plan(plan['channels'], plan['sections'], _window(plan), post_excerpt_length=plan['post_excerpt_length']) != plan:
             raise CollectorError('INVALID_STATE', 'Saved collection plan has changed.')
         if set(manifest['sections']) != {row['handle'] + '/' + section for row in plan['channels'] for section in plan['sections']}:
             raise CollectorError('INVALID_STATE', 'Saved section list differs from the plan.')
@@ -169,32 +175,89 @@ def validate_run(run_dir: Path, expected_plan: dict | None = None) -> dict:
                     raise CollectorError('INVALID_STATE', 'Completion status is inconsistent with the saved pages.')
         if manifest['status'] == 'COLLECTED' and any(state['status'] not in ('COLLECTED', 'EMPTY') for state in manifest['sections'].values()):
             raise CollectorError('INVALID_STATE', 'Run completion is inconsistent with section statuses.')
-        return {'status': 'VALID', 'pages_checked': page_count, 'collection_status': manifest['status'], 'manifest': manifest}
+        if manifest.get('export_status') == 'READY':
+            from .exports import EXPORT_NAMES
+            if set(manifest.get('exports', {})) != EXPORT_NAMES:
+                raise CollectorError('INVALID_STATE', 'Normalized export inventory is incomplete.')
+            for name, digest in manifest['exports'].items():
+                if hashlib.sha256(safe_path(run_dir, name).read_bytes()).hexdigest() != digest:
+                    raise CollectorError('INVALID_STATE', 'Normalized export hash mismatch.')
+        return {'status': 'VALID', 'pages_checked': page_count, 'collection_status': manifest['status'], 'export_status': manifest.get('export_status', 'PENDING'), 'manifest': manifest}
     except (KeyError, TypeError, ValueError, OSError):
         raise CollectorError('INVALID_STATE', 'Collection manifest is malformed or a page is missing.') from None
 
 
-def collect(output_root: Path, plan: dict, client, *, resume: bool = False, max_requests: int = 1000) -> dict:
-    run_dir = safe_path(output_root, plan['run_id'])
-    manifest_path = safe_path(run_dir, 'manifest.json')
-    if manifest_path.exists():
-        if not resume:
-            raise CollectorError('EXISTS', 'This run already exists; use --resume or choose another selection.')
+def select_run(output_root: Path, plan: dict, *, run_id: str | None = None, incomplete_only: bool = False) -> Path | None:
+    if run_id is not None:
+        if not re.fullmatch(r'\d{8}T\d{12}Z-[0-9a-f]{8}', run_id):
+            raise CollectorError('INVALID_INPUT', 'Invalid snapshot run ID.')
+        candidates = [safe_path(output_root, run_id)]
+    elif output_root.exists():
+        candidates = [safe_path(output_root, path.name) for path in output_root.iterdir() if path.is_dir() and re.fullmatch(r'\d{8}T\d{12}Z-[0-9a-f]{8}', path.name)]
+    else:
+        candidates = []
+    matches = []
+    for candidate in candidates:
+        path = safe_path(candidate, 'run_manifest.json')
+        if not path.exists():
+            if run_id:
+                raise CollectorError('NOT_FOUND', 'Requested snapshot manifest is missing.')
+            continue
+        saved = read_json(path)
+        if not isinstance(saved, dict) or not isinstance(saved.get('plan'), dict):
+            raise CollectorError('INVALID_STATE', 'Saved snapshot manifest is malformed.')
+        if saved.get('plan', {}).get('selection_id') != plan['selection_id']:
+            if run_id:
+                raise CollectorError('INVALID_STATE', 'The requested snapshot does not match these filters, dates, or excerpt settings.')
+            continue
+        manifest = validate_run(candidate, plan)['manifest']
+        if not incomplete_only or manifest['status'] != 'COLLECTED' or manifest.get('export_status') != 'READY':
+            matches.append(candidate)
+    if incomplete_only and len(matches) > 1:
+        raise CollectorError('AMBIGUOUS_RESUME', 'Multiple incomplete snapshots match. Specify --run-id: ' + ', '.join(sorted(path.name for path in matches)))
+    return max(matches, key=lambda path: path.name) if matches else None
+
+
+def finish_exports(run_dir: Path, manifest: dict) -> dict:
+    from .exports import export_run
+    manifest['exports'] = export_run(run_dir, manifest)
+    manifest['export_status'] = 'READY'
+    atomic_json(safe_path(run_dir, 'run_manifest.json'), manifest)
+    return manifest
+
+
+def collect(output_root: Path, plan: dict, client, *, resume: bool = False, max_requests: int = 1000, run_id: str | None = None) -> dict:
+    run_dir = None
+    if run_id is not None and not resume:
+        raise CollectorError('INVALID_INPUT', '--run-id is only valid for collection with --resume.')
+    if resume:
+        run_dir = select_run(output_root, plan, run_id=run_id, incomplete_only=True)
+        if run_dir is None:
+            raise CollectorError('NO_INCOMPLETE_RUN', 'No matching incomplete snapshot exists; omit --resume to create a new snapshot.')
         manifest = validate_run(run_dir, plan)['manifest']
     else:
-        manifest = {'version': 1, 'plan': plan, 'status': 'PLANNED', 'sections': {
+        manifest = {'version': 2, 'plan': plan, 'status': 'PLANNED', 'export_status': 'PENDING', 'sections': {
             row['handle'] + '/' + section: {'status': 'PENDING', 'next_offset': 0, 'included_records': 0, 'pages': []}
             for row in plan['channels'] for section in plan['sections']}}
     pending = {key: state for key, state in manifest['sections'].items() if state['status'] not in ('COLLECTED', 'EMPTY', 'PARTIAL_LIMIT', 'PARTIAL_REPEATED_PAGE')}
     if not pending:
-        return manifest
+        return finish_exports(run_dir, manifest) if manifest.get('export_status') != 'READY' else manifest
     required = sum((MAX_OFFSET - state['next_offset']) // PAGE_SIZE + 1 if key.split('/')[1] in PAGED else 1 for key, state in pending.items())
     if required > max_requests:
         raise CollectorError('BUDGET_LIMIT', 'Conservative request budget exceeds max_requests; narrow the selection or review the local cap.')
     # Check access before creating any raw data directory or issuing a data call.
     access = client.preflight(len({key.split('/')[0] for key in pending}), required, sorted({key.split('/')[1] for key in pending}), _window(plan))
+    if run_dir is None:
+        now = datetime.now(timezone.utc)
+        manifest['run_id'] = now.strftime('%Y%m%dT%H%M%S%fZ') + '-' + uuid.uuid4().hex[:8]
+        manifest['created_at'] = now.isoformat()
+        run_dir = safe_path(output_root, manifest['run_id'])
+        run_dir.mkdir(parents=True, exist_ok=False)
+    manifest_path = safe_path(run_dir, 'run_manifest.json')
     manifest['access'] = access
     manifest['status'] = 'RUNNING'
+    manifest['export_status'] = 'PENDING'
+    manifest.pop('exports', None)
     manifest.pop('message', None)
     atomic_json(manifest_path, manifest)
     try:
@@ -240,11 +303,11 @@ def collect(output_root: Path, plan: dict, client, *, resume: bool = False, max_
         manifest['status'] = 'INTERRUPTED'
     manifest['updated_at'] = datetime.now(timezone.utc).isoformat()
     atomic_json(manifest_path, manifest)
-    return manifest
+    return finish_exports(run_dir, manifest)
 
 
 def summarize(manifest: dict) -> dict:
-    return {'run_id': manifest['plan']['run_id'], 'status': manifest['status'], 'window': manifest['plan']['window'],
+    return {'run_id': manifest['run_id'], 'status': manifest['status'], 'window': manifest['plan']['window'], 'export_status': manifest.get('export_status', 'PENDING'),
             'sections': [{'handle': key.split('/')[0], 'section': key.split('/')[1], 'status': state['status'],
                           'included_records': state['included_records'], 'pages': len(state['pages']),
                           'time_basis': 'CURRENT_SNAPSHOT' if key.split('/')[1] in ('get', 'stat') else 'REQUESTED_WINDOW'}

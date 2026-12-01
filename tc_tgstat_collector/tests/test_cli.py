@@ -8,6 +8,8 @@ from unittest.mock import patch
 
 from tc_tgstat.cli import main, store_token, load_token
 from tc_tgstat.core import CollectorError
+from tc_tgstat.core import Window
+from tc_tgstat.runner import build_plan, collect, load_channels
 
 
 class CLITests(unittest.TestCase):
@@ -25,7 +27,7 @@ class CLITests(unittest.TestCase):
             result = json.loads(output.getvalue())
             self.assertEqual(len(result['channels']), 1)
             self.assertEqual(result['channels'][0]['handle'], 'travel_club')
-            self.assertFalse((root / 'data').exists())
+            self.assertFalse((root / 'output').exists())
             self.assertFalse((root / '.private').exists())
 
     def test_login_stores_token_only_in_private_file(self):
@@ -46,7 +48,7 @@ class CLITests(unittest.TestCase):
             with contextlib.redirect_stdout(output):
                 self.assertEqual(main(['collect'], root=root), 2)
             self.assertEqual(json.loads(output.getvalue())['status'], 'AUTH_REQUIRED')
-            self.assertFalse((root / 'data').exists())
+            self.assertFalse((root / 'output').exists())
 
     def test_no_saved_data_is_not_claimed_as_collected(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -72,6 +74,28 @@ class CLITests(unittest.TestCase):
                 store_token(root, 'token-keep-secret')
             self.assertEqual(caught.exception.status, 'INVALID_PATH')
             self.assertEqual(list(public.iterdir()), [])
+
+    def test_report_finishes_interrupted_exports_without_credentials(self):
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.make_input(root)
+            plan = build_plan(load_channels(root / 'input/channels.csv'), ['posts'], Window.parse('2026-10-30', '2026-11-29'))
+            client = Mock()
+            client.preflight.return_value = {}
+            client.get.return_value = {'status': 'ok', 'response': {'items': [{'id': 1, 'date': 1793307600}]}}
+            with patch('tc_tgstat.exports.atomic_bytes', side_effect=OSError('synthetic disk failure')):
+                with self.assertRaises(OSError):
+                    collect(root / 'output', plan, client)
+            run = next((root / 'output').iterdir())
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output), patch('tc_tgstat.cli.load_token', side_effect=AssertionError('token accessed')), patch('tc_tgstat.cli.APIClient', side_effect=AssertionError('network client created')):
+                self.assertEqual(main(['report', '--section', 'posts', '--run-id', run.name], root=root), 0)
+            result = json.loads(output.getvalue())
+            self.assertEqual(result['run_id'], run.name)
+            self.assertEqual(result['export_status'], 'READY')
+            self.assertTrue((run / 'posts_all.csv').is_file())
+            self.assertFalse((root / '.private/token.json').exists())
 
 
 if __name__ == '__main__':

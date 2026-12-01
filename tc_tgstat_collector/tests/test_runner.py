@@ -18,9 +18,9 @@ class RunnerTests(unittest.TestCase):
             client = Mock()
             client.preflight.side_effect = CollectorError('PAYWALL')
             with self.assertRaises(CollectorError):
-                collect(Path(directory) / 'data', build_plan(self.channels, ['posts'], self.window), client)
+                collect(Path(directory) / 'output', build_plan(self.channels, ['posts'], self.window), client)
             client.get.assert_not_called()
-            self.assertFalse((Path(directory) / 'data').exists())
+            self.assertFalse((Path(directory) / 'output').exists())
 
     def test_resume_skips_completed_page_and_filters_boundary(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -34,9 +34,10 @@ class RunnerTests(unittest.TestCase):
             manifest = collect(Path(directory), plan, client)
             self.assertEqual(manifest['sections']['travel_club/posts']['included_records'], 1)
             self.assertEqual(manifest['status'], 'COLLECTED')
-            resumed = collect(Path(directory), plan, client, resume=True)
+            with self.assertRaises(CollectorError) as caught:
+                collect(Path(directory), plan, client, resume=True)
             self.assertEqual(client.get.call_count, 1)
-            self.assertEqual(resumed['status'], 'COLLECTED')
+            self.assertEqual(caught.exception.status, 'NO_INCOMPLETE_RUN')
 
     def test_resume_checks_hashes_before_network(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -46,7 +47,7 @@ class RunnerTests(unittest.TestCase):
             client.get.return_value = {'status': 'ok', 'response': {'items': []}}
             plan = build_plan(self.channels, ['posts'], self.window)
             manifest = collect(root, plan, client)
-            page = root / plan['run_id'] / manifest['sections']['travel_club/posts']['pages'][0]['path']
+            page = root / manifest['run_id'] / manifest['sections']['travel_club/posts']['pages'][0]['path']
             page.write_text('{}', encoding='utf-8')
             client.reset_mock()
             with self.assertRaises(CollectorError) as caught:
@@ -121,7 +122,7 @@ class RunnerTests(unittest.TestCase):
             self.assertEqual(result['sections']['travel_club/posts']['status'], 'PARTIAL_LIMIT')
             self.assertEqual(client.get.call_count, 21)
             self.assertEqual(client.get.call_args.args[1]['offset'], 1000)
-            self.assertEqual(validate_run(Path(directory) / result['plan']['run_id'])['status'], 'VALID')
+            self.assertEqual(validate_run(Path(directory) / result['run_id'])['status'], 'VALID')
 
     def test_tampered_completion_cannot_skip_pending_pages(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -129,8 +130,8 @@ class RunnerTests(unittest.TestCase):
             client.preflight.return_value = {}
             client.get.side_effect = CollectorError('RATE_LIMITED')
             plan = build_plan(self.channels, ['posts'], self.window)
-            collect(Path(directory), plan, client)
-            path = Path(directory) / plan['run_id'] / 'manifest.json'
+            result = collect(Path(directory), plan, client)
+            path = Path(directory) / result['run_id'] / 'run_manifest.json'
             manifest = json.loads(path.read_text(encoding='utf-8'))
             manifest['sections']['travel_club/posts']['status'] = 'COLLECTED'
             manifest['status'] = 'COLLECTED'
@@ -161,7 +162,7 @@ class RunnerTests(unittest.TestCase):
             self.assertEqual(result['sections']['travel_club/posts']['status'], 'PARTIAL_REPEATED_PAGE')
             self.assertEqual(result['sections']['travel_club/posts']['included_records'], 50)
             self.assertEqual(client.get.call_count, 2)
-            self.assertEqual(validate_run(Path(directory) / plan['run_id'])['status'], 'VALID')
+            self.assertEqual(validate_run(Path(directory) / result['run_id'])['status'], 'VALID')
 
     def test_confirmed_err_sections_are_plannable(self):
         for section in ('err', 'err24'):
@@ -178,7 +179,7 @@ class RunnerTests(unittest.TestCase):
                 result = collect(Path(directory), plan, client)
                 self.assertEqual(client.get.call_args.args[1], {'channelId': '@travel_club', 'startDate': 1793307600, 'endDate': 1795899599, 'group': 'day'})
                 self.assertEqual(result['sections']['travel_club/' + section]['included_records'], 1)
-                self.assertEqual(validate_run(Path(directory) / plan['run_id'])['status'], 'VALID')
+                self.assertEqual(validate_run(Path(directory) / result['run_id'])['status'], 'VALID')
 
     def test_missing_dynamics_metric_fails_explicitly(self):
         with tempfile.TemporaryDirectory() as directory:

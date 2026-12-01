@@ -12,11 +12,11 @@ from pathlib import Path
 
 from .api import APIClient, SECTIONS
 from .core import CollectorError, Window, atomic_json, csv_cell, read_json, safe_path
-from .runner import build_plan, collect, load_channels, summarize, validate_run
+from .runner import build_plan, collect, finish_exports, load_channels, select_run, summarize, validate_run
 
-DEFAULTS = {'input': 'input/channels.csv', 'output': 'data', 'start': '2026-10-30', 'end': '2026-11-29',
+DEFAULTS = {'input': 'input/channels.csv', 'output': 'output', 'start': '2026-10-30', 'end': '2026-11-29',
             'sections': list(SECTIONS), 'max_requests': 1000,
-            'min_interval': 1.2, 'timeout': 30.0, 'max_retry_after': 30.0}
+            'min_interval': 1.2, 'timeout': 30.0, 'max_retry_after': 30.0, 'post_excerpt_length': 280}
 
 
 def private_path(root: Path, name: str) -> Path:
@@ -105,6 +105,7 @@ def parser() -> argparse.ArgumentParser:
         sub.add_argument('--start', help='Inclusive date/time in Moscow if no offset is supplied.')
         sub.add_argument('--end', help='Exclusive date/time in Moscow if no offset is supplied.')
         sub.add_argument('--resume', action='store_true')
+        sub.add_argument('--run-id', help='Exact saved snapshot for report/validate or collect --resume.')
         sub.add_argument('--limit', type=int, help='Maximum selected channels, not posts.')
         sub.add_argument('--dry-run', action='store_true', help='No credentials, network, or output files.')
         if command == 'report':
@@ -141,7 +142,7 @@ def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
         if args.limit is not None and args.limit < 1:
             raise CollectorError('INVALID_INPUT', '--limit must be positive.')
         channels = load_channels(safe_path(root, config['input']), args.company, args.handle, args.limit)
-        plan = build_plan(channels, args.section or config['sections'], Window.parse(args.start or config['start'], args.end or config['end']))
+        plan = build_plan(channels, args.section or config['sections'], Window.parse(args.start or config['start'], args.end or config['end']), post_excerpt_length=config['post_excerpt_length'])
         if args.dry_run:
             emit({'status': 'DRY_RUN', **plan})
             return 0
@@ -150,15 +151,19 @@ def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
                   'message': 'Local verified content-channel registry only; no TGStat existence check or website discovery was performed.'})
             return 0
         output_root = safe_path(root, config['output'])
-        run_dir = safe_path(output_root, plan['run_id'])
         if args.command in ('report', 'validate'):
-            if not safe_path(run_dir, 'manifest.json').exists():
+            run_dir = select_run(output_root, plan, run_id=args.run_id)
+            if run_dir is None:
                 emit({'status': 'VALID_INPUT_ONLY' if args.command == 'validate' else 'NO_SAVED_RUN', 'collection_status': 'NOT_COLLECTED', 'plan': plan})
                 return 0
             checked = validate_run(run_dir, plan)
             if args.command == 'validate':
                 emit({key: value for key, value in checked.items() if key != 'manifest'})
             else:
+                if checked['export_status'] != 'READY':
+                    with collection_lock(root):
+                        checked = validate_run(run_dir, plan)
+                        finish_exports(run_dir, checked['manifest'])
                 summary = summarize(checked['manifest'])
                 if args.format == 'csv':
                     columns = ('handle', 'section', 'status', 'included_records', 'pages', 'time_basis')
@@ -171,7 +176,7 @@ def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
         token = load_token(root)
         client = APIClient(token, min_interval=float(config['min_interval']), timeout=float(config['timeout']), max_retry_after=float(config['max_retry_after']))
         with collection_lock(root):
-            manifest = collect(output_root, plan, client, resume=args.resume, max_requests=int(config['max_requests']))
+            manifest = collect(output_root, plan, client, resume=args.resume, max_requests=int(config['max_requests']), run_id=args.run_id)
         emit(summarize(manifest))
         return 0 if manifest['status'] == 'COLLECTED' else 2
     except CollectorError as error:

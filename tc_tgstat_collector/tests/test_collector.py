@@ -30,6 +30,7 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(redact({'token': 'secret', 'data': 'url?token=secret', 'Authorization': 'Bearer secret'}, 'secret'),
                          {'token': '[REDACTED]', 'data': 'url?token=[REDACTED]', 'Authorization': '[REDACTED]'})
         self.assertEqual(csv_cell(' \t=HYPERLINK("evil")'), '\' \t=HYPERLINK("evil")')
+        self.assertEqual(csv_cell('\ufeff\x00=HYPERLINK("evil")'), '\'\ufeff\x00=HYPERLINK("evil")')
 
 
 if __name__ == '__main__':

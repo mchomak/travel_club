@@ -1,5 +1,6 @@
 .private/
 data/
+output/
 config.toml
 __pycache__/
 *.py[cod]

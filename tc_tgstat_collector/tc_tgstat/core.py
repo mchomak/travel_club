@@ -97,11 +97,16 @@ def redact(value, token: str = ''):
 
 def csv_cell(value) -> str:
     value = str(value)
-    return "'" + value if value.lstrip().startswith(('=', '+', '-', '@')) or value.startswith(('\t', '\r', '\n')) else value
+    visible_start = re.sub(r'^[\s\x00-\x1f\ufeff\u200b]+', '', value)
+    return "'" + value if visible_start.startswith(('=', '+', '-', '@')) or value.startswith(('\t', '\r', '\n')) else value
 
 
 def atomic_json(path: Path, value) -> str:
     data = (json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False) + '\n').encode('utf-8')
+    return atomic_bytes(path, data)
+
+
+def atomic_bytes(path: Path, data: bytes) -> str:
     path.parent.mkdir(parents=True, exist_ok=True)
     descriptor, temporary = tempfile.mkstemp(prefix='.write-', dir=path.parent)
     try:

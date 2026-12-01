@@ -10,15 +10,16 @@ TGStat's agreement, clause 5.1.1, prohibits automated collection through its web
 
 ```powershell
 Set-Location C:\Users\McHomak\Projects\travel_club\tc_tgstat_collector
-python --version
-python -m tc_tgstat --help
-python -m tc_tgstat discover
-python -m tc_tgstat collect --dry-run
-python -m tc_tgstat validate
-python -m unittest discover -s tests -v
+py -3.11 -m venv .venv
+.venv\Scripts\python.exe --version
+.venv\Scripts\python.exe -m tc_tgstat --help
+.venv\Scripts\python.exe -m tc_tgstat discover
+.venv\Scripts\python.exe -m tc_tgstat collect --dry-run
+.venv\Scripts\python.exe -m tc_tgstat validate
+.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-These commands do not contact TGStat, use credentials, or create collection data. `validate` reports `VALID_INPUT_ONLY` and `NOT_COLLECTED` when there is no matching saved run. It does not claim to have validated data that does not exist.
+The first command creates an isolated local Python environment; no third-party dependency install is needed. These commands do not contact TGStat, use credentials, or create collection data. `validate` reports `VALID_INPUT_ONLY` and `NOT_COLLECTED` when there is no matching saved run. It does not claim to have validated data that does not exist.
 
 For optional settings, copy the example once:
 
@@ -33,7 +34,7 @@ Review `config.toml` before collection. Do not put a token in it. `requirements.
 Only run the following after independently obtaining authorized official API access:
 
 ```powershell
-python -m tc_tgstat login
+.venv\Scripts\python.exe -m tc_tgstat login
 ```
 
 `login` prompts with hidden input in an interactive terminal and writes only `.private/token.json`, covered by the local `.gitignore`. It does not check the token remotely. Do not pass tokens in arguments, paste them into config, publish `.private/`, or enable HTTP debug logging. POSIX permissions are restricted automatically; on Windows the directory inherits the current user's filesystem ACLs. Use a private user workspace. Tokens, cookies, authorization headers, HAR files, and browser storage are never included in collection reports. Returned JSON is redacted defensively if it echoes secret fields or the token.
@@ -54,23 +55,23 @@ Quota budgeting is deliberately conservative: each selected channel is treated a
 
 ## Commands and filters
 
-All commands accept `--company`, `--handle`, `--section`, `--start`, `--end`, `--resume`, `--limit`, `--dry-run`, and `--config`. Options unrelated to the command have no effect. Repeat `--company`, `--handle`, or `--section` for multiple exact matches. `--limit` limits channels, not posts. Filters apply together. Only `CONTENT_CHANNEL` rows with `link_status=VERIFIED` are eligible; contacts and candidates needing confirmation stay excluded.
+All commands accept `--company`, `--handle`, `--section`, `--start`, `--end`, `--resume`, `--run-id`, `--limit`, `--dry-run`, and `--config`. Repeat `--company`, `--handle`, or `--section` for multiple exact matches. `--limit` limits channels, not posts. Filters apply together. Only `CONTENT_CHANNEL` rows with `link_status=VERIFIED` are eligible; contacts and candidates needing confirmation stay excluded. `--run-id` selects a saved snapshot for report/validation or collection with `--resume`.
 
 ```powershell
-python -m tc_tgstat discover --company C02
-python -m tc_tgstat collect --handle camp20_30 --section posts --dry-run
-python -m tc_tgstat collect --company C02 --start 2026-10-30 --end 2026-11-29
-python -m tc_tgstat collect --company C02 --start 2026-10-30 --end 2026-11-29 --resume
-python -m tc_tgstat report --company C02
-python -m tc_tgstat report --company C02 --format csv
-python -m tc_tgstat validate --company C02
+.venv\Scripts\python.exe -m tc_tgstat discover --company C02
+.venv\Scripts\python.exe -m tc_tgstat collect --handle camp20_30 --section posts --dry-run
+.venv\Scripts\python.exe -m tc_tgstat collect --company C02 --start 2026-10-30 --end 2026-11-29
+.venv\Scripts\python.exe -m tc_tgstat collect --company C02 --start 2026-10-30 --end 2026-11-29 --resume
+.venv\Scripts\python.exe -m tc_tgstat report --company C02
+.venv\Scripts\python.exe -m tc_tgstat report --company C02 --format csv
+.venv\Scripts\python.exe -m tc_tgstat validate --company C02
 ```
 
-The two non-dry `collect` examples above **make API requests** when credentials are present. `report` and `validate` are always local. Report output is written to stdout, so the utility does not overwrite the separate research reports. CSV cells are protected from spreadsheet formula injection.
+The two non-dry `collect` examples above **make API requests** when credentials are present. `report` and `validate` are always local and select the latest matching snapshot unless `--run-id` is supplied. `report` prints a summary to stdout and can finish interrupted normalized exports inside that snapshot; it never writes the separate research reports. CSV cells are protected from spreadsheet formula injection.
 
 Default supported sections are `get`, `stat`, `posts`, `mentions`, `forwards`, `subscribers`, `views`, `avg-posts-reach`, `er`, `err`, and `err24`. Dynamics use daily `period` records with the documented metric fields: `participants_count`, `views_count`, `avg_posts_reach`, `er`, `err`, or `err24`. `views_count` is the day's total view increments across channel posts; it is **not** the views of only the posts published that day. ERR and ERR24 are returned values at the end of each daily period. Missing or invalid metric fields stop with `SCHEMA_ERROR`.
 
-`--dry-run` has no network, credential access, or output-file side effects, including for `login`. It prints the selected channels, exact window, deterministic run ID, and worst-case data-request count. It cannot verify access or report actual channel metrics.
+`--dry-run` has no network, credential access, or output-file side effects, including for `login`. It prints the selected channels, exact window, deterministic `selection_id`, excerpt setting, and worst-case data-request count. A real `run_id` is assigned only after successful paid-access preflight. Dry run cannot verify access or report actual channel metrics.
 
 Default window:
 
@@ -82,10 +83,18 @@ That means October 30 through November 28 inclusive in Europe/Moscow. Explicit o
 
 ## Stored evidence, checkpoints, and limits
 
-After a successful preflight, a run lives in ignored `data/<run_id>/`:
+After a successful preflight, each new collection creates a separate ignored `output/<run_id>/`. Run IDs contain a UTC timestamp with microseconds plus a random suffix, for example `20261201T120000123456Z-a1b2c3d4`. Repeating the same command without `--resume` creates a new snapshot and preserves earlier snapshots:
 
 ```text
-manifest.json
+run_manifest.json
+metrics_all.csv
+posts_all.csv
+timeseries_all.csv
+mentions_all.csv
+sections_coverage.csv
+companies_coverage.csv
+channels_registry.csv
+report.md
 raw/<handle>/<section>/0000.json
 raw/<handle>/<section>/0050.json
 ...
@@ -93,7 +102,17 @@ raw/<handle>/<section>/0050.json
 
 Raw files contain API JSON, with defensive credential redaction; they are not screenshots or HTML. The manifest records the request method/parameters without the token, retrieval time, SHA-256 of each stored file, record count, and indices inside the exact local date window. Hashes apply to the stored JSON serialization, not the provider's original HTTP byte stream. Fields are not invented for metrics missing from the response.
 
-Every successful parsed page is written atomically and checkpointed immediately. `--resume` requires the same selection, sections, and dates. It verifies every saved hash, page sequence, count, and time-window selection before network activity, and skips completed sections. A fully finished run resumes locally without a new API call. Interrupted requests may need to be repeated; an interruption between page write and manifest replacement can leave an orphan file that is safely replaced when that page is fetched again.
+Every successful parsed page is written atomically and checkpointed immediately. `--resume` requires the same selection, sections, dates, and `post_excerpt_length`, and selects a matching incomplete snapshot. With multiple matches it returns `AMBIGUOUS_RESUME` and lists IDs; repeat the command with `--resume --run-id <the-exact-ID>`. With no incomplete match it returns `NO_INCOMPLETE_RUN`, rather than silently starting another collection. It verifies saved hashes, page sequence, counts, and time-window selection before network activity, and skips completed sections. Interrupted requests may need to be repeated; an interruption between page write and manifest replacement can leave an orphan file that is safely replaced when that page is fetched again. Old prototype `data/` directories are not migrated or modified automatically.
+
+Normalized tables are generated offline from included, deduplicated raw records after collection or a handled partial/error stop. All observations are labeled `source_type=SECONDARY`, and data rows include an API URL without credentials, capture time, extraction method, and `evidence_path` consisting of a raw JSON path plus a JSON Pointer fragment. Uncollected coverage rows explicitly say `NO_RAW_EVIDENCE` and reference the run manifest rather than inventing a raw page. The manifest hashes all eight generated artifacts; validation detects modified or missing exports. An interrupted export can be regenerated with local `report` after any stale collection lock has been resolved.
+
+`metrics_all.csv` uses these exact columns:
+
+```text
+run_id,company_id,channel_id,handle,section_id,metric_name_raw,metric_key,value_raw,value_numeric,unit,precision,period_start,period_end,period_label_raw,captured_at,source_url,source_type,evidence_status,availability,extraction_method,evidence_path,notes
+```
+
+Metrics include only documented `/channels/stat` fields present in the response and documented dynamics fields. Missing fields are not replaced with zeros, and uncertain units stay blank. `precision` records decimal places in the stored value, not measurement accuracy. `timeseries_all.csv` contains the dynamics subset. `posts_all.csv` contains documented post IDs, dates, views, links, channel/forward references, deletion flags, and a public text excerpt. Configure `post_excerpt_length` (default 280, range 0–10000); zero disables normalized post text, while raw JSON retains the original response. Media are not downloaded, and reaction/comment metrics or author/commenter identities are not inferred or extracted. `mentions_all.csv` combines documented mention and forward records, distinguished by `section_id`. Company/channel coverage includes only the selected run population, with attribution carried from the input registry.
 
 Requests are sequential with a minimum one-second interval, no automatic retry loop, and bounded response size/timeouts. On HTTP 429, the utility honors a valid `Retry-After` up to the configured bound and then stops; a longer cooldown also stops immediately without retrying. Resume manually after the provider cooldown. A local exclusive lock prevents two CLI collections at once. After a hard process kill, inspect and remove only the stale `.private/collect.lock` if no collector is running.
 
@@ -107,4 +126,4 @@ Exit code is `0` for successful local commands or a collected run, `2` for block
 
 ## Verification and limitations
 
-Offline tests exercise paid access and retention rejection, request gating, bounded rate-limit handling, token redaction, Moscow boundaries, handle validation, safe paths, interrupted pagination, resume hashes, local discovery, and side-effect-free dry runs. They do **not** prove live provider response compatibility, actual account access, completeness of TGStat's source coverage, or production quota behavior. A live pilot remains blocked until an authorized token and suitable paid plan are supplied locally.
+Offline tests exercise paid access and retention rejection, request gating, bounded rate-limit handling, token redaction, Moscow boundaries, handle validation, safe paths, interrupted pagination, raw/export hashes, separate UTC snapshots, ambiguous resumes, exact CSV schemas, evidence references, formula protection, local discovery, and side-effect-free dry runs. They do **not** prove live provider response compatibility, actual account access, completeness of TGStat's source coverage, or production quota behavior. A live pilot remains blocked until an authorized token and suitable paid plan are supplied locally.
