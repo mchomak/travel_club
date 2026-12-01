@@ -1,2 +1,0 @@
-﻿candidate_id,company_id,channel_id,handle,window_start_msk,window_end_msk,availability_status,evidence_type,evidence_reference,metric_values,notes
-Q01,C01,CH005,trips_travel_community,2026-10-30T00:00+03:00,2026-11-29T00:00+03:00,PARTIAL_UI_ROUTE_ONLY,NAVIGATION_AND_ACCESS_STATE,discovery/sections.csv; discovery/report.md,,No analytics values collected; TGStat UI automation prohibited by agreement clause 5.1.1; API not called.
