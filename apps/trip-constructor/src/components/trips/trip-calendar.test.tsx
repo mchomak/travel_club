@@ -8,6 +8,46 @@ import { emptyDay, newItem, newTrip } from "@/lib/trip-ui";
 
 afterEach(cleanup);
 
+test("calendar pages follow available width without losing selection or touch editing", async () => {
+  let resize: ResizeObserverCallback = () => {};
+  class Observer {
+    constructor(callback: ResizeObserverCallback) { resize = callback; }
+    observe() {} disconnect() {}
+  }
+  vi.stubGlobal("ResizeObserver", Observer);
+  try {
+    const days = Array.from({ length: 8 }, (_, index) => emptyDay(`2026-10-0${index + 1}`));
+    const select = vi.fn();
+    const item = { ...newItem("activity", days[0], "RUB", days[0].date), title: "Прогулка", start_time: "09:00", end_time: "10:00" };
+    const { container } = render(<TripCalendar days={days} items={[item]} selectedDayId={days[2].id} onSelectDate={select} onCreateRange={vi.fn()} onOpenItem={vi.fn()} />);
+    const setWidth = (width: number) => act(() => resize([{ contentRect: { width } } as ResizeObserverEntry], {} as ResizeObserver));
+    setWidth(1500);
+    expect(container.querySelectorAll(".trip-calendar-day")).toHaveLength(7);
+    setWidth(800);
+    expect(screen.getByText(/Дни 1–4 из 8/)).toBeVisible();
+    expect(container.querySelectorAll(".trip-calendar-day")).toHaveLength(4);
+    expect(container.querySelector(".trip-calendar-scroll")).toHaveStyle({ overflowX: "hidden" });
+    const day = container.querySelector(".trip-calendar-day")!;
+    fireEvent.pointerDown(day, { pointerId: 1, pointerType: "touch", clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(day, { pointerId: 1, pointerType: "touch", clientX: 10, clientY: 300 });
+    fireEvent.pointerUp(day, { pointerId: 1, pointerType: "touch" });
+    expect(screen.getByText(/Дни 1–4 из 8/)).toBeVisible();
+    expect(screen.getByRole("button", { name: /Прогулка/ })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Выбирать и переносить касанием" }));
+    fireEvent.click(screen.getByRole("button", { name: "Следующие дни" }));
+    expect(screen.getByText(/Дни 5–8 из 8/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Редактирование касанием включено" })).toHaveAttribute("aria-pressed", "true");
+    expect(select).not.toHaveBeenCalled();
+    setWidth(420);
+    expect(screen.getByText(/Дни 5–6 из 8/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Предыдущие дни" }));
+    expect(container.querySelector('[aria-current="date"]')).toBeTruthy();
+    setWidth(1500);
+    expect(container.querySelectorAll(".trip-calendar-day")).toHaveLength(6);
+    expect(screen.getByText(/Дни 3–8 из 8/)).toBeVisible();
+  } finally { vi.unstubAllGlobals(); }
+});
+
 test("calendar day prices use allocation for stays, multi-day items and general costs", () => {
   const days = ["2026-10-01", "2026-10-02", "2026-10-03"].map(emptyDay);
   const hotel = { ...newItem("hotel", days[0], "RUB", days[0].date), check_in: days[0].date, check_out: days[2].date, unit_price: "100", rooms_override: 1 };
@@ -355,7 +395,7 @@ test("airport blocks and short events retain a visible gap without changing star
 
 test("stage timeline follows calendar minutes and keeps hidden stages accessible", () => {
   let resize: ResizeObserverCallback = () => {};
-  class Observer { constructor(callback: ResizeObserverCallback) { resize = callback; } observe() {} disconnect() {} }
+  class Observer { constructor(private callback: ResizeObserverCallback) {} observe(element: Element) { if (element.classList.contains("trip-calendar-stage-content")) resize = this.callback; } disconnect() {} }
   vi.stubGlobal("ResizeObserver", Observer);
   try {
     const day = { id: "day", date: "2026-10-01" } as DayInput;
@@ -381,7 +421,7 @@ test.each([[1, "\u044d\u0442\u0430\u043f"], [2, "\u044d\u0442\u0430\u043f\u0430"
   const stages = Array.from({ length: count }, (_, index) => ({ id: String(index), title: `Stage ${index}`, start_time: null, end_time: null, notes: "" }));
   const item = { id: "event", day_id: day.id, type: "activity", title: "Route", start_time: "09:00", end_time: "10:00", stages } as ItemInput;
   let resize: ResizeObserverCallback = () => {};
-  class Observer { constructor(callback: ResizeObserverCallback) { resize = callback; } observe() {} disconnect() {} }
+  class Observer { constructor(private callback: ResizeObserverCallback) {} observe(element: Element) { if (element.classList.contains("trip-calendar-stage-content")) resize = this.callback; } disconnect() {} }
   vi.stubGlobal("ResizeObserver", Observer);
   try {
     render(<TripCalendar days={[day]} items={[item]} onOpenItem={vi.fn()} />);
@@ -408,7 +448,7 @@ test("dragging a staged event preserves the calendar gesture", () => {
 
 test("a two-line stage event title leaves room for the remaining stages indicator", () => {
   let resize: ResizeObserverCallback = () => {};
-  class Observer { constructor(callback: ResizeObserverCallback) { resize = callback; } observe() {} disconnect() {} }
+  class Observer { constructor(private callback: ResizeObserverCallback) {} observe(element: Element) { if (element.classList.contains("trip-calendar-stage-content")) resize = this.callback; } disconnect() {} }
   vi.stubGlobal("ResizeObserver", Observer);
   const measure = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(function (this: HTMLElement) { return this.classList.contains("trip-calendar-stage-measure") ? 250 : 0; });
   try {
@@ -426,7 +466,7 @@ test("a two-line stage event title leaves room for the remaining stages indicato
 
 test("early stage remains visible when the first stage coincides with its event", () => {
   let resize: ResizeObserverCallback = () => {};
-  class Observer { constructor(callback: ResizeObserverCallback) { resize = callback; } observe() {} disconnect() {} }
+  class Observer { constructor(private callback: ResizeObserverCallback) {} observe(element: Element) { if (element.classList.contains("trip-calendar-stage-content")) resize = this.callback; } disconnect() {} }
   vi.stubGlobal("ResizeObserver", Observer);
   try {
     const day = { id: "day", date: "2026-10-01" } as DayInput;
@@ -444,7 +484,7 @@ test("early stage remains visible when the first stage coincides with its event"
 
 test("stage text is bounded by the next marker and collisions remain counted", () => {
   let resize: ResizeObserverCallback = () => {};
-  class Observer { constructor(callback: ResizeObserverCallback) { resize = callback; } observe() {} disconnect() {} }
+  class Observer { constructor(private callback: ResizeObserverCallback) {} observe(element: Element) { if (element.classList.contains("trip-calendar-stage-content")) resize = this.callback; } disconnect() {} }
   vi.stubGlobal("ResizeObserver", Observer);
   try {
     const day = { id: "day", date: "2026-10-01" } as DayInput;
@@ -479,7 +519,7 @@ test("a lone stage at event start is omitted without a zero counter", () => {
 
 test("a late stage fits without reserving space for a nonexistent hidden counter", () => {
   let resize: ResizeObserverCallback = () => {};
-  class Observer { constructor(callback: ResizeObserverCallback) { resize = callback; } observe() {} disconnect() {} }
+  class Observer { constructor(private callback: ResizeObserverCallback) {} observe(element: Element) { if (element.classList.contains("trip-calendar-stage-content")) resize = this.callback; } disconnect() {} }
   vi.stubGlobal("ResizeObserver", Observer);
   try {
     const day = { id: "day", date: "2026-10-01" } as DayInput;

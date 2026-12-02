@@ -80,7 +80,7 @@ export function MapCanvas({ mapsKey, nodes, geometries = [], onPick, selectedIte
         layers.clearLayers();
         markers.length = 0;
         points = [];
-        nodes.forEach((node, index) => {
+        nodes.filter(node => node.place && Number.isFinite(node.place.latitude) && Math.abs(node.place.latitude) <= 90 && Number.isFinite(node.place.longitude) && Math.abs(node.place.longitude) <= 180).forEach((node, index) => {
           if (!node.place) return;
           const point: import("leaflet").LatLngExpression = [node.place.latitude, node.place.longitude];
           points.push(point);

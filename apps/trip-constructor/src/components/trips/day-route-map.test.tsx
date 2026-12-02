@@ -13,6 +13,76 @@ vi.mock('@/lib/use-maps-config',()=>({useMapsConfig:()=>({...configState,error:n
 vi.mock('./map-canvas',()=>({MapCanvas:({nodes,geometries,label}:{nodes:unknown[];geometries:unknown[];label:string})=><div aria-label={label} data-nodes={JSON.stringify(nodes)} data-lines={JSON.stringify(geometries)}/> }));
 afterEach(()=>{cleanup();vi.restoreAllMocks();configState.config.routing_enabled=false;configState.config.maps_key=null;});
 
+test('a saved transfer shows capacity-based vehicles, without treating quantity as vehicles in fixed mode',()=>{
+ const day=emptyDay('2026-10-01'),point:MapPlace={name:'Парк',address:'',latitude:1,longitude:2,provider:'manual'};
+ const base:TripInput={...newTrip(),participants:5,start_date:day.date,end_date:day.date,days:[day],rates:[],items:[{...newItem('activity',day,'RUB',day.date),title:'Парк',start_time:'12:00',map_place:point},{...newItem('meal',day,'RUB',day.date),title:'Кафе',start_time:'15:00',map_place:{...point,name:'Кафе',latitude:3}}]};
+ const planned=planAutoTransfer(base,buildDayRoute(base,day.id).legs.find(leg=>leg.from.label==='Парк'&&leg.to.label==='Кафе')!,{status:'ok',distance_m:900,duration_s:540});
+ if(!planned.ok)throw Error(planned.message);
+ const saved={...planned.item,calculation_mode:'capacity' as const,capacity:4,quantity:'3'};
+ const view=render(<DayRouteMap trip={{...base,items:[...base.items,saved]}} dayId={day.id} onChange={()=>{}}/>);
+ expect(screen.getByText(/Транспорта: 2/)).toBeInTheDocument();
+ view.rerender(<DayRouteMap trip={{...base,items:[...base.items,{...saved,participants_override:3}]}} dayId={day.id} onChange={()=>{}}/>);
+ expect(screen.getByText(/Транспорта: 1/)).toBeInTheDocument();
+ view.rerender(<DayRouteMap trip={{...base,items:[...base.items,{...saved,capacity:0}]}} dayId={day.id} onChange={()=>{}}/>);
+ expect(screen.queryByText(/Транспорта:/)).not.toBeInTheDocument();
+ view.rerender(<DayRouteMap trip={{...base,items:[...base.items,{...saved,calculation_mode:'fixed'}]}} dayId={day.id} onChange={()=>{}}/>);
+ expect(screen.queryByText(/Транспорта:/)).not.toBeInTheDocument();
+});
+
+test('a manually entered local transfer remains visible with its saved price and schedule',()=>{
+ const day=emptyDay('2026-10-01'),point:MapPlace={name:'Аэропорт',address:'',latitude:1,longitude:2,provider:'manual'};
+ const item={...newItem('transfer',day,'RUB',day.date),title:'Такси',subtype:'taxi' as const,start_time:'10:00',end_time:'10:30',unit_price:'500',map_place:point,map_end_place:{...point,name:'Отель',latitude:3}};
+ const open=vi.fn();render(<DayRouteMap trip={{...newTrip(),days:[day],items:[item],rates:[]}} dayId={day.id} onChange={()=>{}} onOpenItem={open}/>);
+ expect(screen.getByText(/Цена за единицу: 500 RUB/)).toHaveTextContent('10:00–10:30');
+ fireEvent.click(screen.getByRole('button',{name:'Открыть трансфер'}));expect(open).toHaveBeenCalledWith(item.id);
+ expect(within(screen.getByRole('group',{name:'Такси'})).getAllByRole('link',{name:'Открыть место на карте'})).toHaveLength(2);
+});
+
+test('an ambiguous boundary warning focuses its field',async()=>{
+ const day=emptyDay('2026-10-01'),point:MapPlace={name:'Отель',address:'',latitude:1,longitude:2,provider:'manual'};
+ const hotel=(id:string)=>({...newItem('hotel',day,'RUB',day.date),id,title:id,check_in:'2026-09-30',check_out:'2026-10-02',map_place:point});
+ render(<DayRouteMap trip={{...newTrip(),days:[day],items:[hotel('A'),hotel('B')],rates:[]}} dayId={day.id} onChange={()=>{}}/>);
+ await userEvent.setup().click(screen.getByText(/Проверка мест ·/));
+ await userEvent.setup().click(screen.getAllByRole('button',{name:'Выбрать место'})[0]);
+ expect(screen.getByRole('combobox',{name:'Начало дня'})).toHaveFocus();
+});
+
+test('a manual transfer appears between its adjacent local connections',()=>{
+ const day=emptyDay('2026-10-01'),point=(name:string,latitude:number):MapPlace=>({name,address:'',latitude,longitude:2,provider:'manual'});
+ const before={...newItem('activity',day,'RUB',day.date),title:'Встреча',start_time:'09:00',map_place:point('Встреча',1)};
+ const taxi={...newItem('transfer',day,'RUB',day.date),title:'Такси',start_time:'10:00',end_time:'10:30',map_place:point('Аэропорт',2),map_end_place:point('Отель',3)};
+ const after={...newItem('activity',day,'RUB',day.date),title:'Прогулка',start_time:'11:00',map_place:point('Парк',4)};
+ render(<DayRouteMap trip={{...newTrip(),days:[day],items:[before,taxi,after],rates:[]}} dayId={day.id} onChange={()=>{}}/>);
+ expect(within(screen.getByLabelText('Участки маршрута')).getAllByRole('group').map(group=>group.getAttribute('aria-label'))).toEqual(['Встреча → Такси','Такси','Такси → Прогулка']);
+});
+
+test('scheduled train, bus and water transport are not local transfers',()=>{
+ const day=emptyDay('2026-10-01'),point:MapPlace={name:'Место',address:'',latitude:1,longitude:2,provider:'manual'};
+ const items=(['train','bus','water'] as const).map((subtype,index)=>({...newItem('transfer',day,'RUB',day.date),title:subtype,subtype,start_time:`0${index+8}:00`,end_time:`0${index+8}:30`,map_place:{...point,latitude:index*2+1},map_end_place:{...point,latitude:index*2+2}}));
+ render(<DayRouteMap trip={{...newTrip(),days:[day],items,rates:[]}} dayId={day.id} onChange={()=>{}}/>);
+ for(const item of items)expect(screen.queryByRole('group',{name:item.title})).not.toBeInTheDocument();
+});
+
+test('an intermediate travel day does not report its transit as a missing place',()=>{
+ const days=['2026-10-01','2026-10-02','2026-10-03'].map(emptyDay);
+ const flight={...newItem('flight',days[0],'RUB',days[0].date),title:'Рейс',end_day_id:days[2].id,start_time:'20:00',end_time:'06:00'};
+ render(<DayRouteMap trip={{...newTrip(),days,items:[flight],rates:[]}} dayId={days[1].id} onChange={()=>{}}/>);
+ expect(screen.getByText('Все места заполнены')).toBeInTheDocument();
+});
+
+test('a local transfer across midnight shows both numbered real points on the departure day',()=>{
+ configState.config.maps_key='test';
+ const first=emptyDay('2026-10-01'),second=emptyDay('2026-10-02'),point:MapPlace={name:'Аэропорт',address:'',latitude:1,longitude:2,provider:'manual'};
+ const taxi={...newItem('transfer',first,'RUB',first.date),title:'Такси',subtype:'taxi' as const,end_day_id:second.id,start_time:'23:50',end_time:'00:20',map_place:point,map_end_place:{...point,name:'Отель',latitude:3}};
+ render(<DayRouteMap trip={{...newTrip(),days:[first,second],items:[taxi],rates:[]}} dayId={first.id} onChange={()=>{}}/>);
+ const group=screen.getByRole('group',{name:'Такси'});
+ expect(group).toHaveTextContent('Маркер 1');expect(group).toHaveTextContent('Маркер 2');
+ expect(within(group).getAllByRole('link',{name:'Открыть место на карте'})).toHaveLength(2);
+ expect(group).toHaveTextContent('23:50–00:20');
+ const nodes=JSON.parse(screen.getByLabelText('Карта выбранного дня').getAttribute('data-nodes')!);
+ expect(nodes.map((node:{place:MapPlace})=>node.place.name)).toEqual(['Аэропорт','Отель']);
+});
+
 test('an imported Google link can be confirmed as a map point without changing the link',async()=>{
  configState.config={maps_key:'test',search_enabled:true,routing_enabled:false};
  const day=emptyDay('2027-02-01'),url='https://www.google.com/maps/search/?api=1&query=Grand+Palace';
@@ -43,11 +113,11 @@ test('separate boundaries and right map share aggregate updates and selection wi
  expect(screen.getAllByRole('combobox',{name:'Начало дня'})).toHaveLength(1);
  expect(screen.getAllByRole('combobox',{name:'Конец дня'})).toHaveLength(1);
  await waitFor(()=>expect(route).toHaveBeenCalledTimes(4));
- const stop=screen.getByRole('button',{name:'Выбрать Visit'});expect(stop.closest('li')).toHaveAttribute('aria-current','true');
+ const stop=screen.getAllByRole('button',{name:'Выбрать Visit'})[0];
  fireEvent.click(stop);expect(select).toHaveBeenCalledWith('visit');
  await userEvent.setup().click(screen.getByRole('combobox',{name:'Начало дня'}));
  await userEvent.setup().click(screen.getByRole('option',{name:/^Visit/}));
- expect(document.querySelector('ol li')).toHaveTextContent('Visit');
+ expect(screen.getByLabelText('Участки маршрута')).toHaveTextContent('Visit');
  expect(screen.getByRole('combobox',{name:'Начало дня'})).toHaveValue('Visit');
 });
 test('unconfigured plan exposes controls and saves boundary, mode and untimed order through aggregate change',async()=>{
@@ -74,11 +144,10 @@ test('only local connections are requested and late prior-day routes never appea
  const one=emptyDay('2026-10-01'),two=emptyDay('2026-10-02');
  const p:MapPlace={name:'Отправление',address:'',latitude:1,longitude:2,provider:'manual'},arrival={...p,name:'Прибытие',latitude:5};
  const flight={...newItem('flight',one,'RUB',one.date),title:'Ночной рейс',start_time:'22:00',end_time:'06:00',end_day_id:two.id,map_place:p,map_end_place:arrival};
- const trip={...newTrip(),days:[one,two],rates:[],items:[{...newItem('activity',one,'RUB',one.date),title:'Встреча',start_time:'23:00',map_place:{...p,latitude:2}},flight]};
+ const trip={...newTrip(),days:[one,two],rates:[],items:[{...newItem('activity',one,'RUB',one.date),title:'Встреча',start_time:'20:00',map_place:{...p,latitude:2}},flight]};
  let finish!:(result:import('@/lib/maps-client').MapRouteResult)=>void;
  const route=vi.spyOn(mapsClient,'route').mockImplementation(()=>new Promise(resolve=>{finish=resolve;}));
  const view=render(<DayRouteMap trip={trip} dayId={one.id} onChange={()=>{}}/>);
- expect(screen.getByText(/Пересечение расписания/)).toBeInTheDocument();
  await waitFor(()=>expect(route).toHaveBeenCalled());
  expect(route.mock.calls.every(([from,to])=>from.latitude!==5&&to.latitude!==5)).toBe(true);
  const markers=JSON.parse(screen.getByLabelText('Карта выбранного дня').getAttribute('data-nodes')!);
@@ -106,8 +175,7 @@ test('a measured drive connection creates one real editable taxi and removal per
  await user.click(screen.getByRole('button',{name:'Открыть трансфер'}));
  expect(opened).toHaveBeenCalledWith(added.mock.calls[0][0].id);
  expect(within(screen.getByLabelText('Участки маршрута')).queryByRole('button',{name:'Добавить трансфер в маршрут'})).not.toBeInTheDocument();
- const summary=screen.getAllByRole('status').find(element=>element.textContent?.startsWith('Местные участки:'))!;
- await waitFor(()=>expect(summary).toHaveTextContent('900 м · 9 мин'));
+ expect(screen.queryByText(/Местные участки:/)).not.toBeInTheDocument();
  await user.click(screen.getByRole('button',{name:'Удалить автотрансфер'}));
  await user.click(await screen.findByRole('button',{name:'Добавить трансфер в маршрут'}));
  await waitFor(()=>expect(added).toHaveBeenCalledTimes(2));

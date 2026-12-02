@@ -1,13 +1,15 @@
 "use client";
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import type {ItemInput,MapPlace,TripInput} from '@/lib/contracts';
-import {buildDayRoute,setMapLegMode,summarizeDayRoute,formatRouteDistance,formatRouteDuration,type BoundaryResolution,type RouteLeg} from '@/lib/day-route';
+import {buildDayRoute,setMapLegMode,formatRouteDistance,formatRouteDuration,type BoundaryResolution,type RouteLeg} from '@/lib/day-route';
+import {localRouteLegs,validRoutePlace} from '@/lib/local-route';
 import {mapsClient,mapsErrorMessage,routeCacheKey,travelModeLabels,type MapRouteResult} from '@/lib/maps-client';
 import {autoTransferRouteKey,autoTransferStatus,planAutoTransfer,refreshAutoTransfer,type AutoTransferPlan} from '@/lib/auto-transfers';
 import {getTripPlaceOptions,type TripPlaceOption} from '@/lib/trip-places';
 import {useMapsConfig} from '@/lib/use-maps-config';
 import {formatDate} from '@/lib/trip-ui';
 import {importedMapLink} from '@/lib/imported-map-link';
+import {nextDate} from '@/lib/pricing';
 import {LocationPicker} from './location-picker';
 import {PlaceCombobox} from './place-combobox';
 import {MapCanvas} from './map-canvas';
@@ -24,9 +26,10 @@ export function DayRouteMap({trip,dayId,onChange,onAddTransfer,onOpenItem,hideBo
  const latest=useRef({trip,onChange,onAddTransfer});
  useLayoutEffect(()=>{latest.current={trip,onChange,onAddTransfer};},[trip,onChange,onAddTransfer]);
  const plan=useMemo(()=>buildDayRoute(trip,dayId),[trip,dayId]);
+ const localLegs=useMemo(()=>localRouteLegs(plan,trip.days.find(day=>day.id===dayId)?.map_leg_modes??[]),[plan,trip.days,dayId]);
  const {config,error,retry:retryConfig}=useMapsConfig();
  const [attempt,setAttempt]=useState(0);
- const requestData=JSON.stringify([...new Map(plan.legs.filter(leg=>leg.kind==='connection'&&leg.from.place&&leg.to.place).flatMap(leg=>(leg.itemId?[leg.mode]:localModes).map(mode=>({from:leg.from.place!,to:leg.to.place!,mode}))).map(request=>[routeCacheKey(request.from,request.to,request.mode),request])).values()]);
+ const requestData=JSON.stringify([...new Map(localLegs.filter(leg=>leg.from.place&&leg.to.place).flatMap(leg=>(leg.itemId?[leg.mode]:localModes).map(mode=>({from:leg.from.place!,to:leg.to.place!,mode}))).map(request=>[routeCacheKey(request.from,request.to,request.mode),request])).values()]);
  const signature=`${dayId}:${requestData}:${!!config?.routing_enabled}`;
  const [state,setState]=useState<{signature:string;values:Record<string,Result>}>({signature:'',values:{}});
  const results=state.signature===signature?state.values:{};
@@ -42,33 +45,49 @@ export function DayRouteMap({trip,dayId,onChange,onAddTransfer,onOpenItem,hideBo
  },[requestData,signature,config?.routing_enabled,attempt]);
  const day=trip.days.find(day=>day.id===dayId);
  if(!day)return null;
- const selected=Object.fromEntries(plan.legs.filter(leg=>leg.kind==='connection').map(leg=>{const result=leg.from.place&&leg.to.place?results[routeCacheKey(leg.from.place,leg.to.place,leg.mode)]:undefined;return [leg.key,result&&'status'in result?result:undefined];}));
- const summary=summarizeDayRoute(plan,selected);
+ const savedTransfers=trip.items.filter(item=>item.auto_transfer&&item.day_id===dayId);
+ const selected=Object.fromEntries(localLegs.map(leg=>{const mode=savedTransfers.find(item=>item.auto_transfer?.from_key===leg.from.key&&item.auto_transfer?.to_key===leg.to.key)?.auto_transfer?.mode??leg.mode;const result=leg.from.place&&leg.to.place?results[routeCacheKey(leg.from.place,leg.to.place,mode)]:undefined;return [leg.key,result&&'status'in result?result:undefined];}));
+
  const geometries=Object.values(selected).flatMap(result=>result?.status==='ok'&&result.geometry?[result.geometry]:[]);
  const updateDay=(patch:Partial<TripInput['days'][number]>)=>onChange({days:trip.days.map(value=>value.id===dayId?{...value,...patch}:value)});
  const applyTransfer=(item:ItemInput)=>{const current=latest.current;return current.onAddTransfer?current.onAddTransfer(item):current.onChange({items:current.trip.items.some(value=>value.id===item.id)?current.trip.items.map(value=>value.id===item.id?item:value):[...current.trip.items,item]});};
  const untimed=trip.items.filter(item=>item.day_id===dayId&&!item.start_time&&item.type!=='hotel').sort((a,b)=>a.position-b.position||a.id.localeCompare(b.id));
  function move(index:number,direction:number){const ordered=[...untimed];[ordered[index],ordered[index+direction]]=[ordered[index+direction],ordered[index]];const positions=new Map(ordered.map((item,index)=>[item.id,index]));onChange({items:trip.items.map(item=>positions.has(item.id)?{...item,position:positions.get(item.id)!}:item)});}
- const savedTransfers=trip.items.filter(item=>item.auto_transfer&&item.day_id===dayId);
+ const manualLegs=plan.legs.filter(leg=>leg.kind==='scheduled'&&leg.departureDate===day.date&&leg.arrivalDate&&(leg.departureDate===leg.arrivalDate||nextDate(leg.departureDate)===leg.arrivalDate)&&trip.items.some(item=>item.id===leg.itemId&&item.type==='transfer'&&!['train','bus','water'].includes(item.subtype??''))&&validRoutePlace(leg.from.place)&&validRoutePlace(leg.to.place)&&!(leg.from.place?.latitude===leg.to.place?.latitude&&leg.from.place?.longitude===leg.to.place?.longitude));
+ const mapNodes=plan.nodes.filter(node=>validRoutePlace(node.place));
+ for(const leg of manualLegs){if(!mapNodes.some(node=>node.key===leg.from.key))mapNodes.unshift(leg.from);if(!mapNodes.some(node=>node.key===leg.to.key))mapNodes.push(leg.to);}
+ const issues=plan.nodes.filter(node=>node.itemId&&!node.key.endsWith(':transit')&&(!node.place||!validRoutePlace(node.place))).filter((node,index,list)=>list.findIndex(other=>other.itemId===node.itemId)===index);
  const linkedItems=trip.items.filter(item=>item.map_url&&((item.day_id===dayId&&!item.map_place)||(['flight','train_bus','transfer'].includes(item.type)&&(item.end_day_id??item.day_id)===dayId&&!item.map_end_place)));
+ const ambiguous=(['start','end'] as const).filter(side=>plan[side].source==='ambiguous');
+ const failedLegs=localLegs.filter(leg=>{const mode=savedTransfers.find(item=>item.auto_transfer?.from_key===leg.from.key&&item.auto_transfer?.to_key===leg.to.key)?.auto_transfer?.mode??leg.mode;const result=results[routeCacheKey(leg.from.place!,leg.to.place!,mode)];return !!result&&('error'in result||result.status==='unavailable');});
+ const issueCount=new Set([...issues.map(node=>node.itemId),...linkedItems.map(item=>item.id)]).size+ambiguous.length+failedLegs.length;
+ const point=(node:RouteLeg['from'])=>{const number=mapNodes.findIndex(value=>value.key===node.key)+1;return <div className={styles.endpoint}><strong>{node.place?.name}</strong><small>{number>0?`Маркер ${number}`:''}{node.date&&node.date!==day.date?` · ${formatDate(node.date)}`:''}{node.time&&node.kind!=='departure'?` · Прибыть к ${node.time.slice(0,5)}`:''}</small><a target="_blank" rel="noreferrer" href={`https://www.openstreetmap.org/?mlat=${node.place!.latitude}&mlon=${node.place!.longitude}#map=16/${node.place!.latitude}/${node.place!.longitude}`}>Открыть место на карте</a>{onSelectItem&&node.itemId&&<button type="button" className="text-link" onClick={()=>onSelectItem(node.itemId!)}>Выбрать {node.label}</button>}</div>;};
+ const displayedLegs=[...localLegs,...manualLegs].sort((a,b)=>plan.nodes.findIndex(node=>node.key===a.from.key)-plan.nodes.findIndex(node=>node.key===b.from.key));
  return <section className={styles.section} aria-label="Маршрут дня"><div className={styles.heading}><h2>Маршрут дня</h2><time dateTime={day.date}>{formatDate(day.date)}</time></div>
   {!hideBoundaries&&<DayRouteBoundaries trip={trip} dayId={dayId} onChange={onChange}/>}
-  {linkedItems.length>0&&<details className={styles.notice}><summary>Проверить места из ссылок · {linkedItems.length}</summary><p>Ссылка сама по себе не добавляет точку на карту. Найдите и подтвердите подходящее место для каждого события.</p>{linkedItems.map(item=><ImportedLinkPlace key={item.id} item={item} onChoose={(field,place)=>{const current=latest.current;current.onChange({items:current.trip.items.map(value=>value.id===item.id?{...value,[field]:place}:value)});}}/>)}</details>}
+  <details className={styles.notice}><summary>{issueCount?`Проверка мест · ${issueCount} замечаний`:"Все места заполнены"}</summary>{ambiguous.map(side=><p key={side}>Предупреждение: {side==='start'?'начало':'конец'} дня — несколько подходящих мест. <button type="button" className="text-link" onClick={()=>document.getElementById(`day-route-boundary-${dayId}-${side}`)?.querySelector('input')?.focus()}>Выбрать место</button></p>)}{issues.filter(node=>!linkedItems.some(item=>item.id===node.itemId)).map(node=><p key={node.key}><strong>{node.label}</strong> · Ошибка: {node.place?"некорректные координаты":"место не указано"} {onOpenItem&&<button type="button" className="text-link" onClick={()=>onOpenItem(node.itemId!)}>Открыть событие</button>}</p>)}{failedLegs.map(leg=><p key={leg.key}>Ошибка расчёта: {leg.from.label} — {leg.to.label}. {localModes.map(mode=>{const result=results[routeCacheKey(leg.from.place!,leg.to.place!,mode)];return result&&('error'in result?result.error:result.message);}).filter(Boolean).join(' · ')} <button type="button" className="text-link" onClick={()=>{localModes.forEach(mode=>mapsClient.retry(leg.from.place!,leg.to.place!,mode));setAttempt(value=>value+1);}}>Повторить расчёт</button></p>)}{linkedItems.length>0&&<><strong>Проверить места из ссылок</strong><p>Ссылка сама по себе не добавляет точку на карту. Найдите и подтвердите подходящее место для каждого события.</p>{linkedItems.map(item=><ImportedLinkPlace key={item.id} item={item} onChoose={(field,place)=>{const current=latest.current;current.onChange({items:current.trip.items.map(value=>value.id===item.id?{...value,[field]:place}:value)});}}/>)}</>}</details>
   {plan.warnings.map((warning,index)=><p key={index} role="status" className={styles.warning}>{warning}</p>)}
   {savedTransfers.map(item=>{const status=autoTransferStatus(trip,item);return status.stale?<div key={item.id} className={styles.notice} role="status"><strong>{item.title}</strong><p>{status.state==='source_missing'?'Исходное место удалено или не указано. Переезд сохранён: уточните его вручную.':'Исходные места или расписание изменились. Сохранённое время переезда осталось прежним.'}</p>{onOpenItem&&<button type="button" className="text-link" onClick={()=>onOpenItem(item.id)}>Редактировать {item.title}</button>}</div>:null;})}
   {!config&&!error&&<p role="status">Загружаем настройки карты…</p>}
   {!!error&&<p role="status" className={styles.notice}>{mapsErrorMessage(error)} <button type="button" className="text-link" onClick={retryConfig}>Повторить</button></p>}
   {config&&!config.maps_key&&<p className={styles.notice}>Карта ещё не настроена. Добавьте браузерный ключ Geoapify по инструкции настройки. Места и текстовый план можно сохранять сейчас.</p>}
   {config&&!config.routing_enabled&&<p>Расчёт расстояний пока не настроен. Нужен серверный ключ Geoapify.</p>}
-  {config?.maps_key&&<MapCanvas label="Карта выбранного дня" mapsKey={config.maps_key} nodes={plan.nodes} geometries={geometries} selectedItemId={selectedItemId} onSelectItem={onSelectItem}/>}
+  {config?.maps_key&&<MapCanvas label="Карта выбранного дня" mapsKey={config.maps_key} nodes={mapNodes} geometries={geometries} selectedItemId={selectedItemId} onSelectItem={onSelectItem}/>}
   {!plan.nodes.some(node=>node.place)&&<p className={styles.notice}>Добавьте место к событию, чтобы увидеть маршрут выбранного дня.</p>}
-  <ol className={styles.stops}>{plan.nodes.map((node,index)=><li key={`${node.key}:${index}`} aria-current={node.itemId&&selectedItemId===node.itemId?"true":undefined}>{onSelectItem&&node.itemId?<button type="button" className="text-link" aria-label={`Выбрать ${node.label}`} onClick={()=>onSelectItem(node.itemId!)}>{node.label}</button>:node.label}{node.place?<small>{[node.place.name,node.place.address].filter(Boolean).join(' · ')}</small>:<small>Место не указано — уточните его в событии или выберите границу дня.</small>}</li>)}</ol>
-  <div aria-label="Участки маршрута">{plan.legs.map((leg,index)=>leg.kind==='scheduled'?<div className={styles.leg} key={`${leg.key}:${index}`}><h3>{leg.from.label} → {leg.to.label}</h3><p>Запланированный переезд · {leg.departureDate} {leg.departureTime?.slice(0,5)??'время не указано'} → {leg.arrivalDate} {leg.arrivalTime?.slice(0,5)??'время не указано'}. Местные часы, без пересчёта часовых поясов. В сумму местных участков не входит.</p></div>:<div role="group" aria-label={`${leg.from.label} → ${leg.to.label}`} className={styles.leg} key={`${leg.key}:${index}`}><h3>{leg.from.label} → {leg.to.label}</h3>
-   {!leg.from.place||!leg.to.place?<p>Укажите оба места. Участок не рассчитан.</p>:<><div className={styles.modes}>{(leg.itemId?[leg.mode]:localModes).map(mode=>{const from=leg.from.place!,to=leg.to.place!,same=from.latitude===to.latitude&&from.longitude===to.longitude,result=results[routeCacheKey(from,to,mode)];return <button type="button" key={mode} aria-pressed={leg.mode===mode} className={styles.mode} disabled={!!leg.itemId} onClick={()=>updateDay({map_leg_modes:setMapLegMode(day.map_leg_modes??[],leg.from.key,leg.to.key,mode)})}>{travelModeLabels[mode]}<span>{same?'На месте':result&&'status'in result&&result.status==='ok'?`${formatRouteDistance(result.distance_m)} · ${formatRouteDuration(result.duration_s)}`:result&&'error'in result?result.error:result&&'status'in result?result.message||'Нет данных':config?.routing_enabled?'Рассчитываем…':'Нет данных'}</span></button>;})}</div>
-   {config?.routing_enabled&&localModes.some(mode=>{const result=results[routeCacheKey(leg.from.place!,leg.to.place!,mode)];return result&&('error'in result||result.status==='unavailable');})&&<button type="button" className="text-link" onClick={()=>{localModes.forEach(mode=>mapsClient.retry(leg.from.place!,leg.to.place!,mode));setAttempt(value=>value+1);}}>Повторить расчёт участка</button>}
-   <TransferAction key={`${dayId}:${leg.key}:${leg.mode}`} trip={trip} leg={leg} result={results[routeCacheKey(leg.from.place,leg.to.place,leg.mode)]} routingEnabled={!!config?.routing_enabled} onApply={applyTransfer} onOpenItem={onOpenItem}/></>}
-  </div>)}</div>
-  <div className={styles.summary} role="status">Местные участки: {formatRouteDistance(summary.distance_m)} · {formatRouteDuration(summary.duration_s)}{!summary.complete&&<p>Неполный итог · рассчитано {summary.resolved_legs} из {summary.total_legs} участков. Неизвестные места и переезды по расписанию не подменяются дорожным маршрутом.</p>}</div>
+  <div aria-label="Участки маршрута">{displayedLegs.map(leg=>{
+   if(leg.kind==='scheduled'){const item=trip.items.find(value=>value.id===leg.itemId)!;return <div className={styles.leg} key={leg.key} role="group" aria-label={item.title}><div className={styles.endpoints}>{point(leg.from)}<span className={styles.arrow} aria-hidden="true"/>{point(leg.to)}</div><p>{item.title} · {item.price_pending?'Стоимость не указана':`Цена за единицу: ${item.unit_price} ${item.currency}`}{item.start_time&&item.end_time?` · По расписанию: ${item.start_time.slice(0,5)}–${item.end_time.slice(0,5)}`:''}</p>{onOpenItem&&<button type="button" className="text-link" onClick={()=>onOpenItem(item.id)}>Открыть трансфер</button>}</div>;}
+   const saved=savedTransfers.find(item=>item.auto_transfer?.from_key===leg.from.key&&item.auto_transfer?.to_key===leg.to.key);
+   const effective=saved?.auto_transfer?{...leg,mode:saved.auto_transfer.mode}:leg;
+   const people=saved?.participants_override??trip.participants;
+   const vehicles=saved&&effective.mode==='drive'&&saved.calculation_mode==='capacity'&&Number.isSafeInteger(people)&&people>0&&Number.isSafeInteger(saved.capacity)&&saved.capacity!>0?Math.ceil(people/saved.capacity!):null;
+   return <div role="group" aria-label={`${leg.from.label} → ${leg.to.label}`} className={styles.leg} key={leg.key}>
+    <div className={styles.endpoints}>{point(leg.from)}<span className={styles.arrow} aria-hidden="true"/>{point(leg.to)}</div>
+    {!saved&&<><div className={styles.modes}>{localModes.map(mode=>{const result=results[routeCacheKey(leg.from.place!,leg.to.place!,mode)];return <button type="button" key={mode} aria-pressed={leg.mode===mode} className={styles.mode} onClick={()=>updateDay({map_leg_modes:setMapLegMode(day.map_leg_modes??[],leg.from.key,leg.to.key,mode)})}>{mode==='drive'?'🚗':'🚶'} {travelModeLabels[mode]}<span>{result&&'status'in result&&result.status==='ok'?`${formatRouteDistance(result.distance_m)} · ${formatRouteDuration(result.duration_s)}`:result&&'error'in result?result.error:result&&'status'in result?result.message||'Нет данных':config?.routing_enabled?'Рассчитываем…':'Нет данных'}</span></button>;})}</div><p>Выбор ещё не сохранён как трансфер.</p></>}
+    {config?.routing_enabled&&localModes.some(mode=>{const result=results[routeCacheKey(leg.from.place!,leg.to.place!,mode)];return result&&('error'in result||result.status==='unavailable');})&&<button type="button" className="text-link" onClick={()=>{localModes.forEach(mode=>mapsClient.retry(leg.from.place!,leg.to.place!,mode));setAttempt(value=>value+1);}}>Повторить расчёт участка</button>}
+    {saved&&<p>{effective.mode==='drive'?'🚗 Машина':'🚶 Пешком'}{vehicles!==null?` · Транспорта: ${vehicles}`:''} · Сохранённый расчёт: {formatRouteDuration(saved.auto_transfer?.duration_seconds??null)}{saved.price_pending?' · Стоимость не указана':` · Цена за единицу: ${saved.unit_price} ${saved.currency}`}</p>}
+    <TransferAction key={`${dayId}:${leg.key}:${effective.mode}`} trip={trip} leg={effective} result={results[routeCacheKey(leg.from.place!,leg.to.place!,effective.mode)]} routingEnabled={!!config?.routing_enabled} onApply={applyTransfer} onOpenItem={onOpenItem}/>
+   </div>;
+  })}</div>
   {untimed.length>0&&<details><summary>Порядок событий без времени</summary><p>События со временем следуют расписанию. Порядок остальных можно изменить.</p>{untimed.map((item,index)=><div className={styles.actions} key={item.id}><span>{item.title}</span><button type="button" className="secondary-button" aria-label={`Переместить ${item.title} вверх`} disabled={index===0} onClick={()=>move(index,-1)}>↑</button><button type="button" className="secondary-button" aria-label={`Переместить ${item.title} вниз`} disabled={index===untimed.length-1} onClick={()=>move(index,1)}>↓</button></div>)}</details>}
  </section>;
 }
@@ -88,7 +107,7 @@ export function DayRouteBoundaries({trip,dayId,onChange}:DayRouteBoundariesProps
  const day=trip.days.find(value=>value.id===dayId);
  const options=getTripPlaceOptions(trip,dayId);
  if(!day)return null;
- return <div className={styles.boundaries}>{(['start','end']as const).map(side=><Boundary key={`${dayId}:${side}`} side={side} resolution={plan[side]} value={day[side==='start'?'map_start':'map_end']??null} options={options} onChange={(place,source)=>onChange({days:trip.days.map(value=>value.id===dayId?{...value,[side==='start'?'map_start':'map_end']:place}:value),...(source?.itemId&&place?{items:trip.items.map(item=>item.id===source.itemId?{...item,[source.endpoint==='end'?'map_end_place':'map_place']:place}:item)}:{})})}/>)}</div>;
+ return <div className={styles.boundaries}>{(['start','end']as const).map(side=><div id={`day-route-boundary-${dayId}-${side}`} key={`${dayId}:${side}`}><Boundary side={side} resolution={plan[side]} value={day[side==='start'?'map_start':'map_end']??null} options={options} onChange={(place,source)=>onChange({days:trip.days.map(value=>value.id===dayId?{...value,[side==='start'?'map_start':'map_end']:place}:value),...(source?.itemId&&place?{items:trip.items.map(item=>item.id===source.itemId?{...item,[source.endpoint==='end'?'map_end_place':'map_place']:place}:item)}:{})})}/></div>)}</div>;
 }
 
 function samePlace(a:MapPlace|null,b:MapPlace|null){return !!a&&!!b&&a.latitude===b.latitude&&a.longitude===b.longitude;}

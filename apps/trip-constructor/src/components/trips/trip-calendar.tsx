@@ -44,7 +44,7 @@ const colors: Record<ItemType, { background: string; border: string }> = {
   other: { background: "#2b3c4b", border: "#647988" },
 };
 
-function pageSizeForWidth(width: number): number { return width < 640 ? 1 : width < 1024 ? 3 : 7; }
+function pageSizeForWidth(width: number): number { return Math.max(1, Math.min(7, Math.floor((width - 48) / 180))); }
 const timeOf = timeOfMinute;
 function dateLabel(date: string): string {
   return new Date(`${date}T12:00:00Z`).toLocaleDateString("ru-RU", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" });
@@ -156,18 +156,27 @@ export function TripCalendar({ days, items, calculation, baseCurrency, onOpenIte
   const [gesture, setGesture] = useState<Gesture | null>(null);
   const gestureRef = useRef<Gesture | null>(null);
   const surfaceRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const suppressClick = useRef<string | null>(null);
   useEffect(() => {
-    const resize = () => setPageSize(pageSizeForWidth(window.innerWidth));
-    resize();
+    const element = scrollRef.current;
+    if (!element) return;
+    const update = (width: number) => { if (width > 0) setPageSize(pageSizeForWidth(width)); };
+    update(element.clientWidth);
+    if (typeof ResizeObserver !== "undefined") {
+      const observer = new ResizeObserver(entries => { if (entries[0]) update(entries[0].contentRect.width); });
+      observer.observe(element);
+      return () => observer.disconnect();
+    }
+    const resize = () => update(element.clientWidth);
     window.addEventListener("resize", resize);
     return () => window.removeEventListener("resize", resize);
-  }, []);
-  const safeStart = Math.min(pageStart, Math.max(0, Math.floor((orderedDays.length - 1) / pageSize) * pageSize));
+  }, [orderedDays.length, visibleDayId]);
+  const safeStart = Math.min(pageStart, Math.max(0, orderedDays.length - 1));
   const visibleDays = visibleDayId ? orderedDays.filter(day => day.id === visibleDayId) : orderedDays.slice(safeStart, safeStart + pageSize);
   const entries = useMemo(() => buildCalendarEntries(orderedDays, items, visibleDays.map(day => day.date)), [orderedDays, items, visibleDays]);
   const visualEntries = useMemo(() => visualLanes([...entries.events, ...entries.airportBlocks]), [entries]);
-  const gridStyle: CSSProperties = { display: "grid", gridTemplateColumns: `48px repeat(${visibleDays.length}, minmax(180px, 1fr))` };
+  const gridStyle: CSSProperties = { display: "grid", gridTemplateColumns: `48px repeat(${visibleDays.length}, minmax(0, 1fr))` };
   const itemById = useMemo(() => new Map(items.map(item => [item.id, item])), [items]);
   const summaries = useMemo(() => visibleDays.map(day => {
     const ids = new Set([...entries.events.filter(event => event.date === day.date).map(event => event.itemId),
@@ -278,12 +287,12 @@ export function TripCalendar({ days, items, calculation, baseCurrency, onOpenIte
     {title && <h2>{title}</h2>}
     <div className="trip-calendar-navigation" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 16 }}>
       <button type="button" className="trip-calendar-prev" disabled={!!visibleDayId || safeStart === 0} onClick={() => setPageStart(Math.max(0, safeStart - pageSize))} aria-label="Предыдущие дни">← Назад</button>
-      <strong>{dateLabel(visibleDays[0].date)} — {dateLabel(visibleDays[visibleDays.length - 1].date)}</strong>
+      <strong>Дни {orderedDays.findIndex(day => day.id === visibleDays[0].id) + 1}–{orderedDays.findIndex(day => day.id === visibleDays[visibleDays.length - 1].id) + 1} из {orderedDays.length} · {dateLabel(visibleDays[0].date)} — {dateLabel(visibleDays[visibleDays.length - 1].date)}</strong>
       <button type="button" className="trip-calendar-next" disabled={!!visibleDayId || safeStart + pageSize >= orderedDays.length} onClick={() => setPageStart(safeStart + pageSize)} aria-label="Следующие дни">Вперёд →</button>
       {(onCreateRange || onMoveItem || onMoveHotel) && <button type="button" aria-pressed={touchSelect} onClick={() => setTouchSelect(value => !value)}>{touchSelect ? "Редактирование касанием включено" : "Выбирать и переносить касанием"}</button>}
     </div>
-    <div className="trip-calendar-scroll" style={{ overflowX: "auto", overflowY: "auto", maxHeight: "90vh", minHeight: 740 }}>
-      <div ref={surfaceRef} className="trip-calendar-surface" onPointerMove={updateGesture} onPointerUp={finishGesture} onPointerCancel={() => { gestureRef.current = null; setGesture(null); }} style={{ minWidth: 48 + visibleDays.length * 180 }}>
+    <div ref={scrollRef} className="trip-calendar-scroll" style={{ overflowX: "hidden", overflowY: "auto", maxHeight: "90vh", minHeight: 740 }}>
+      <div ref={surfaceRef} className="trip-calendar-surface" onPointerMove={updateGesture} onPointerUp={finishGesture} onPointerCancel={() => { gestureRef.current = null; setGesture(null); }}>
         <div className="trip-calendar-header">
         <div className="trip-calendar-dates" style={gridStyle}>
           <span aria-hidden="true" />

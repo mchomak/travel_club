@@ -8,7 +8,7 @@
 .boundary p {color:var(--color-muted);margin:8px 0}
 .canvasWrap {position:relative;min-width:0;isolation:isolate}
 .canvas {height:560px;min-height:560px;flex-shrink:0;width:100%;border-radius:10px;background:var(--color-surface);z-index:0}
-.pin {display:grid;place-items:center;background:var(--color-accent);color:white;border:2px solid white;border-radius:50%;font-weight:700;box-shadow:0 1px 5px #0005}
+.pin {display:grid;place-items:center;box-sizing:border-box;line-height:1;padding:0;text-align:center;background:var(--color-accent);color:white;border:2px solid white;border-radius:50%;font-weight:700;box-shadow:0 1px 5px #0005}
 .notice {background:var(--color-surface);padding:16px;border-radius:8px;margin:12px 0}
 .stops {list-style:decimal;padding-left:24px;margin:16px 0}
 .stops li {padding:5px 0;overflow-wrap:anywhere;font-size:.875rem}
@@ -69,3 +69,6 @@
 
 .selectedPin { outline: 3px solid #d3a345; outline-offset: 3px; }
 .stops li[aria-current="true"] { background: #d3a34522; border-radius: 4px; }
+
+.endpoints {display:grid;grid-template-columns:minmax(0,1fr) minmax(36px,1fr) minmax(0,1fr);align-items:start;gap:12px}
+.endpoint {display:grid;gap:5px;min-width:0;overflow-wrap:anywhere;font-size:.875rem}.endpoint small {color:var(--color-muted)}.endpoint button {text-align:left}.arrow {height:2px;background:var(--color-line);position:relative;margin-top:10px}.arrow:after {content:"";position:absolute;right:0;top:-4px;width:10px;height:10px;border-top:2px solid var(--color-line);border-right:2px solid var(--color-line);transform:rotate(45deg)}
