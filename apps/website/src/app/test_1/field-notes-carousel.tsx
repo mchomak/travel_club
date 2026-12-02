@@ -166,8 +166,8 @@ export function FieldNotesCarouselCore({ country, editor, chapterData, photoData
 
         <footer className={journal.footer}>
           <p>Фотографии иллюстративны и будут заменены кадрами поездки.</p>
-          <a href={country === 0 ? "/archive" : `/stories/${slug}`}>
-            {country === 0 ? "В архив путешествий" : "Читать всю историю"} <ArrowRight aria-hidden="true" />
+          <a href={country === 0 && !experimental ? "/archive" : `/stories/${slug}`}>
+            {country === 0 && !experimental ? "В архив путешествий" : "Читать всю историю"} <ArrowRight aria-hidden="true" />
           </a>
         </footer>
       </div>
@@ -190,10 +190,10 @@ export function FieldNotesCarouselCore({ country, editor, chapterData, photoData
       <div className={styles.controls}><div className={styles.arrows}>{country !== 0 && <><button type="button" aria-label="Назад" disabled={active === 0} onClick={() => move(active - 1)}>←</button><button type="button" aria-label="Вперёд" disabled={active === chapters.length - 1} onClick={() => move(active + 1)}>→</button></>}<span aria-live="polite">{chapterCount}</span></div><div className={styles.progress} aria-hidden="true"><span style={{ width: `${(active + 1) / chapters.length * 100}%` }} /></div></div>
       <div className={country === 0 ? styles.chapterBar : undefined}>
         <nav className={styles.chapters} aria-label={`Главы ${names[country]}`}>{labels[country].map((label, index) => <button type="button" key={label} aria-current={active === index ? "step" : undefined} onClick={() => move(index)}><span>{String(index + 1).padStart(2, "0")}</span>{label}</button>)}</nav>
-        {country === 0 && <a className={styles.chapterArchive} href="/archive">В архив путешествий →</a>}
+        {country === 0 && <a className={styles.chapterArchive} href={experimental ? `/stories/${slug}` : "/archive"}>{experimental ? "Читать историю →" : "В архив путешествий →"}</a>}
       </div>
       {country === 0 && <nav className={styles.dots} aria-label="Выбрать главу">{labels[0].map((label, index) => <button key={label} type="button" aria-label={label} aria-current={active === index ? "step" : undefined} onClick={() => move(index)} />)}</nav>}
-      <div className={styles.footer}><span>Фотографии иллюстративны и будут заменены кадрами поездки.</span>{country !== 0 && <a href="/archive">В архив путешествий →</a>}</div>
+      <div className={styles.footer}><span>Фотографии иллюстративны и будут заменены кадрами поездки.</span>{country !== 0 && <a href={experimental ? `/stories/${slug}` : "/archive"}>{experimental ? "Читать историю →" : "В архив путешествий →"}</a>}</div>
     </div>
   </section>;
 }
