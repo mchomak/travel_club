@@ -599,6 +599,8 @@ test("keeps day maps visible and groups real resources in independent categories
   expect(view.getByRole("heading", { name: "Полезные ссылки" })).toBeVisible();
   const transport = view.getByText(/Транспорт и билеты/).closest("details")!;
   const hotel = view.getByText(/Проживание/).closest("details")!;
+  expect(within(transport).getByText("1 ссылка")).toBeVisible();
+  expect(view.getByText("Ссылки на ресурсы и бронирования из программы поездки.")).toBeVisible();
   fireEvent.click(within(transport).getByText(/Транспорт и билеты/));
   fireEvent.click(within(hotel).getByText(/Проживание/));
   expect(transport).toHaveAttribute("open");

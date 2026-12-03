@@ -142,9 +142,9 @@ function MapCanvas({ points, selected, select }: { points: Point[]; selected: Pu
         <img key={`${tile.x}-${tile.y}`} alt="" referrerPolicy="origin" src={`https://tile.openstreetmap.org/${zoom}/${tile.wrapped}/${tile.y}.png`} style={{ left: `${(tile.x * 256 - left) / 6}%`, top: `${(tile.y * 256 - top) / 3.2}%`, width: `${256 / 6}%`, height: `${256 / 3.2}%` }} onError={() => setTilesFailed(true)} />)}
     </div>
     <svg viewBox="0 0 600 320" role="img" aria-label="Карта мест дня" onPointerDown={event => { if (event.target !== event.currentTarget && (event.target as Element).closest("[role=button]")) return; drag.current = { x: event.clientX, y: event.clientY }; event.currentTarget.setPointerCapture(event.pointerId); }} onPointerMove={event => { if (!drag.current) return; const scale = 600 / event.currentTarget.getBoundingClientRect().width; setPan(value => ({ x: value.x + (event.clientX - drag.current!.x) * scale, y: value.y + (event.clientY - drag.current!.y) * scale })); drag.current = { x: event.clientX, y: event.clientY }; }} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }}>
-      {projected.length > 1 && <polyline points={projected.map(p => `${p.x - left},${p.y - top}`).join(" ")} fill="none" stroke="#a82d31" strokeWidth="3" strokeDasharray="6 4" />}
+      {projected.length > 1 && <polyline points={projected.map(p => `${p.x - left},${p.y - top}`).join(" ")} fill="none" stroke="#225740" strokeWidth="3" strokeDasharray="6 4" />}
       {projected.map((p, i) => <g key={i} transform={`translate(${p.x - left} ${p.y - top})`} role="button" tabIndex={0} aria-label={`Выбрать место: ${points[i].name}`} aria-pressed={selected === points[i].source} onClick={() => select(points[i].source)} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); select(points[i].source); } }}>
-        <circle r="20" fill={selected === points[i].source ? "#a82d31" : "#132d48"} stroke="white" strokeWidth="2" /><text textAnchor="middle" dominantBaseline="central" fill="white" fontSize="14" fontWeight="bold">{i + 1}</text>
+        <circle r={selected === points[i].source ? "23" : "20"} fill={selected === points[i].source ? "#225740" : "#29352f"} stroke="white" strokeWidth={selected === points[i].source ? "5" : "2"} /><text textAnchor="middle" dominantBaseline="central" fill="white" fontSize="14" fontWeight="bold">{i + 1}</text>
       </g>)}
     </svg>
     <div className={s.mapZoom}><button type="button" aria-label="Приблизить карту" onClick={() => setAdjust(zoom + 1 - fit)} disabled={zoom === 16}>+</button><button type="button" aria-label="Отдалить карту" onClick={() => setAdjust(zoom - 1 - fit)} disabled={zoom === 1}>−</button></div>
@@ -338,9 +338,9 @@ export function TripResources({ trip }: { trip: PublicItinerary }) {
     }
   }
   if (!seen.size) return null;
-  return <section className={s.resources} aria-label="Полезные ссылки"><h2>Полезные ссылки</h2>
+  return <section className={s.resources} aria-label="Полезные ссылки"><h2>Полезные ссылки</h2><p className={s.resourcesIntro}>Ссылки на ресурсы и бронирования из программы поездки.</p>
     {groups.filter(group => group.links.length).map(group => <details key={group.title} className={s.resourceGroup}>
-      <summary><group.icon aria-hidden="true" /><span>{group.title}</span><small>{group.links.length}</small><ChevronDown aria-hidden="true" /></summary>
+      <summary><group.icon aria-hidden="true" /><span>{group.title}</span><small>{group.links.length} {new Intl.PluralRules("ru-RU").select(group.links.length) === "one" ? "ссылка" : new Intl.PluralRules("ru-RU").select(group.links.length) === "few" ? "ссылки" : "ссылок"}</small><ChevronDown aria-hidden="true" /></summary>
       <ul>{group.links.map(link => <li key={link.url}><div><a href={link.url} target="_blank" rel="noopener noreferrer">{link.title} <ExternalLink aria-hidden="true" /></a><p>{link.description}</p></div>{link.day && <span>День {link.day}</span>}</li>)}</ul>
     </details>)}
   </section>;
