@@ -319,7 +319,7 @@ export function PracticalPlan({ trip }: { trip: PublicItinerary }) {
 }
 
 export function TripResources({ trip }: { trip: PublicItinerary }) {
-  const groups: { title: string; types: string[]; icon: LucideIcon; links: { url: string; title: string; day?: number }[] }[] = [
+  const groups: { title: string; types: string[]; icon: LucideIcon; links: { url: string; title: string; description: string; day?: number }[] }[] = [
     { title: "Транспорт и билеты", types: ["flight", "train_bus", "transfer", "rental"], icon: Bus, links: [] },
     { title: "Проживание", types: ["hotel"], icon: Hotel, links: [] },
     { title: "Экскурсии и впечатления", types: ["excursion", "activity"], icon: Sparkles, links: [] },
@@ -330,18 +330,18 @@ export function TripResources({ trip }: { trip: PublicItinerary }) {
   const seen = new Set<string>();
   const items = [...trip.days.flatMap((day, index) => day.items.map(item => ({ item, day: index + 1 }))), ...trip.general_items.map(item => ({ item, day: undefined }))];
   for (const { item, day } of items) {
-    for (const value of [item.external_url, item.booking_url]) {
+    for (const [value, description] of [[item.external_url, "Ресурс события"], [item.booking_url, "Бронирование / оплата"]] as const) {
       const url = safeUrl(value);
       if (!url || seen.has(url) || duplicatesPlace(url, visiblePlaces(item, trip))) continue;
       seen.add(url);
-      (groups.find(group => group.types.includes(item.type)) || groups[groups.length - 1]).links.push({ url, title: item.title, day });
+      (groups.find(group => group.types.includes(item.type)) || groups[groups.length - 1]).links.push({ url, title: item.title, description, day });
     }
   }
   if (!seen.size) return null;
   return <section className={s.resources} aria-label="Полезные ссылки"><h2>Полезные ссылки</h2>
     {groups.filter(group => group.links.length).map(group => <details key={group.title} className={s.resourceGroup}>
       <summary><group.icon aria-hidden="true" /><span>{group.title}</span><small>{group.links.length}</small><ChevronDown aria-hidden="true" /></summary>
-      <ul>{group.links.map(link => <li key={link.url}><a href={link.url} target="_blank" rel="noopener noreferrer">{link.title} <ExternalLink aria-hidden="true" /></a>{link.day && <span>День {link.day}</span>}</li>)}</ul>
+      <ul>{group.links.map(link => <li key={link.url}><div><a href={link.url} target="_blank" rel="noopener noreferrer">{link.title} <ExternalLink aria-hidden="true" /></a><p>{link.description}</p></div>{link.day && <span>День {link.day}</span>}</li>)}</ul>
     </details>)}
   </section>;
 }

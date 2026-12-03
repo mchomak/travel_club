@@ -312,6 +312,7 @@ test("connects map selection to events and groups unique public resources", asyn
   const resources = within(view.getByRole("region", { name: "Полезные ссылки" }));
   fireEvent.click(resources.getByText("Экскурсии и впечатления"));
   expect(resources.getAllByRole("link")).toHaveLength(1);
+  expect(resources.getByText("Ресурс события")).toBeVisible();
   expect(resources.queryByText("Проживание")).not.toBeInTheDocument();
 });
 

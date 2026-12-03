@@ -325,3 +325,50 @@
   .flightRoute { flex-wrap: wrap; }
 }
 @media print { .descriptionClamp { display: block; overflow: visible; } .descriptionToggle { display: none; } .cover[data-photo="true"] { min-height: 0; } }
+
+/* Detailed itinerary cards and resource categories */
+.practicalEvent { grid-template-columns: 78px 14px minmax(0, 1fr); gap: var(--tc-space-2); }
+.eventTime { padding-top: 20px; font-size: 15px; }
+.eventContent { margin-bottom: var(--tc-space-3); padding: var(--tc-space-4); border: 1px solid var(--rule); border-radius: 14px; background: var(--tc-paper); }
+.practicalEvent:last-child .eventContent { margin-bottom: 0; }
+.practicalEvent[data-selected="true"] { background: transparent; }
+.practicalEvent[data-selected="true"] .eventContent { border-color: var(--tc-blue); background: color-mix(in srgb, var(--tc-blue) 4%, var(--tc-paper)); }
+.practicalEvent h4 { color: var(--tc-blue); font-family: Georgia, 'Times New Roman', serif; font-size: 21px; line-height: 1.2; }
+.eventSelect { min-height: 32px; }
+.eventHeading { align-items: flex-start; }
+.eventHeading h4 { flex: 1 1 160px; }
+.eventAxis::after { top: 24px; width: 11px; height: 11px; }
+.practicalEvent:first-child .eventAxis::before { top: 29px; }
+.practicalEvent:last-child .eventAxis::before { height: 29px; }
+.flightRoute { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: var(--tc-space-3); margin-top: var(--tc-space-3); padding: var(--tc-space-3); border-radius: 10px; background: color-mix(in srgb, var(--tc-blue) 5%, var(--tc-paper)); }
+.flightRoute > div:last-child { text-align: right; }
+.flightRoute > span { color: var(--tc-blue); font-size: 20px; }
+.flightRoute b { color: var(--tc-blue); }
+.flightRoute span { font-size: var(--tc-size-caption); }
+.resourceGroup { overflow: hidden; border-color: var(--tc-blue); }
+.resourceGroup summary { min-height: 64px; color: var(--tc-blue); }
+.resourceGroup summary:focus-visible { outline: 2px solid var(--tc-red); outline-offset: -4px; }
+.resourceGroup summary > svg { width: 20px; height: 20px; }
+.resourceGroup summary small { min-width: 28px; padding: 3px 8px; border-radius: 999px; background: color-mix(in srgb, var(--tc-blue) 9%, var(--tc-paper)); color: var(--tc-blue); text-align: center; }
+.resourceGroup[open] summary { background: var(--tc-blue); color: var(--tc-paper); }
+.resourceGroup[open] summary small { background: color-mix(in srgb, var(--tc-paper) 20%, var(--tc-blue)); color: var(--tc-paper); }
+.resourceGroup ul { padding: 0 var(--tc-space-4); }
+.resourceGroup li { align-items: center; padding-block: var(--tc-space-3); }
+.resourceGroup li:first-child { border-top: 0; }
+.resourceGroup li > div { min-width: 0; }
+.resourceGroup a { min-height: 0; padding: 0; font-weight: var(--tc-weight-bold); }
+.resourceGroup li p { margin-top: var(--tc-space-1); color: var(--tc-ink); font-size: var(--tc-size-caption); }
+.resourceGroup li > span { flex: none; padding: 4px 10px; border-radius: 999px; background: color-mix(in srgb, var(--tc-blue) 8%, var(--tc-paper)); color: var(--tc-blue); }
+@media (max-width: 720px) {
+  .practicalEvent { grid-template-columns: 55px 12px minmax(0, 1fr); gap: 6px; }
+  .eventTime { font-size: 13px; }
+  .eventContent { padding: var(--tc-space-3); }
+  .practicalEvent h4 { font-size: 19px; }
+  .flightRoute { gap: var(--tc-space-2); }
+  .resourceGroup summary { padding: var(--tc-space-3); }
+  .resourceGroup ul { padding-inline: var(--tc-space-3); }
+}
+@media print {
+  .eventContent { break-inside: avoid; }
+  .resourceGroup[open] summary { color: var(--tc-blue); background: transparent; }
+}
