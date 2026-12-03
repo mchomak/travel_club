@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Bus, Car, ChevronDown, CircleHelp, Footprints, List, Plane, Ship, TrainFront, type LucideIcon } from "lucide-react";
+import { Bus, Car, ChevronDown, CircleHelp, ExternalLink, FileText, Footprints, Hotel, Info, List, Plane, Shield, Ship, Sparkles, TrainFront, type LucideIcon } from "lucide-react";
 import { date, localTime, schedule, transportRoute, type PublicDay, type PublicItem, type PublicItinerary, type PublicPlace } from "./trip-itinerary";
 import s from "./trip.module.css";
 
@@ -57,6 +57,55 @@ function safeUrl(value?: string | null) {
   } catch { return null; }
 }
 
+
+// Suppress only a Google Maps URL that identifies a place already shown on the map.
+function duplicatesPlace(value: string | null, places: PublicPlace[]) {
+  if (!value) return false;
+  const url = new URL(value);
+  if (!(url.hostname === "maps.google.com" || /^(www\.)?google\.(?:[a-z]{2,3}|co\.[a-z]{2})$/.test(url.hostname)) || !(url.hostname === "maps.google.com" || url.pathname.startsWith("/maps"))) return false;
+  let path = url.pathname;
+  try { path = decodeURIComponent(path); } catch { /* Leave malformed escapes untouched. */ }
+  const text = `${path.startsWith("/maps/search/") ? path : ""} ${url.searchParams.get("query") || ""} ${url.searchParams.get("q") || ""}`.toLowerCase();
+  return places.some(place => {
+    const coords = [...text.matchAll(/(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/g)];
+    return coords.some(match => Math.abs(Number(match[1]) - place.latitude) < 0.00001 && Math.abs(Number(match[2]) - place.longitude) < 0.00001)
+      || Boolean(place.name.trim() && [url.searchParams.get("query"), url.searchParams.get("q"), path.match(/^\/maps\/place\/([^/]+)/)?.[1]?.replace(/\+/g, " ")].some(value => value?.trim().toLowerCase() === place.name.trim().toLowerCase()));
+  });
+}
+
+function visiblePlaces(item: PublicItem, trip: PublicItinerary): PublicPlace[] {
+  if (![item.external_url, item.booking_url].some(value => value && /google\.|maps\.google/i.test(value))) return [];
+  const isGeneral = trip.general_items.includes(item);
+  const inGeneralSection = isGeneral && (item.type !== "hotel" || !trip.days.some(day => item.check_in === day.date || item.check_out === day.date));
+  if (inGeneralSection) return [item.map_place, item.map_end_place].filter(validPlace);
+  return trip.days.flatMap(day => {
+    const hotels = trip.general_items.filter(hotel => hotel.type === "hotel" && (hotel.check_in === day.date || hotel.check_out === day.date));
+    return pointsFor({ ...day, items: [...day.items, ...hotels] }, trip.days).filter(point => point.source === item);
+  });
+}
+
+function Description({ text }: { text: string }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [overflow, setOverflow] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => { if (!expanded) setOverflow(el.scrollHeight > el.clientHeight + 1); };
+    measure();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    observer?.observe(el);
+    return () => observer?.disconnect();
+  }, [text, expanded]);
+  return <div><p ref={ref} className={expanded ? undefined : s.descriptionClamp}>{text}</p>
+    {(overflow || expanded) && <button type="button" className={s.descriptionToggle} onClick={() => setExpanded(!expanded)}>{expanded ? "Свернуть" : "Показать полностью"}</button>}</div>;
+}
+
+function compactTime(time: string | null, offset: number | null) {
+  const value = localTime(time, offset);
+  return value.replace(/UTC([+−])0?(\d+):00$/, "UTC$1$2").replace(/UTC([+−])0(\d):/, "UTC$1$2:");
+}
+
 function world(place: PublicPlace, zoom: number) {
   const size = 256 * 2 ** zoom;
   const lat = Math.max(-85.05112878, Math.min(85.05112878, place.latitude)) * Math.PI / 180;
@@ -105,7 +154,6 @@ function MapCanvas({ points, selected, select }: { points: Point[]; selected: Pu
 }
 
 function DayMap({ points, selected, select }: { points: Point[]; selected: PublicItem | null; select: (item: PublicItem) => void }) {
-  const [open, setOpen] = useState(true);
   const [near, setNear] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const [notice, setNotice] = useState("");
@@ -117,7 +165,7 @@ function DayMap({ points, selected, select }: { points: Point[]; selected: Publi
       queueMicrotask(() => { if (active) setNear(true); });
       return () => { active = false; };
     }
-    const observer = new IntersectionObserver(entries => setNear(entries.some(entry => entry.isIntersecting)), { rootMargin: "200px" });
+    const observer = new IntersectionObserver(entries => { if (entries.some(entry => entry.isIntersecting)) { setNear(true); observer.disconnect(); } }, { rootMargin: "200px" });
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
@@ -126,12 +174,10 @@ function DayMap({ points, selected, select }: { points: Point[]; selected: Publi
     try { await navigator.clipboard.writeText(link); setNotice(`Ссылка на «${point.name}» скопирована.`); }
     catch { setNotice("Не удалось скопировать ссылку. Откройте место по ссылке рядом."); }
   }
-  if (!points.length) return <p className={s.mapEmpty}>Для этого дня пока нет мест с координатами.</p>;
+  if (!points.length) return <div><h4 className={s.mapTitle}>Карта дня</h4><p className={s.mapEmpty}>Для этого дня пока нет мест с координатами.</p></div>;
   return <div ref={ref}>
-    <details open className={s.mapDetails} onToggle={event => setOpen(event.currentTarget.open)}>
-      <summary>Карта дня · точек: {points.length} · отрезков: {Math.max(0, points.length - 1)}</summary>
-      {open && near && <MapCanvas points={points} selected={selected} select={select} />}
-    </details>
+    <h4 className={s.mapTitle}>Карта дня</h4>
+    {near && <MapCanvas points={points} selected={selected} select={select} />}
     <p className={s.mapCaption}>Прямые линии показывают порядок мест, а не дороги или время в пути.</p>
     <ol className={s.legend}>{points.map(point => <li key={point.number}>
       <button type="button" onClick={() => copy(point)} aria-label={`Скопировать ссылку: ${point.name}`}><span>{point.number}</span>{point.name}</button>
@@ -155,12 +201,14 @@ function practicalTimes(item: PublicItem, day?: string) {
   return [start, end];
 }
 
-function Event({ item, day, numbers, showPlaces = false, selected = false, select }: { item: PublicItem; day?: string; numbers: number[]; showPlaces?: boolean; selected?: boolean; select?: () => void }) {
+function Event({ item, day, numbers, places, showPlaces = false, selected = false, select }: { item: PublicItem; day?: string; numbers: number[]; places: PublicPlace[]; showPlaces?: boolean; selected?: boolean; select?: () => void }) {
   const [start, end] = practicalTimes(item, day);
   const route = transportRoute(item);
-  const link = safeUrl(item.external_url);
+  const external = safeUrl(item.external_url);
+  const link = duplicatesPlace(external, places) ? null : external;
   const mapLink = safeUrl(item.map_url);
-  const bookingLink = safeUrl(item.booking_url);
+  const booking = safeUrl(item.booking_url);
+  const bookingLink = duplicatesPlace(booking, places) ? null : booking;
   const hasPlaceLinks = showPlaces && [item.map_place, item.map_end_place].some(validPlace);
   const transportModes: Record<string, string> = { bus: "Автобус", train: "Поезд", taxi: "Такси", car: "Автомобиль", walk: "Пеший переход", rental: "Аренда", water: "Водный транспорт", other: "Другой транспорт" };
   const mode = item.type === "flight" ? "Самолёт" : ["transfer", "train_bus", "rental"].includes(item.type) && item.subtype ? transportModes[item.subtype] : null;
@@ -172,14 +220,19 @@ function Event({ item, day, numbers, showPlaces = false, selected = false, selec
   const stageCount = item.stages?.length ?? 0;
   const stageForm = new Intl.PluralRules("ru-RU").select(stageCount);
   return <li className={s.practicalEvent} data-selected={selected}>
-    <div className={s.eventTime}>{start && <span><span className={s.visuallyHidden}>{item.type === "hotel" ? item.check_in === day ? "Заезд: " : "Выезд: " : "Начало: "}</span>{start}</span>}{end && <span className={start ? s.eventEndTime : undefined}><span className={s.visuallyHidden}>Окончание: </span>{end}</span>}</div><div className={s.eventAxis} aria-hidden="true" />
+    <div className={s.eventTime}>{item.type !== "flight" && start && <span><span className={s.visuallyHidden}>{item.type === "hotel" ? item.check_in === day ? "Заезд: " : "Выезд: " : "Начало: "}</span>{start}{end && !differentOffsets(item) && (!item.end_date || item.end_date === day) && <>–{end}</>}</span>}{item.type !== "flight" && end && (!start || differentOffsets(item) || (item.end_date && item.end_date !== day)) && <span className={start ? s.eventEndTime : undefined}><span className={s.visuallyHidden}>Окончание: </span>{end}</span>}</div><div className={s.eventAxis} aria-hidden="true" />
     <div className={s.eventContent}><div className={s.eventHeading}><h4>{select ? <button type="button" className={s.eventSelect} aria-label={`Выбрать событие: ${item.title}`} aria-pressed={selected} onClick={select}>{item.title}</button> : item.title}</h4>
       <div className={s.eventNumbers}>{numbers.map(number => <span key={number}>{number}</span>)}</div>
       {(mode && ModeIcon || movement) && <div className={s.transportIcons}>{mode && ModeIcon && <span aria-label={mode} title={mode}><ModeIcon aria-hidden="true" /></span>}{movement && <span aria-label={movement} title={movement}>{item.movement?.mode === "walk" ? <Footprints aria-hidden="true" /> : <Car aria-hidden="true" />}{movement.split(" · ")[1]}</span>}</div>}</div>
       {item.type === "hotel" && (item.check_in || item.check_out) && <p>{schedule(item, day)}</p>}
-      {route && <p>{route}</p>}
-      {item.client_note && <p>{item.client_note}</p>}
-      {(item.description || (item.type !== "flight" && item.location)) && <details className={s.eventDetails}><summary>Подробнее <ChevronDown aria-hidden="true" /></summary>{item.description && <p>{item.description}</p>}{item.type !== "flight" && item.location && <p>{item.location}</p>}</details>}
+      {item.type === "flight" ? <div className={s.flightRoute}>
+        <div><b>{item.departure_city || "Отправление"}</b>{day && <span>{date(day)}</span>}{item.start_time && <span>{compactTime(item.start_time, item.departure_utc_offset_minutes)}</span>}</div>
+        <span aria-hidden="true">→</span>
+        <div><b>{item.arrival_city || "Прибытие"}</b>{item.end_date && reliableEndDate(item) && <span>{date(item.end_date)}</span>}{item.end_time && <span>{compactTime(item.end_time, item.arrival_utc_offset_minutes)}</span>}</div>
+      </div> : route && <p>{route}</p>}
+      {item.description?.trim() && <Description text={item.description} />}
+      {item.type !== "flight" && item.location?.trim() && <p>{item.location}</p>}
+      {item.client_note?.trim() && <div className={s.important}><Info aria-hidden="true" /><div><strong>Важная информация</strong><p>{item.client_note}</p></div></div>}
       {item.stages && stageCount > 0 && <details className={s.stageDetails}><summary><List aria-hidden="true" /><span>Программа {item.type === "excursion" ? "экскурсии" : "события"} · {stageCount} {stageForm === "one" ? "этап" : stageForm === "few" ? "этапа" : "этапов"}</span><ChevronDown aria-hidden="true" /></summary><ol className={s.stages}>{item.stages.map(stage => <li key={stage.id}>
         {(stage.start_time || stage.end_time) && <p className={s.stageTime}>{[localTime(stage.start_time, null), localTime(stage.end_time, null)].filter(Boolean).join(" — ")}</p>}
         {stage.notes ? <details className={s.stageNote}><summary><strong>{stage.title}</strong><ChevronDown aria-hidden="true" /></summary><p>{stage.notes}</p></details> : <strong>{stage.title}</strong>}
@@ -194,7 +247,8 @@ function Event({ item, day, numbers, showPlaces = false, selected = false, selec
   </li>;
 }
 
-function PracticalDay({ day, days, generalItems, number, mapTarget }: { day: PublicDay; days: PublicDay[]; generalItems: PublicItem[]; number: number; mapTarget: boolean }) {
+function PracticalDay({ day, trip, number, mapTarget }: { day: PublicDay; trip: PublicItinerary; number: number; mapTarget: boolean }) {
+  const { days, general_items: generalItems } = trip;
   const [selected, setSelected] = useState<PublicItem | null>(null);
   const hotels = generalItems.filter(item => item.type === "hotel" && (item.check_in === day.date || item.check_out === day.date));
   const items = [...day.items, ...hotels];
@@ -218,7 +272,7 @@ function PracticalDay({ day, days, generalItems, number, mapTarget }: { day: Pub
       <div className={s.mapTarget} id={mapTarget ? "practical-map" : undefined}><DayMap points={points} selected={selected} select={setSelected} /></div>
       {events.length ? <ol className={s.practicalEvents}>{events.map(event => event.arrival
         ? <li key={event.key} className={s.practicalEvent} data-selected={selected === event.item}><div className={s.eventTime}>{event.item.end_time && <span>{localTime(event.item.end_time, differentOffsets(event.item) ? event.item.arrival_utc_offset_minutes : null)}</span>}</div><div className={s.eventAxis} aria-hidden="true" /><div className={s.eventContent}><div className={s.eventHeading}><h4><button type="button" className={s.eventSelect} aria-pressed={selected === event.item} onClick={() => setSelected(event.item)}>Прибытие: {event.item.title}</button></h4><div className={s.eventNumbers}>{points.filter(point => point.item === null && point.source === event.item).map(point => <span key={point.number}>{point.number}</span>)}</div></div>{event.item.map_end_place?.name && <p>{event.item.map_end_place.name}</p>}</div></li>
-        : <Event key={event.key} item={event.item} day={day.date} numbers={points.filter(point => point.item === event.index).map(point => point.number)} selected={selected === event.item} select={() => setSelected(event.item)} />)}</ol> : <p className={s.empty}>Программа этого дня пока не заполнена.</p>}
+        : <Event key={event.key} item={event.item} day={day.date} places={visiblePlaces(event.item, trip)} numbers={points.filter(point => point.item === event.index).map(point => point.number)} selected={selected === event.item} select={() => setSelected(event.item)} />)}</ol> : <p className={s.empty}>Программа этого дня пока не заполнена.</p>}
     </div>
   </section>;
 }
@@ -258,30 +312,36 @@ export function PracticalPlan({ trip }: { trip: PublicItinerary }) {
   return <section className={s.practical} aria-label="Практический план">
     <h2>Практический план</h2>
     {trip.days.length > 0 && <nav className={s.dayNavigation} aria-label="Переход к дню">{trip.days.map((day, index) => <a key={day.date} href={`#practical-day-${day.date}`} aria-label={`День ${index + 1}`} aria-current={activeDay === day.date ? "location" : undefined}>{String(index + 1).padStart(2, "0")}</a>)}</nav>}
-    {trip.days.map((day, index) => <PracticalDay key={day.date} day={day} days={trip.days} generalItems={trip.general_items} number={index + 1} mapTarget={index === mapDay} />)}
+    {trip.days.map((day, index) => <PracticalDay key={day.date} day={day} trip={trip} number={index + 1} mapTarget={index === mapDay} />)}
     {!trip.days.length && <p className={s.empty}>Программа по дням пока не заполнена.</p>}
-    {trip.general_items.some(item => item.type !== "hotel" || !trip.days.some(day => item.check_in === day.date || item.check_out === day.date)) && <section className={s.general}><h3>В течение поездки</h3><ol className={s.practicalEvents}>{trip.general_items.filter(item => item.type !== "hotel" || !trip.days.some(day => item.check_in === day.date || item.check_out === day.date)).map((item, index) => <Event key={index} item={item} numbers={[]} showPlaces />)}</ol></section>}
+    {trip.general_items.some(item => item.type !== "hotel" || !trip.days.some(day => item.check_in === day.date || item.check_out === day.date)) && <section className={s.general}><h3>В течение поездки</h3><ol className={s.practicalEvents}>{trip.general_items.filter(item => item.type !== "hotel" || !trip.days.some(day => item.check_in === day.date || item.check_out === day.date)).map((item, index) => <Event key={index} item={item} numbers={[]} places={visiblePlaces(item, trip)} showPlaces />)}</ol></section>}
   </section>;
 }
 
 export function TripResources({ trip }: { trip: PublicItinerary }) {
-  const groups: { title: string; types: string[]; links: { url: string; title: string }[] }[] = [
-    { title: "Авиабилеты", types: ["flight"], links: [] },
-    { title: "Проживание", types: ["hotel"], links: [] },
-    { title: "Транспорт", types: ["train_bus", "transfer", "rental"], links: [] },
-    { title: "Экскурсии и активности", types: ["excursion", "activity"], links: [] },
-    { title: "Страхование", types: ["insurance"], links: [] },
-    { title: "Полезные ссылки и документы", types: [], links: [] },
+  const groups: { title: string; types: string[]; icon: LucideIcon; links: { url: string; title: string; day?: number }[] }[] = [
+    { title: "Транспорт и билеты", types: ["flight", "train_bus", "transfer", "rental"], icon: Bus, links: [] },
+    { title: "Проживание", types: ["hotel"], icon: Hotel, links: [] },
+    { title: "Экскурсии и впечатления", types: ["excursion", "activity"], icon: Sparkles, links: [] },
+    { title: "Документы и въезд", types: ["document", "visa"], icon: FileText, links: [] },
+    { title: "Страховка и связь", types: ["insurance", "communication"], icon: Shield, links: [] },
+    { title: "Другое", types: [], icon: List, links: [] },
   ];
   const seen = new Set<string>();
-  for (const item of [...trip.days.flatMap(day => day.items), ...trip.general_items]) {
-    const url = safeUrl(item.external_url);
-    if (!url || seen.has(url)) continue;
-    seen.add(url);
-    (groups.find(group => group.types.includes(item.type)) || groups[groups.length - 1]).links.push({ url, title: item.title });
+  const items = [...trip.days.flatMap((day, index) => day.items.map(item => ({ item, day: index + 1 }))), ...trip.general_items.map(item => ({ item, day: undefined }))];
+  for (const { item, day } of items) {
+    for (const value of [item.external_url, item.booking_url]) {
+      const url = safeUrl(value);
+      if (!url || seen.has(url) || duplicatesPlace(url, visiblePlaces(item, trip))) continue;
+      seen.add(url);
+      (groups.find(group => group.types.includes(item.type)) || groups[groups.length - 1]).links.push({ url, title: item.title, day });
+    }
   }
   if (!seen.size) return null;
-  return <section className={s.resources} aria-label="Организация поездки"><h2>Организация поездки</h2>
-    {groups.filter(group => group.links.length).map(group => <div key={group.title}><h3>{group.title}</h3><ul>{group.links.map(link => <li key={link.url}><a href={link.url} target="_blank" rel="noopener noreferrer">{link.title} ↗</a></li>)}</ul></div>)}
+  return <section className={s.resources} aria-label="Полезные ссылки"><h2>Полезные ссылки</h2>
+    {groups.filter(group => group.links.length).map(group => <details key={group.title} className={s.resourceGroup}>
+      <summary><group.icon aria-hidden="true" /><span>{group.title}</span><small>{group.links.length}</small><ChevronDown aria-hidden="true" /></summary>
+      <ul>{group.links.map(link => <li key={link.url}><a href={link.url} target="_blank" rel="noopener noreferrer">{link.title} <ExternalLink aria-hidden="true" /></a>{link.day && <span>День {link.day}</span>}</li>)}</ul>
+    </details>)}
   </section>;
 }

@@ -295,3 +295,33 @@
 .stageNote summary svg { flex: none; width: 18px; height: 18px; }
 .stageNote[open] summary svg { transform: rotate(180deg); }
 .stageNote summary:focus-visible { outline: 2px solid var(--tc-red); outline-offset: 2px; }
+
+/* Client itinerary refinements */
+.cover[data-photo="true"] { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); min-height: clamp(440px, 42vw, 650px); isolation: isolate; overflow: hidden; }
+.cover[data-photo="true"] .coverPhoto { position: absolute; inset: 0; z-index: -2; }
+.cover[data-photo="true"]::before { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, rgba(10, 29, 48, .88), rgba(10, 29, 48, .35) 70%, rgba(10, 29, 48, .18)); }
+.cover[data-photo="true"] .coverCopy { max-width: 760px; align-self: end; }
+.mapTitle { margin-bottom: var(--tc-space-3); font-size: var(--tc-size-subheading); font-weight: var(--tc-weight-bold); }
+.descriptionClamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.descriptionToggle { margin-top: var(--tc-space-1); text-decoration: underline; text-underline-offset: .2em; cursor: pointer; }
+.important { display: flex; gap: var(--tc-space-3); margin-top: var(--tc-space-3); padding: var(--tc-space-3); border-radius: 12px; background: #f5ead4; color: var(--tc-blue); }
+.important svg { margin-top: 3px; }
+.flightRoute { display: flex; gap: var(--tc-space-3); align-items: center; margin-top: var(--tc-space-2); }
+.flightRoute > div { display: grid; min-width: 0; gap: 2px; }
+.flightRoute span { font-variant-numeric: tabular-nums; }
+.resourceGroup { border: 1px solid var(--rule); border-radius: 12px; margin-top: var(--tc-space-2); }
+.resourceGroup summary { display: flex; align-items: center; gap: var(--tc-space-3); padding: var(--tc-space-4); cursor: pointer; list-style: none; font-weight: var(--tc-weight-bold); }
+.resourceGroup summary::-webkit-details-marker { display: none; }
+.resourceGroup summary span { flex: 1; }
+.resourceGroup[open] summary > svg:last-child { transform: rotate(180deg); }
+.resourceGroup ul { margin: 0; padding: 0 var(--tc-space-4) var(--tc-space-2); }
+.resourceGroup li { display: flex; align-items: center; justify-content: space-between; gap: var(--tc-space-3); border-top: 1px solid var(--rule); }
+.resourceGroup li > span { font-size: var(--tc-size-caption); white-space: nowrap; }
+.resourceGroup a svg { vertical-align: middle; }
+@media (max-width: 720px) {
+  .cover[data-photo="true"] { min-height: 480px; }
+  .cover[data-photo="true"]::before { background: linear-gradient(0deg, rgba(10, 29, 48, .94), rgba(10, 29, 48, .25)); }
+  .cover[data-photo="true"] .coverPhoto { aspect-ratio: auto; }
+  .flightRoute { flex-wrap: wrap; }
+}
+@media print { .descriptionClamp { display: block; overflow: visible; } .descriptionToggle { display: none; } .cover[data-photo="true"] { min-height: 0; } }

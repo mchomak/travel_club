@@ -78,11 +78,11 @@ function photoFor(id?: string | null, photoBase?: string) {
   return null;
 }
 
-function TripPhoto({ photo, cover = false }: { photo: NonNullable<ReturnType<typeof photoFor>>; cover?: boolean }) {
+function TripPhoto({ photo, cover = false, onError }: { photo: NonNullable<ReturnType<typeof photoFor>>; cover?: boolean; onError?: () => void }) {
   return <figure className={cover ? s.coverPhoto : s.dayPhoto}>
     <div className={s.imageFrame}>
       <Image src={photo.src} alt={photo.alt} fill preload={cover}
-        unoptimized={photo.uploaded} sizes={cover ? "(max-width: 720px) 100vw, 52vw" : "(max-width: 720px) 100vw, 44vw"} />
+        unoptimized={photo.uploaded} onError={onError} sizes={cover ? "(max-width: 720px) 100vw, 52vw" : "(max-width: 720px) 100vw, 44vw"} />
     </div>
     {photo.credit && (cover || !photo.credit.endsWith(" / Pexels")) && <figcaption>{photo.credit}</figcaption>}
   </figure>;
@@ -180,6 +180,7 @@ export function TripItinerary({ trip, photoBase, overviewMapSrc }: { trip: Publi
   const [mode, setMode] = useState<"overview" | "practical">("overview");
   const [activeDay, setActiveDay] = useState<string | null>(null);
   const [mapFailed, setMapFailed] = useState(false);
+  const [coverFailed, setCoverFailed] = useState(false);
   const mapRequested = useRef(false);
   const overviewTarget = useRef<string | null>(null);
   const mapDay = firstMapDay(trip);
@@ -227,14 +228,14 @@ export function TripItinerary({ trip, photoBase, overviewMapSrc }: { trip: Publi
   const countries = hasPlaces ? [...new Set(trip.days.map(day => day.country?.trim()).filter(Boolean))] : [];
   const overviewMap = !mapFailed && overviewMapSrc && trip.overview_map;
   const hasGeography = Boolean(places.length || countries.length || overviewMap || mapDay !== null);
-  const photo = photoFor(trip.cover_photo_id);
+  const photo = !coverFailed && photoFor(trip.cover_photo_id, photoBase);
   const note = trip.client_note?.trim() || "";
   const [firstParagraph, ...rest] = note.split(/\r?\n\s*\r?\n/);
   const shorten = firstParagraph.length > 240;
   const intro = shorten ? firstParagraph.slice(0, 239).replace(/\s+\S*$/u, "").trimEnd() + "…" : firstParagraph;
   const about = shorten ? note : rest.join("\n\n");
   return <article id="overview" className={s.itinerary}>
-    <header className={s.cover}>
+    <header className={s.cover} data-photo={Boolean(photo)}>
       <div className={s.coverCopy}>
         <h1>{trip.client_title?.trim() || "Ваше путешествие"}</h1>
         {intro && <p className={s.intro}>{intro}</p>}
@@ -250,7 +251,7 @@ export function TripItinerary({ trip, photoBase, overviewMapSrc }: { trip: Publi
           <a className={s.coverAction} href="#programme" onClick={event => { if (mode === "practical") { event.preventDefault(); overviewTarget.current = event.currentTarget.hash.slice(1); setMode("overview"); } }}>Программа по дням <ArrowDown aria-hidden="true" /></a>
         </nav>
       </div>
-      {photo ? <TripPhoto photo={photo} cover /> : <div className={s.calendar} aria-hidden="true">
+      {photo ? <TripPhoto photo={photo} cover onError={() => setCoverFailed(true)} /> : <div className={s.calendar} aria-hidden="true">
         <span className={s.calendarYear}>{start.getUTCFullYear()}</span>
         <span className={s.calendarDate}>{String(start.getUTCDate()).padStart(2, "0")}</span>
         <span className={s.calendarMonth}>{dateFormat.formatToParts(start).find(part => part.type === "month")?.value}</span>

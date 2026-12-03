@@ -31,16 +31,25 @@ test("public itinerary works at desktop and mobile widths with isolated fixture 
     await page.setViewportSize(viewport);
     await page.goto(`/trip/${token}`);
     await expect(page.getByRole("heading", { name: "Путешествие по Японии" })).toBeVisible();
-    await page.getByRole("button", { name: "Практический план" }).click();
+    await page.getByRole("button", { name: "Практический план", exact: true }).click();
     const day = page.getByRole("region", { name: "Практический план: день 1" });
+    await day.getByRole("heading", { name: "Карта дня" }).scrollIntoViewIfNeeded();
     const marker = day.getByRole("button", { name: "Выбрать место: Сад" });
     const event = day.getByRole("button", { name: "Выбрать событие: Прогулка по саду" });
     await marker.click();
     await expect(event).toHaveAttribute("aria-pressed", "true");
+    if (viewport.width === 1280) {
+      await day.getByRole("button", { name: "Приблизить карту" }).click();
+      const position = await marker.getAttribute("transform");
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+      await page.waitForTimeout(300);
+      await day.getByRole("heading", { name: "Карта дня" }).scrollIntoViewIfNeeded();
+      await expect(marker).toHaveAttribute("transform", position!);
+      await expect(event).toHaveAttribute("aria-pressed", "true");
+    }
     await day.getByRole("button", { name: "Выбрать событие: Переезд к музею" }).click();
     await expect(day.getByRole("button", { name: "Выбрать место: Музей" })).toHaveAttribute("aria-pressed", "true");
     await expect(day.getByLabel("На автомобиле · 25 мин")).toBeVisible();
-    await day.getByText("Подробнее").click();
     await expect(day.getByText("Вход через северные ворота.")).toBeVisible();
     const program = day.locator("details").filter({ hasText: "Программа события · 2 этапа" });
     await expect(program).not.toHaveAttribute("open", "");
@@ -55,12 +64,12 @@ test("public itinerary works at desktop and mobile widths with isolated fixture 
     await day.getByRole("button", { name: "Скопировать ссылку: Сад" }).click();
     await expect(day.getByText(/скопирована/)).toBeVisible();
     await expect(day.getByRole("link", { name: "Открыть Сад в Google Maps" })).toHaveAttribute("href", /google\.com\/maps/);
-    const resources = page.getByRole("region", { name: "Организация поездки" });
+    const resources = page.getByRole("region", { name: "Полезные ссылки" });
+    await resources.getByText("Экскурсии и впечатления").click();
+    await resources.getByText("Проживание").click();
     await expect(resources.getByRole("link")).toHaveCount(2);
-    await expect(resources.getByRole("heading", { name: "Страхование" })).toHaveCount(0);
-    await day.getByText(/Карта дня/).click();
-    await expect(marker).toHaveCount(0);
-    await day.getByText(/Карта дня/).click();
+    await expect(resources.getByText("Страховка и связь")).toHaveCount(0);
+    await expect(day.getByRole("heading", { name: "Карта дня" })).toBeVisible();
     await expect(marker).toBeVisible();
     const widths = await page.evaluate(() => ({ viewport: document.documentElement.clientWidth, document: document.documentElement.scrollWidth, body: document.body.scrollWidth }));
     expect(widths.document).toBeLessThanOrEqual(widths.viewport);

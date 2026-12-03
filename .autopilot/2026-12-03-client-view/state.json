@@ -1,0 +1,14 @@
+{
+  "slug": "client-view",
+  "dir": "2026-12-03-client-view",
+  "title": "Client itinerary refinements",
+  "mode": "full",
+  "depth": "normal",
+  "tier": "T0",
+  "briefFile": "2026-12-03-brief.md",
+  "memoryFile": "AGENTS.md",
+  "status": "complete_with_limitations",
+  "updatedAt": "2026-12-03T03:32:18.036554+03:00",
+  "note": "Website: 111 tests, lint, typecheck, production build passed. Isolated fixture browser E2E passed on seven widths, including map state after scrolling. Real trip and Bolivia reference unavailable. Prior unfinished run preserved.",
+  "finishedAt": "2026-12-03T03:35:17.883972+03:00"
+}
