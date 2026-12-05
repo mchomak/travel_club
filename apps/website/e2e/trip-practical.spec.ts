@@ -9,7 +9,7 @@ const trip = {
     { type: "hotel", title: "Отель у вокзала", external_url: "https://example.com/hotel" },
     { type: "insurance", title: "Страхование", external_url: "javascript:alert(1)" },
   ], days: [{ date: "2027-04-10", title: "День в Токио", city: "Токио", items: [
-    { type: "activity", title: "Прогулка по саду", start_time: "10:00", description: "Вход через северные ворота.", client_note: "Возьмите воду.", stages: [{ id: "one", title: "Встреча у ворот", start_time: "10:00", notes: "У северного входа" }, { id: "two", title: "Прогулка", start_time: "10:15" }], map_place: place("Сад", 35.68, 139.76), external_url: "https://example.com/garden" },
+    { type: "activity", title: "Прогулка по саду", start_time: "10:00", end_time: "11:00", departure_utc_offset_minutes: 180, arrival_utc_offset_minutes: 180, description: "Вход через северные ворота.", client_note: "Возьмите воду.", stages: [{ id: "one", title: "Встреча у ворот", start_time: "10:00", notes: "У северного входа" }, { id: "two", title: "Прогулка", start_time: "10:15" }], map_place: place("Сад", 35.68, 139.76), external_url: "https://example.com/garden" },
     { type: "transfer", title: "Переезд к музею", start_time: "11:30", movement: { mode: "drive", duration_seconds: 1500 }, map_place: place("Музей", 35.69, 139.77), external_url: "https://example.com/garden" },
   ] }, { date: "2027-04-11", title: "Свободный день", items: [] }],
 };
@@ -27,7 +27,7 @@ test.afterAll(async () => { if (backend?.listening) await new Promise<void>((res
 
 test("public itinerary works at desktop and mobile widths with isolated fixture data", async ({ page, context }, testInfo) => {
   await context.grantPermissions(["clipboard-write", "clipboard-read"]);
-  for (const viewport of [{ width: 1280, height: 800 }, { width: 1366, height: 768 }, { width: 1440, height: 900 }, { width: 1920, height: 1080 }, { width: 768, height: 1024 }, { width: 390, height: 844 }, { width: 320, height: 800 }]) {
+  for (const viewport of [{ width: 2048, height: 1100 }, { width: 1024, height: 768 }, { width: 1280, height: 800 }, { width: 1366, height: 768 }, { width: 1440, height: 900 }, { width: 1920, height: 1080 }, { width: 768, height: 1024 }, { width: 390, height: 844 }, { width: 320, height: 800 }]) {
     await page.setViewportSize(viewport);
     await page.goto(`/trip/${token}`);
     await expect(page.getByRole("heading", { name: "Путешествие по Японии" })).toBeVisible();
@@ -51,6 +51,13 @@ test("public itinerary works at desktop and mobile widths with isolated fixture 
     await expect(day.getByRole("button", { name: "Выбрать место: Музей" })).toHaveAttribute("aria-pressed", "true");
     await expect(day.getByLabel("На автомобиле · 25 мин")).toBeVisible();
     await expect(day.getByText("Вход через северные ворота.")).toBeVisible();
+    const eventLayout = await event.locator("xpath=ancestor::li[1]").evaluate(element => {
+      const time = element.querySelector<HTMLElement>('[class*="eventTime"]')!.getBoundingClientRect();
+      const heading = element.querySelector<HTMLElement>('h4')!.getBoundingClientRect();
+      return { time, heading };
+    });
+    if (viewport.width <= 720) expect(eventLayout.time.bottom).toBeLessThanOrEqual(eventLayout.heading.top);
+    else expect(eventLayout.time.right).toBeLessThanOrEqual(eventLayout.heading.left);
     const program = day.locator("details").filter({ hasText: "Программа события · 2 этапа" });
     await expect(program).not.toHaveAttribute("open", "");
     await program.locator(":scope > summary").focus();
@@ -68,12 +75,28 @@ test("public itinerary works at desktop and mobile widths with isolated fixture 
     await resources.getByText("Экскурсии и впечатления").click();
     await resources.getByText("Проживание").click();
     await expect(resources.getByRole("link")).toHaveCount(2);
+    await resources.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath(`resources-${viewport.width}.png`) });
     await expect(resources.getByText("Страховка и связь")).toHaveCount(0);
     await expect(day.getByRole("heading", { name: "Карта дня" })).toBeVisible();
     await expect(marker).toBeVisible();
     const widths = await page.evaluate(() => ({ viewport: document.documentElement.clientWidth, document: document.documentElement.scrollWidth, body: document.body.scrollWidth }));
     expect(widths.document).toBeLessThanOrEqual(widths.viewport);
     expect(widths.body).toBeLessThanOrEqual(widths.viewport);
+    const layout = await day.evaluate(element => {
+      const grid = element.querySelector<HTMLElement>('[class*="practicalGrid"]')!;
+      const itinerary = element.closest<HTMLElement>('article')!;
+      const map = grid.children[0].getBoundingClientRect();
+      const events = grid.children[1].getBoundingClientRect();
+      return { grid: grid.getBoundingClientRect().width, itinerary: itinerary.getBoundingClientRect().width, map, events };
+    });
+    expect(layout.grid).toBeCloseTo(layout.itinerary, 0);
+    if (viewport.width >= 1024) {
+      expect(layout.map.right).toBeLessThan(layout.events.left);
+    } else {
+      expect(layout.map.bottom).toBeLessThan(layout.events.top);
+    }
+    if (viewport.width === 2048) expect(layout.itinerary).toBe(1400);
     await day.scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath(`trip-${viewport.width}.png`) });
     await page.getByRole("button", { name: "Обзор поездки" }).click();

@@ -317,7 +317,7 @@
 .resourceGroup ul { margin: 0; padding: 0 var(--tc-space-4) var(--tc-space-2); }
 .resourceGroup li { display: flex; align-items: center; justify-content: space-between; gap: var(--tc-space-3); border-top: 1px solid var(--rule); }
 .resourceGroup li > span { font-size: var(--tc-size-caption); white-space: nowrap; }
-.resourceGroup a svg { vertical-align: middle; }
+.resourceGroup a svg { display: inline-block; vertical-align: middle; }
 @media (max-width: 720px) {
   .cover[data-photo="true"] { min-height: 480px; }
   .cover[data-photo="true"]::before { background: linear-gradient(0deg, rgba(10, 29, 48, .94), rgba(10, 29, 48, .25)); }
@@ -374,71 +374,37 @@
 }
 
 
-/* The private guide uses the constructor's restrained palette locally. */
-.itinerary, .status {
-  --tc-blue: #225740;
-  --tc-ink: #29352f;
-  --tc-paper: #fffefa;
-  --tc-red: #a3352e;
-  --rule: #dce0d7;
-  font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
-  color: #29352f;
-}
-.itinerary :where(h1, h2, h3, h4) { font-family: inherit; letter-spacing: -.02em; }
-.cover { background: #225740; }
-.cover[data-photo="true"]::before { background: linear-gradient(90deg, rgba(28, 48, 37, .9), rgba(28, 48, 37, .38) 70%, rgba(28, 48, 37, .2)); }
-.modes { background: #fffefa; }
-.modes [aria-current] { color: #225740; border-color: #225740; }
-.practical > h2 { margin-bottom: var(--tc-space-5); }
-.practicalDay { padding-top: var(--tc-space-8); }
-.practicalDay .overviewDayHead { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--tc-space-3); margin-bottom: var(--tc-space-3); }
-.practicalDay .overviewDayHead > b { color: #225740; font-size: 1rem; }
-.practicalDay .overviewDayHead time { color: #5d6861; }
-.practicalDay > h3 { font-size: clamp(1.75rem, 3vw, 2.5rem); line-height: 1.15; }
-.practicalDay > .place { margin-top: var(--tc-space-2); color: #5d6861; }
-.practicalGrid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(28px, 4vw, 56px); }
-.mapTarget { min-width: 0; }
-.mapFrame { border-radius: 12px; background: #e9f0e8; }
-.mapTitle { color: #29352f; }
-.mapCaption, .mapEmpty, .mapNotice { color: #5d6861; }
-.practicalEvent h4 { color: #29352f; font-family: inherit; font-size: 1.125rem; line-height: 1.3; }
-.eventContent { border-color: #dce0d7; background: #fffefa; }
-.practicalEvent[data-selected="true"] .eventContent { border-color: #225740; background: #e9f0e8; }
-.flightRoute { background: #f6f5ef; }
-.resourceGroup { border-color: #dce0d7; background: #fffefa; }
-.resourceGroup summary:hover { background: #e9f0e8; }
-.resourceGroup[open] summary:hover { background: #225740; }
-.resourceGroup li > span { background: #e9f0e8; }
-.itinerary :where(a, button, summary):focus-visible { outline: 2px solid #225740; outline-offset: 3px; }
-.cover :where(a, button):focus-visible { outline-color: #fffefa; }
-@media (max-width: 720px) {
-  .practicalGrid { grid-template-columns: minmax(0, 1fr); }
-  .practicalDay > h3 { font-size: 1.75rem; }
-  .cover[data-photo="true"]::before { background: linear-gradient(0deg, rgba(28, 48, 37, .94), rgba(28, 48, 37, .25)); }
-}
-@media print {
-  .eventContent { background: transparent; }
-  .resourceGroup[open] summary { color: #225740; background: transparent; }
-}
-
-/* Day heading and timeline keep dates and times easy to scan. */
-.practicalDay .overviewDayHead { display: grid; gap: var(--tc-space-2); }
-.practicalDay .overviewDayHead > b { font-size: 2rem; line-height: 1.15; }
+/* The day and resources use the site's existing container and palette. */
+.practicalDay .overviewDayHead > b { font-family: Georgia, 'Times New Roman', serif; font-size: clamp(2.5rem, 3.5vw, 3.75rem); line-height: 1.05; }
 .practicalDay > h3 { font-size: 1.5rem; }
-.practicalEvent { position: relative; grid-template-columns: 90px minmax(0, 1fr); gap: 0; }
-.eventAxis { display: none; }
-.eventContent { grid-column: 1 / -1; grid-row: 1; padding-left: 106px; }
-.eventTime { grid-column: 1; grid-row: 1; z-index: 1; align-self: start; align-items: flex-start; text-align: left; margin: 16px 0 16px 16px; padding: 2px 12px 2px 0; border-right: 1px solid #dce0d7; }
-.resourcesIntro { margin: calc(-1 * var(--tc-space-3)) 0 var(--tc-space-5); color: #5d6861; }
+.practicalDay > .place { margin-top: var(--tc-space-2); }
+.practicalGrid { grid-template-columns: minmax(0, 40fr) minmax(0, 60fr); gap: clamp(24px, 3vw, 48px); }
+.mapTarget, .practicalEvents { min-width: 0; }
+.mapFrame { border-radius: 12px; }
+.practicalEvent { position: relative; grid-template-columns: 14px minmax(0, 1fr); gap: var(--tc-space-3); }
+.eventAxis { grid-column: 1; grid-row: 1; }
+.eventTime { grid-column: 2; grid-row: 1; z-index: 1; align-self: start; align-items: flex-start; text-align: left; width: 110px; margin: 16px 0 16px 16px; padding: 2px 12px 2px 0; border-right: 1px solid var(--rule); }
+.eventContent { grid-column: 2; grid-row: 1; min-width: 0; padding-left: 142px; }
+.practicalEvent[data-offsets="true"] .eventContent { min-height: 100px; }
+.practicalEvent[data-flight="true"] .eventContent { padding-left: var(--tc-space-4); }
+.resourcesIntro { margin: calc(-1 * var(--tc-space-3)) 0 var(--tc-space-5); color: var(--tc-ink); }
+.resources h2 { font-family: Georgia, 'Times New Roman', serif; }
+.resourceGroup { border-color: var(--rule); background: transparent; }
+.resourceGroup summary:hover { background: color-mix(in srgb, var(--tc-blue) 5%, var(--tc-paper)); }
+.resourceGroup[open] summary:hover { background: var(--tc-blue); }
 .resourceGroup summary small { white-space: nowrap; }
+@media (max-width: 950px) {
+  .practicalGrid { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 720px) {
-  .practicalEvent { grid-template-columns: 70px minmax(0, 1fr); }
-  .eventContent { padding-left: 82px; }
-  .eventTime { margin: 12px 0 12px 12px; padding-right: 8px; }
-  .practicalDay .overviewDayHead > b { font-size: 1.75rem; }
+  .practicalEvent { grid-template-columns: 12px minmax(0, 1fr); gap: var(--tc-space-2); }
+  .eventTime { width: auto; margin: 12px 0 0 12px; padding: 0; border: 0; }
+  .eventContent { padding: 44px var(--tc-space-3) var(--tc-space-3); }
+  .practicalEvent[data-offsets="true"] .eventContent { padding-top: 76px; }
+  .practicalEvent[data-flight="true"] .eventContent { min-height: 0; padding: var(--tc-space-3); }
   .practicalDay > h3 { font-size: 1.25rem; }
 }
 @media print {
-  .cover { background: transparent; }
-  .resourceGroup[open] summary small { color: #225740; background: transparent; }
+  .eventContent { background: transparent; }
+  .resourceGroup[open] summary small { color: var(--tc-blue); background: transparent; }
 }
