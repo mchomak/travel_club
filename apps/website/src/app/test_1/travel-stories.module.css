@@ -1,0 +1,305 @@
+﻿.section {
+  background:var(--tc-paper);
+  color:var(--tc-blue);
+  padding:32px 0 100px
+}
+.wrap {
+  max-width:1440px;
+  margin:auto;
+  padding:0 clamp(24px,5.5vw,80px)
+}
+.switcher {
+  display:flex;
+  align-items:center;
+  gap:8px;
+  flex-wrap:wrap;
+  border-bottom:1px solid color-mix(in srgb, var(--tc-blue) 25%, transparent);
+  padding-bottom:24px;
+  font-size:12px
+}
+.switcher>span {
+  margin-right:auto;
+  letter-spacing:.1em;
+  text-transform:uppercase
+}
+.switcher button {
+  font:inherit;
+  background:transparent;
+  color:inherit;
+  border:1px solid color-mix(in srgb, var(--tc-blue) 40%, transparent);
+  padding:10px 14px;
+  cursor:pointer
+}
+.switcher button[aria-pressed=true] {
+  background:var(--tc-blue);
+  color:var(--tc-paper)
+}
+.switcher button:focus-visible,.section a:focus-visible {
+  outline:2px solid var(--tc-red);
+  outline-offset:3px
+}
+.header {
+  display:grid;
+  grid-template-columns:1.25fr .65fr .55fr;
+  gap:40px;
+  align-items:end;
+  padding:85px 0 65px
+}
+.kicker,.meta,.introNumber,.archive {
+  font-size:12px;
+  letter-spacing:.12em;
+  text-transform:uppercase
+}
+.kicker {
+  color:var(--tc-red);
+  margin:0 0 24px
+}
+.header h2 {
+  font-size:clamp(42px,5vw,70px);
+  line-height:1.03;
+  letter-spacing:-.035em;
+  margin:0;
+  font-weight:600
+}
+.header h2 em {
+  font-style:normal;
+  font-weight:400
+}
+.intro {
+  font-size:16px;
+  line-height:1.6;
+  color:var(--tc-ink)
+}
+.introNumber {
+  display:block;
+  border-top:1px solid;
+  padding-top:12px;
+  color:var(--tc-red)
+}
+.lantern {
+  width:100%;
+  max-width:220px;
+  color:var(--tc-red);
+  justify-self:end
+}
+.covers,.episodes {
+  display:grid;
+  grid-template-columns:repeat(3,1fr);
+  gap:24px
+}
+.episodes {
+  grid-template-columns:repeat(2,1fr);
+  margin-top:72px
+}
+.story {
+  min-width:0;
+  scroll-margin-top:100px
+}
+.figure {
+  margin:0
+}
+.image {
+  position:relative;
+  overflow:hidden;
+  aspect-ratio:4/5;
+  background:var(--tc-paper)
+}
+.figure figcaption {
+  font-size:11px;
+  line-height:1.5;
+  color:var(--tc-ink);
+  margin-top:8px
+}
+.figure figcaption a {
+  color:inherit
+}
+.copy {
+  padding-top:20px
+}
+.meta {
+  display:flex;
+  justify-content:space-between;
+  gap:12px;
+  border-top:1px solid color-mix(in srgb, var(--tc-blue) 38%, transparent);
+  padding-top:13px;
+  color:var(--tc-red)
+}
+.copy h3 {
+  font-size:clamp(25px,2.4vw,36px);
+  line-height:1.12;
+  letter-spacing:-.025em;
+  font-weight:600;
+  margin:22px 0 14px
+}
+.copy p {
+  font-size:16px;
+  line-height:1.6;
+  color:var(--tc-ink);
+  max-width:42ch;
+  margin:0 0 22px
+}
+.read,.archive a {
+  color:var(--tc-blue);
+  text-decoration:none;
+  border-bottom:1px solid var(--tc-red);
+  padding-bottom:5px;
+  font-weight:700
+}
+.read span,.archive a span {
+  margin-left:18px
+}
+.featured {
+  display:grid;
+  grid-template-columns:1.4fr 1fr;
+  gap:clamp(30px,5vw,80px);
+  align-items:center
+}
+.featured .image {
+  aspect-ratio:16/10
+}
+.featured .copy {
+  padding:0
+}
+.section .featured .copy h3 {
+  font-size:clamp(32px,3.8vw,52px)
+}
+.episodes .image {
+  aspect-ratio:16/10
+}
+.archive {
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  border-top:1px solid color-mix(in srgb, var(--tc-blue) 38%, transparent);
+  margin-top:70px;
+  padding-top:25px
+}
+.archive a {
+  font-size:16px;
+  letter-spacing:0;
+  text-transform:none
+}
+@media(max-width:900px) {
+  .header {
+  grid-template-columns:1fr 1fr;
+  gap:24px;
+  padding:60px 0
+}
+.lantern {
+  grid-column:2;
+  grid-row:1;
+  width:130px;
+  align-self:start
+}
+.intro {
+  grid-column:1/-1;
+  max-width:600px
+}
+.covers {
+  grid-template-columns:1fr
+}
+.covers .story {
+  display:grid;
+  grid-template-columns:40% 1fr;
+  gap:24px
+}
+.covers .image {
+  aspect-ratio:3/2
+}
+.covers .copy {
+  padding:0
+}
+.featured {
+  grid-template-columns:1fr 1fr;
+  gap:24px
+}
+}
+@media(max-width:600px) {
+  .section {
+  padding-bottom:60px
+}
+.switcher>span {
+  width:100%
+}
+.header {
+  grid-template-columns:1fr auto
+}
+.header h2 {
+  font-size:40px
+}
+.lantern {
+  width:90px
+}
+.intro {
+  font-size:16px
+}
+.featured,.covers .story {
+  display:block
+}
+.featured .copy,.covers .copy {
+  padding-top:20px
+}
+.covers,.episodes {
+  grid-template-columns:1fr;
+  gap:40px
+}
+.covers .image,.episodes .image {
+  aspect-ratio:3/2
+}
+.episodes {
+  margin-top:50px
+}
+.archive {
+  align-items:flex-start;
+  gap:20px;
+  flex-direction:column;
+  margin-top:50px
+}
+}
+.story[data-country="china"]  {
+   --story-color: var(--tc-china);
+}
+.story[data-country="thailand"]  {
+   --story-color: var(--tc-thailand);
+}
+.story[data-country="madagascar"]  {
+   --story-color: var(--tc-madagascar);
+}
+.story .meta  {
+   color: var(--story-color);
+   border-color: var(--story-color);
+   font-size: 15px;
+   font-weight: 700;
+}
+.story .meta span:first-child  {
+   font-size: 20px;
+   letter-spacing: 0;
+}
+.switcher button  {
+   min-height: 44px;
+}
+.read, .archive a  {
+   display: inline-flex;
+   align-items: center;
+   min-height: 44px;
+}
+
+@media (min-width: 901px) {
+  .covers .story { display: flex; flex-direction: column; }
+  .covers .copy { display: flex; flex: 1; flex-direction: column; align-items: flex-start; }
+  .covers .read { margin-top: auto; }
+}
+
+@media (max-width: 600px) {
+  .covers .image { aspect-ratio: 4 / 5; }
+  .covers .meta { background: var(--story-color); color: var(--tc-paper); padding: 14px; align-items: baseline; }
+  .covers .meta span:first-child { font-size: 25px; }
+  .section .featured .copy h3 { font-size: 38px; line-height: 1.08; }
+  .episodes .story { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 16px; align-items: start; }
+  .episodes .image { aspect-ratio: 4 / 5; }
+  .episodes .copy { padding-top: 0; }
+  .episodes .copy h3 { font-size: 23px; margin: 12px 0; }
+  .episodes .copy p { font-size: 15px; line-height: 1.45; }
+  .episodes .meta { flex-wrap: wrap; }
+  .episodes .figure figcaption { font-size: 10px; overflow-wrap: anywhere; }
+}

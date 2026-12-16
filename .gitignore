@@ -10,6 +10,8 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 .next/
+.turbo/
+.cache/
 apps/website/.next-metrika-test/
 *.tsbuildinfo
 .DS_Store

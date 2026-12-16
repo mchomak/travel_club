@@ -1,19 +1,10 @@
-"use client";
-
-import { BrandLogo } from "@/components/website-home/brand-logo";
-import { FieldNotesCarousel } from "./field-notes-carousel";
+import { TravelStories } from "./travel-stories";
 import { EditableImage } from "./editable-image";
 import { EditorialSymbol } from "@/components/website-home/editorial-symbol";
 import s from "@/components/website-home/concept.module.css";
 import experiment from "./experiment-home.module.css";
 
-type Format = "route" | "complete" | "group" | "moscow";
-const formats: { id: Format; number: string; name: string; english: string; detailsHref: string; summary: string; work: string; client: string; price: string; note: string }[] = [
-  { id: "route", number: "01", name: "Маршрут", english: "Travel Design", detailsHref: "/formats#route-title", summary: "План для вашей самостоятельной поездки.", work: "Проектируем маршрут, продумываем логистику, места и программу. Передаём рекомендации и ориентир по бюджету.", client: "Вы самостоятельно бронируете и оплачиваете услуги поставщиков.", price: "от 5 000 ₽", note: "Стоимость услуги TC. Расходы на саму поездку отдельно." },
-  { id: "complete", number: "02", name: "Под ключ", english: "Travel Ready", detailsHref: "/formats#complete-title", summary: "Поездка с нашей организационной поддержкой.", work: "Разрабатываем программу и берём на себя согласованную часть подготовки и координации поездки.", client: "Вы рассказываете о пожеланиях, согласовываете решения, бюджет и состав работ.", price: "от 10 000 ₽", note: "Состав работы и детали согласуем до начала." },
-  { id: "group", number: "03", name: "В компании", english: "TC Trips", detailsHref: "/formats#group-title", summary: "Небольшая группа, общая программа и новые знакомства.", work: "Собираем небольшую группу, проектируем совместное путешествие и сопровождаем её в поездке.", client: "Вы присоединяетесь к конкретной поездке и путешествуете по общей программе.", price: "По согласованию", note: "Стоимость зависит от конкретной групповой поездки." },
-  { id: "moscow", number: "04", name: "Гид по Москве", english: "Moscow Guide", detailsHref: "/formats#moscow-title", summary: "Знакомство с городом — отдельный формат TC.", work: "Состав услуги уточняется. Расскажите, что вам интересно: обсудим возможный формат.", client: "Детали и условия согласуем до начала работы.", price: "Стоимость уточняется", note: "Программа и состав услуги пока не определены." },
-];
+import { Services } from "./services";
 
 function Arrow() { return <EditorialSymbol name="onward" />; }
 
@@ -22,32 +13,19 @@ export function ExperimentHome() {
     <div>
       <section className={`${s.hero} ${experiment.hero}`} id="hero" data-design-section="hero" data-page-hero aria-labelledby="hero-title">
         <EditableImage slotId="hero-terrace" className={s.heroPhoto} background preload sizes="(max-width: 1280px) 1280px, 100vw" />
-        <div className={s.heroShade} aria-hidden="true" />
+        <div className={`${s.heroShade} ${experiment.shade}`} aria-hidden="true" />
         <div className={s.heroInner}>
-          <div className={s.heroTop}><BrandLogo className={s.heroLogo} preload /></div>
-          <div className={s.heroReading}>
-            <h1 id="hero-title" data-type-role="h1">Куда — важно.<br /><em>С кем — важнее.</em></h1>
-            <div className={s.heroSummary}><p data-type-role="subheading"><strong>Создаём индивидуальные маршруты, организуем путешествия под ключ и собираем небольшие компании для совместных поездок.</strong></p><div className={s.actions}><a className={s.primary} href="/start" data-type-role="cta">Обсудить поездку <Arrow /></a><a className={s.textLink} href="#formats">Наши форматы <Arrow /></a></div></div>
+          <div className={`${s.heroReading} ${experiment.reading}`}>
+            <h1 id="hero-title" data-type-role="h1">Куда — важно<br /><em>С кем — важнее</em></h1>
+            <div className={`${s.heroSummary} ${experiment.summary}`}><p data-type-role="subheading">Разрабатываем индивидуальные маршруты, помогаем организовать самостоятельные путешествия и готовим авторские поездки в небольших группах. Сочетаем приключения, знакомство с местной культурой и комфорт, продумывая детали поездки за вас.</p><div className={s.actions}><a className={s.primary} href="#formats" data-type-role="cta">Выбрать услугу <Arrow /></a><a className={s.textLink} href="#next-issue">Авторские поездки <Arrow /></a></div></div>
           </div>
           <div className={s.heroFoot}><span>Свой маршрут. Своя компания.</span></div>
         </div>
       </section>
 
-      <section className={s.formats} id="formats" data-design-section="formats" aria-labelledby="formats-title">
-        <div className={s.wrap}>
-          <div className={s.sectionIntro}><h2 id="formats-title" data-type-role="h2">Наши<br /><em>форматы.</em></h2><div><p className={s.lead}>Разная степень свободы.<br />Одинаковое внимание к вашей поездке.</p><p>От маршрута для самостоятельного путешествия до общей истории в небольшой компании. Выберите, какую часть подготовки доверить нам.</p></div></div>
-          <div className={s.formatGrid} aria-label="Четыре формата Travel Club">
-            {formats.map(format => <article className={s.formatCard} key={format.id} data-format={format.id}>
-              <div className={`${s.formatHeader} ${experiment.formatHeader}`}><div className={`${s.formatIdentity} ${experiment.formatIdentity}`} data-format-identity><span className={s.formatNumber} data-format-number>{format.number}</span><span className={s.formatName}><span className={s.formatHeading} role="heading" aria-level={3}>{format.english}</span><span className={s.formatRussian}>{format.name}</span></span></div><a className={s.detailsLink} href={format.detailsHref}>Подробнее <Arrow /></a></div>
-              <div className={s.formatPrice} data-format-price><p>{format.price}</p><small>{format.note}</small></div>
-              <p className={s.formatSummary} data-format-summary>{format.summary}</p><p>{format.work}</p><p className={s.formatClient}>{format.client}</p>
-            </article>)}
-          </div>
-          <div className={s.formatsBottom}><div><h3 data-type-role="h3">Не знаете, что вам подойдёт?</h3><p>Расскажите о вашей идее — обсудим формат и объём нашей работы.</p></div><div className={s.actions}><a className={s.primary} href="/start" data-format-cta>Обсудить поездку <Arrow /></a><a className={s.textLink} href="/formats">Подробнее о форматах <Arrow /></a></div></div>
-        </div>
-      </section>
+      <Services />
 
-      <section className={s.next} id="next-issue" data-design-section="next" aria-labelledby="next-title">
+      <section className={`${s.next} ${experiment.next}`} id="next-issue" data-design-section="next" aria-labelledby="next-title">
         <div className={s.wrap}>
           <div className={s.sectionBar}><span>NEXT ISSUE / TC TRIPS</span></div>
           <div className={s.nextRail} data-next-issue-rail aria-label="Будущие поездки и события">
@@ -60,23 +38,7 @@ export function ExperimentHome() {
         </div>
       </section>
 
-      <section className={s.fieldNotesIntro} id="field-notes" aria-labelledby="field-notes-title">
-        <div className={s.wrap}>
-          <div className={s.fieldNotesGrid}>
-            <h2 id="field-notes-title">Наши<br /><em>поездки.</em></h2>
-            <div><p className={s.serifLead}>Сначала мы просто ездили сами.</p><p>С друзьями строили маршруты, исследовали новые места и учились находить баланс между планом и спонтанностью. Из этих путешествий постепенно вырос Travel Club.</p></div>
-          </div>
-          <nav className={experiment.tripIndex} aria-label="Истории поездок">
-            <a href="#field-note-china">Китай <Arrow /></a>
-            <a href="#field-note-thailand">Таиланд <Arrow /></a>
-            <a href="#field-note-madagascar">Мадагаскар <Arrow /></a>
-          </nav>
-        </div>
-      </section>
-
-      <FieldNotesCarousel country={0} />
-      <FieldNotesCarousel country={1} />
-      <FieldNotesCarousel country={2} />
+      <TravelStories />
 
       <section className={s.approach} id="point-of-view" data-design-section="approach" aria-labelledby="approach-title">
         <div className={s.wrap}><div className={s.sectionIntro}><h2 id="approach-title">Наш<br /><em>подход.</em></h2><div><p className={s.serifLead}>Не только куда.<br />Ещё и как.</p><p data-type-role="body">Сначала мы просто ездили сами. Из маршрутов для друзей, разговоров и общих впечатлений выросли три принципа, по которым мы проектируем путешествия сегодня.</p></div></div><div className={s.approachGrid}><div className={s.values}>

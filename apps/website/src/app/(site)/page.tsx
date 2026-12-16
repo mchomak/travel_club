@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { websiteHomeMetadata } from "@/components/website-home/website-experience";
-import { ExperimentHome } from "../test_3/experiment-home";
-import { ImageEditorProvider } from "../test_3/image-editor";
+import { WebsiteHome } from "@/components/website-home/current/website-home";
+import { ImageEditorProvider } from "@/components/website-home/current/image-editor";
 
 export const metadata: Metadata = {
   ...websiteHomeMetadata,
@@ -10,5 +10,5 @@ export const metadata: Metadata = {
 };
 
 export default function HomePage() {
-  return <ImageEditorProvider><ExperimentHome /></ImageEditorProvider>;
+  return <ImageEditorProvider><WebsiteHome /></ImageEditorProvider>;
 }

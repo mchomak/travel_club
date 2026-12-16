@@ -1,6 +1,6 @@
 import Image from "next/image";
 import { useState } from "react";
-import { FieldNotesCarouselCore } from "@/app/test_1/field-notes-carousel";
+import { FieldNotesCarouselCore } from "./current/field-notes-carousel";
 import type { CSSProperties } from "react";
 import { useImageEditor } from "./image-editor";
 import { EditorialSymbol } from "./editorial-symbol";

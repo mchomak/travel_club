@@ -1,40 +1,52 @@
-.hero.hero {
-  min-height: 100svh;
+@font-face {
+  font-family: "Test Lora";
+  src: url("./fonts/lora-cyrillic-italic.woff2") format("woff2");
+  font-style: italic;
+  font-weight: 400;
+  unicode-range: U+0400-052F, U+2116;
+  font-display: swap;
 }
-
-.hero > div:last-child {
-  padding-top: calc(88px + env(safe-area-inset-top, 0px));
+@font-face {
+  font-family: "Test Lora";
+  src: url("./fonts/lora-latin-italic.woff2") format("woff2");
+  unicode-range: U+0000-024F, U+2000-206F;
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
 }
-
-.formatHeader.formatHeader {
-  padding: 18px;
-  background: color-mix(in srgb, var(--section-bg) 93%, var(--section-heading));
+:global(body):has(.hero) :global(header[data-design-section="nav"]) {
+  --experiment-nav-height: var(--tc-navigation-height);
+  margin-bottom: 0;
+  background-color: var(--section-bg);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
-
-.formatIdentity.formatIdentity {
-  padding: 0;
-  background: transparent;
+.hero.hero { min-height: calc(100svh - var(--tc-navigation-height)); overflow: clip; }
+.hero > [data-photo-slot] { z-index: 0; }
+.hero .shade { background: linear-gradient(0deg, rgba(10, 25, 42, .83), transparent 75%), radial-gradient(ellipse at 10% 78%, rgba(10, 25, 42, .64), transparent 62%); }
+.hero .reading { position: relative; isolation: isolate; grid-template-columns: minmax(0, 1fr); gap: 24px; padding-top: 100px; padding-bottom: 52px; }
+.hero .reading::before { content: ""; position: absolute; z-index: -1; inset: -60px auto 0 -48px; width: min(900px, calc(100% + 96px)); background: linear-gradient(90deg, rgba(10, 25, 42, .5) 0%, rgba(10, 25, 42, .46) 65%, transparent 100%); mask-image: linear-gradient(transparent, black 160px, black 85%, transparent); pointer-events: none; }
+.hero .reading h1 { font-size: clamp(42px, 6.8vw, 74px); line-height: 1.12; letter-spacing: -.025em; font-weight: 600; overflow-wrap: normal; }
+.hero .reading h1 em { font-family: "Test Lora", Georgia, serif; font-style: italic; font-weight: 400; line-height: 1.16; }
+.hero .summary > p { max-width: 57ch; font-weight: 400; }
+.hero .summary strong { font-weight: 400; }
+.hero .summary a { min-height: 48px; }
+.next.next {
+  --section-bg: var(--tc-paper);
+  --section-heading: var(--tc-blue);
+  --section-text: var(--tc-ink);
+  --section-accent: var(--tc-red);
+  --section-line: var(--tc-red);
+  --section-button: var(--tc-blue);
+  --section-link: var(--tc-blue);
+  --tc-next-decorative: var(--tc-red);
 }
-
-.tripIndex {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 var(--tc-space-8);
-  border-top: var(--tc-border-width) solid var(--tc-field-notes-line);
-  padding-top: var(--tc-space-2);
-}
-
-.tripIndex a {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--tc-space-2);
-  min-height: 44px;
-}
-
-@media (max-width: 820px) {
-  .hero > div:last-child { padding-top: calc(76px + env(safe-area-inset-top, 0px)); }
-}
-
 @media (max-width: 600px) {
-  .hero > div:last-child { padding-top: calc(68px + env(safe-area-inset-top, 0px)); }
+  .hero.hero { min-height: calc(100svh - var(--tc-navigation-height)); }
+  .hero .shade { background: radial-gradient(ellipse at 12% 38%, rgba(10, 25, 42, .58), transparent 55%), linear-gradient(0deg, rgba(10, 25, 42, .92), rgba(10, 25, 42, .64) 48%, transparent 100%); }
+  .hero .reading { padding-top: 96px; padding-bottom: 38px; }
+  .hero .reading h1 { font-size: clamp(36px, 9.5vw, 43px); }
+}
+@media (max-width: 360px) {
+  .hero .reading::before { background: rgba(10, 25, 42, .65); }
 }

@@ -12,6 +12,8 @@ Travel Club — monorepo из трёх Next.js-приложений и обще�
 
 Локальный gateway принимает общий origin на порту `3000` по умолчанию. В нём `/` и публичные страницы направляются в Website, `/admin/**` и `/home` — в Constructor, `/research/**` — в Interviews, `/api/leads/**` — в изолированный Website leads API, остальные `/api/**` — во внутренний backend. Порт gateway можно изменить через `PORT` при локальном запуске или `GATEWAY_PORT` для Compose.
 
+Рабочая главная Website `/` отделена от экспериментальных `/test_1`, `/test_2` и `/test_3`. О зависимости компонентов и общих сохранённых фотографиях см. [README Website](apps/website/README.md#homepage-and-experiments).
+
 ## Быстрый запуск через Docker Compose
 
 Нужны Docker Desktop с Compose и Python для начальной подготовки локального `.env`.

@@ -10,7 +10,7 @@ The unlisted `/trip/[token]` route displays a client's current saved itinerary. 
 
 The overview and the signed-in preview use the same guide. Cover and day photos appear when the organizer selects a catalogue image in the Constructor. Days without a photo use a text layout. Each day opens with up to three events, giving priority to excursions, activities and meals. Additional events can be expanded, and events without a day are listed at the end. The practical plan is marked unavailable.
 
-Every Website route uses the shared `SiteShell`, applied once by `src/app/layout.tsx`. The shell, shared `SiteHeader`, `SiteFooter`, navigation, and their styles are in `src/components/public-site/`; both `(publication)` and `(public)` layouts are transparent route-group layouts. There are no `/about`, `/archive/[slug]`, or `/tours/[slug]` routes at this revision.
+The `(site)` root layout applies `SiteShell` and optional analytics; `(private)` applies the same shell without analytics. The experimental route layouts reuse `(private)`. The shell, header, footer and navigation live in `src/components/public-site/`. There are no `/about`, `/archive/[slug]`, or `/tours/[slug]` routes at this revision.
 
 ## Run independently
 
@@ -26,8 +26,14 @@ The privacy and personal-data pages currently contain outlines rather than appro
 
 ## Design system
 
-The approved Website design system is in `src/styles/travel-club-design-system.css` and is loaded by the app root layout. Use its Lato family, type roles, palette, spacing, container, border, and focus tokens. `src/components/public-site/site-tokens.ts` only maps existing `--pub-*` names onto approved `--tc-*` values. Keep visual code inside Website; do not import styles from Constructor or Interviews. See [`docs/design-system.md`](../../docs/design-system.md) and [`src/components/public-site/README.md`](src/components/public-site/README.md).
+The approved Website design system is in `src/styles/travel-club-design-system.css` and is loaded by the root layouts. Use its Lato family, type roles, palette, spacing, container, border, and focus tokens. `src/components/public-site/site-tokens.ts` only maps existing `--pub-*` names onto approved `--tc-*` values. Keep visual code inside Website; do not import styles from Constructor or Interviews. See [`docs/design-system.md`](../../docs/design-system.md) and [`src/components/public-site/README.md`](src/components/public-site/README.md).
 
 ## Legacy archive
 
 The tracked source for the former root `frontend/` app has been removed from the active app tree. Local ignored/untracked artifacts may remain on disk; they are not part of the monorepo source. Former route paths are preserved only in the local archive tag and historical documents. For current boundaries, see [`docs/architecture/REPOSITORY_ARCHITECTURE.md`](../../docs/architecture/REPOSITORY_ARCHITECTURE.md).
+
+## Homepage and experiments
+
+The production `/` uses `src/components/website-home/current/` and does not depend on test routes. `/test_1` is a separate homepage design experiment; `/test_2` and `/test_3` are also experimental routes. Experiments may reuse permanent components; production must not import experiment code or data. The dependency-boundary test guards this direction.
+
+The homepage and `/test_3` share IndexedDB `travel-club-test-3-photos` and photo slot IDs at the same origin. Editing a shared slot affects both. Asset URLs and these identifiers remain unchanged to preserve saved choices. Before removing an experiment, inspect imports and its E2E tests (including `e2e/test-3-navigation.spec.ts` for `/test_3`), retain any shared assets, storage names and IDs still used by production, then run the dependency guard and relevant Website tests. Remove or update route-specific E2E only with the route; never delete browser storage as part of route cleanup.

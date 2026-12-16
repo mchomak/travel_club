@@ -4,7 +4,7 @@ Each application owns its visual language. CSS, fonts, theme variables, componen
 
 ## Website
 
-The approved Website design system lives at [`apps/website/src/styles/travel-club-design-system.css`](../apps/website/src/styles/travel-club-design-system.css) and is imported by the Website root layout. It provides the approved Lato font faces, typography scale, palette, semantic aliases, spacing, container, divider, and frame values through `--tc-*` tokens. Font assets are local to `apps/website/public/`.
+The approved Website design system lives at [`apps/website/src/styles/travel-club-design-system.css`](../apps/website/src/styles/travel-club-design-system.css) and is imported by the Website root layouts. It provides the approved Lato font faces, typography scale, palette, semantic aliases, spacing, container, divider, and frame values through `--tc-*` tokens. Font assets are local to `apps/website/public/`.
 
 The existing type scale retains its desktop/mobile role sizes and 390–1440px interpolation:
 
@@ -22,7 +22,9 @@ The existing type scale retains its desktop/mobile role sizes and 390–1440px i
 
 The existing semantic palette includes `--tc-paper`, `--tc-ink`, `--tc-blue`, `--tc-red`, `--tc-china`, `--tc-madagascar`, `--tc-thailand`, and `--tc-next-decorative`, with section-specific aliases for text, headings, accents, dividers, links, buttons, and photo editor controls. Continue to read exact values from the token stylesheet; do not copy or redefine them in page CSS.
 
-The Website root layout loads the design system and wraps all Website routes in the shared `SiteShell` at `apps/website/src/components/public-site/site-shell.tsx`. It renders the shared `SiteHeader` and `SiteFooter` once around the route content, including the home page, both route groups, and the not-found page. The `(publication)` and `(public)` layouts are transparent route-group layouts; they do not add another shell. Header and footer styles live in `site-shell.module.css`, and the navigation link list lives in `public-navigation.ts`.
+The `(site)` and `(private)` root layouts load the design system and wrap their routes in `SiteShell` at `apps/website/src/components/public-site/site-shell.tsx`. Only `(site)` includes optional analytics; experiment layouts reuse `(private)`. Header and footer styles live in `site-shell.module.css`, and the navigation link list lives in `public-navigation.ts`.
+
+The `/test_1` experiment locally loads Lora Italic for its hero emphasis; its font files and OFL license are in `src/app/test_1/fonts/`. This is an experimental role, pending approval, and does not replace the production Lato system.
 
 `site-tokens.ts` maps the existing publication-style aliases to approved `--tc-*` tokens. Treat it as a compatibility bridge, not an independent palette or type scale. Reuse the shared shell and public-site primitives when adding routes. Keep editorial composition in page-local modules while using the approved token roles for color, type, spacing, containers, borders, and focus states.
 

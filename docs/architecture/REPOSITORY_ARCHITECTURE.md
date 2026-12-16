@@ -6,13 +6,13 @@
 
 | Приложение | Локальный dev-порт | Собственные маршруты | Дизайн-система и стили |
 |---|---:|---|---|
-| Website | 3100 | `/`, `/formats`, `/services/route`, `/services/turnkey`, `/tours`, `/payment`, `/archive`, `/start`, `/thanks`, `/legal`, `/privacy`, `/personal-data` | `apps/website/src/styles/travel-club-design-system.css`, `src/app/globals.css`, локальные компоненты и CSS modules. Основной шрифт системы — Lato. |
+| Website | 3100 | `/`, `/formats`, `/services/route`, `/services/turnkey`, `/tours`, `/payment`, `/archive`, `/start`, `/thanks`, `/legal`, `/privacy`, `/personal-data`, `/trip/[token]`; эксперименты `/test_1`, `/test_2`, `/test_3` | `apps/website/src/styles/travel-club-design-system.css`, `src/app/globals.css`, локальные компоненты и CSS modules. Основной шрифт системы — Lato. |
 | Trip Constructor | 3101 | `/home`, `/admin/login`, `/admin/trips`, `/admin/trips/new`, `/admin/trips/[id]`, `/admin/trips/[id]/builder`, `/admin/trips/[id]/preview`, `/admin/account` | `apps/trip-constructor/src/design-system/tokens.css`, `src/app/globals.css`, собственные компоненты и CSS modules. |
 | Interviews | 3102 | `/`, `/admin/login`, `/research`, `/research/new`, `/research/[id]` | `apps/interviews/src/styles/globals.css` и локальные компоненты/CSS. Отдельная централизованная таблица токенов пока не выделена. |
 
 Порты 3100–3102 заданы приложениями для локального dev/standalone. В обычном Docker Compose приложения доступны внутри сети; на host публикуются gateway, backend и PostgreSQL. Веб-приложения не импортируют визуальные компоненты, шрифты или токены друг друга.
 
-У Website общий CSS-файл дизайн-системы загружается корневым layout, однако две текущие группы маршрутов пока используют отдельные оболочки: `(publication)` подключает `SiteShell`, а `(public)` — свой layout и CSS. Это текущее состояние, не подтверждение полной стандартизации всех публичных страниц. Отдельная динамическая страница `/archive/[slug]` или `/tours/[slug]` в приложении Website сейчас не обнаружена.
+У Website корневой layout `(site)` подключает дизайн-систему, `SiteShell` и опциональную аналитику; `(private)` использует ту же оболочку без аналитики. Экспериментальные маршруты повторно используют `(private)`. Отдельных страниц `/archive/[slug]` и `/tours/[slug]` в Website нет.
 
 ## Shared-origin gateway
 
@@ -108,10 +108,12 @@ Website E2E проверяет публичный сайт и может зап�
 
 ## Архив и состояние cleanup
 
-`docs/architecture/REPOSITORY_INVENTORY.md` сохраняется как историческая инвентаризация исходного репозитория, а не как текущая карта файлов. Старые маршруты `test_1`–`test_20`, бывшие пути приложения и зависимости остаются описаны в архивных документах для восстановления из Git tag; активными маршрутами трёх приложений они не являются.
+`docs/architecture/REPOSITORY_INVENTORY.md` сохраняется как историческая инвентаризация исходного репозитория, а не как текущая карта файлов. Исторические маршруты старого frontend описаны в архиве. В текущем Website существуют экспериментальные `/test_1`, `/test_2` и `/test_3`; `/test_1` предназначен для отдельного эксперимента с дизайном главной. Рабочая `/` использует `src/components/website-home/current/` и не зависит от тестовых маршрутов. Эксперименты могут использовать постоянные компоненты, но не наоборот; направление проверяет тест границ зависимостей.
+
+Главная и `/test_3` используют одну IndexedDB `travel-club-test-3-photos` и общие идентификаторы фотослотов при одинаковом origin. Перед удалением экспериментального маршрута проверьте импорты, используемые ресурсы и его E2E-сценарии, включая `apps/website/e2e/test-3-navigation.spec.ts` для `/test_3`; сохраните нужные рабочей главной ресурсы и идентификаторы. Подробности — в README Website.
 
 Проверенный cleanup удалил из активной архитектуры 620 tracked файлов старого `frontend/` и два `test9`-скрипта. Ignored/untracked локальные данные оставлены нетронутыми; они не представляют собой приложение и не входят в исходную структуру.
 
 Отдельного E2E Compose manifest нет: для browser E2E оператор поднимает отдельный Compose-проект с тестовой БД, работающим gateway и указанным loopback host-port. Это текущее требование к E2E-контуру; unit/build checks приложений запускаются отдельно.
 
-Website текущие `(publication)` и `(public)` route groups используют разные layout components; фактическое состояние зафиксировано в `docs/design-system.md` и `apps/website/README.md`.
+Оболочки Website и границы экспериментов описаны в `docs/design-system.md` и `apps/website/README.md`.
