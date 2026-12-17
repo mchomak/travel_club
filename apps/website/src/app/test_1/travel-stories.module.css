@@ -1,4 +1,4 @@
-﻿.section {
+.section {
   background:var(--tc-paper);
   color:var(--tc-blue);
   padding:32px 0 100px
@@ -14,33 +14,19 @@
 @media (max-width:600px) {
   .wrap { width:calc(100% - var(--tc-container-gutter-mobile)); }
 }
+.section { position: relative; }
 .switcher {
-  display:flex;
-  align-items:center;
-  gap:8px;
-  flex-wrap:wrap;
-  border-bottom:1px solid color-mix(in srgb, var(--tc-blue) 25%, transparent);
-  padding-bottom:24px;
-  font-size:12px
+  position: absolute;
+  inset: -12px max(12px, (100% - var(--tc-container-max)) / 2) auto auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 3px 14px;
+  max-width: calc(100% - 24px);
+  z-index: 4;
 }
-.switcher>span {
-  margin-right:auto;
-  letter-spacing:.1em;
-  text-transform:uppercase
-}
-.switcher button {
-  font:inherit;
-  background:transparent;
-  color:inherit;
-  border:1px solid color-mix(in srgb, var(--tc-blue) 40%, transparent);
-  padding:10px 14px;
-  cursor:pointer
-}
-.switcher button[aria-pressed=true] {
-  background:var(--tc-blue);
-  color:var(--tc-paper)
-}
-.switcher button:focus-visible,.section a:focus-visible {
+.switcher > [role=group] { position: static; margin-top: 3px; }
+.section a:focus-visible {
   outline:2px solid var(--tc-red);
   outline-offset:3px
 }
@@ -109,15 +95,6 @@
   overflow:hidden;
   aspect-ratio:4/5;
   background:var(--tc-paper)
-}
-.figure figcaption {
-  font-size:11px;
-  line-height:1.5;
-  color:var(--tc-ink);
-  margin-top:8px
-}
-.figure figcaption a {
-  color:inherit
 }
 .copy {
   padding-top:20px
@@ -224,9 +201,7 @@
   .section {
   padding-bottom:60px
 }
-.switcher>span {
-  width:100%
-}
+
 .header {
   grid-template-columns:1fr auto
 }
@@ -281,9 +256,7 @@
    font-size: 20px;
    letter-spacing: 0;
 }
-.switcher button  {
-   min-height: 44px;
-}
+
 .read, .archive a  {
    display: inline-flex;
    align-items: center;
@@ -307,5 +280,23 @@
   .episodes .copy h3 { font-size: 23px; margin: 12px 0; }
   .episodes .copy p { font-size: 15px; line-height: 1.45; }
   .episodes .meta { flex-wrap: wrap; }
-  .episodes .figure figcaption { font-size: 10px; overflow-wrap: anywhere; }
+
 }
+
+.section[data-links=outline] :is(.read, .archive a) {
+  padding: 8px 16px;
+  border: 1px solid currentColor;
+}
+.section[data-links=outline] :is(.read, .archive a):hover {
+  background: var(--tc-blue);
+  color: var(--tc-paper);
+  text-decoration: none;
+}
+.section[data-links=line] :is(.read, .archive a) {
+  color: var(--tc-red);
+  border: none;
+  text-decoration: underline;
+  text-underline-offset: 5px;
+}
+.section[data-links=line] :is(.read, .archive a):hover { color: var(--tc-blue); }
+.section[data-links=line] :is(.read, .archive a) span { font-size: 22px; margin-left: 10px; }

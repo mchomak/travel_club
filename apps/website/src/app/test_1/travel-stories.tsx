@@ -1,5 +1,6 @@
 "use client";
 
+import { Variants } from "./variants";
 import Image from "next/image";
 import { useState } from "react";
 import photos from "./photos.json";
@@ -57,7 +58,6 @@ function Photo({ story }: { story: typeof stories[number] }) {
   const photo=story.image;
   return <figure className={styles.figure}>
     <div className={styles.image}>{photo.src&&<Image src={photo.src} alt={photo.alt} fill sizes="(max-width: 700px) 90vw, 45vw" style={{ objectFit: "cover",objectPosition: photo.objectPosition }} />}</div>
-    <figcaption>Иллюстративное фото · {photo.sourceUrl? <a href={photo.sourceUrl} target="_blank" rel="noreferrer">{photo.attribution||"Источник"}</a>:photo.attribution}{"license" in photo&&photo.license&&<> / <a href={photo.license} target="_blank" rel="noreferrer">лицензия</a></>}</figcaption>
   </figure>;
 }
 
@@ -72,16 +72,20 @@ function Story({ story,featured=false }: { story: typeof stories[number]; featur
 }
 
 export function TravelStories() {
-  const [variant,setVariant]=useState<1|2>(2);
-  return <section id="field-notes" className={styles.section} aria-labelledby="travel-stories-title">
+  const [variant, setVariant] = useState("editorial");
+  const [links, setLinks] = useState("original");
+  return <section data-links={links} id="field-notes" className={styles.section} aria-labelledby="travel-stories-title">
     <div className={styles.wrap}>
-      <div className={styles.switcher} role="group" aria-label="Вариант блока историй"><span>Сравнение вариантов</span>
-        <button type="button" aria-pressed={variant===1} onClick={() => setVariant(1)}>I — Три обложки</button>
-        <button type="button" aria-pressed={variant===2} onClick={() => setVariant(2)}>II — Один выбор в дороге</button></div>
+      <div className={styles.switcher}>
+        <Variants label="Вариант блока историй" value={variant} onChange={setVariant}
+          options={{ covers: "I — Три обложки", editorial: "II — Один выбор в дороге" }} />
+        <Variants label="Ссылки на истории" value={links} onChange={setLinks}
+          options={{ original: "Текущий", line: "Ссылка", outline: "Кнопка" }} />
+      </div>
       <header className={styles.header}><div><p className={styles.kicker}>FIELD NOTES / ЛИЧНЫЙ АРХИВ</p><h2 id="travel-stories-title">Наши<br /><em>поездки.</em></h2></div>
       <div className={styles.intro}><span className={styles.introNumber}>01—03</span><p>Сначала мы просто путешествовали сами: с друзьями, через города и острова. Из этих поездок постепенно вырос Travel Club.</p>
         <p>В архиве — личные путешествия основателей. Первую групповую поездку клуба мы ещё готовим.</p></div><Lantern /></header>
-      {variant===1? <div className={styles.covers}>{stories.map(story => <Story key={story.slug} story={story} />)}</div>:<div className={styles.editorial}><Story story={stories[0]} featured /><div className={styles.episodes}>{stories.slice(1).map(story => <Story key={story.slug} story={story} />)}</div></div>}
+      {variant === "covers" ? <div className={styles.covers}>{stories.map(story => <Story key={story.slug} story={story} />)}</div>:<div className={styles.editorial}><Story story={stories[0]} featured /><div className={styles.episodes}>{stories.slice(1).map(story => <Story key={story.slug} story={story} />)}</div></div>}
       <div className={styles.archive}><span>Три путешествия / множество историй</span><a href="/archive">Все истории <span aria-hidden="true">↗</span></a></div>
     </div>
   </section>;

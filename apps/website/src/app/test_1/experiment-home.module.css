@@ -50,3 +50,100 @@
 @media (max-width: 360px) {
   .hero .reading::before { background: rgba(10, 25, 42, .65); }
 }
+
+.next, .approach, .conversation { position: relative; }
+.next > [role=group] { top: -22px; }
+.hero:not([data-variant=original]) .reading::before { display: none; }
+.hero[data-variant=left] .shade {
+  background: radial-gradient(ellipse at 0 75%, #07192de6, transparent 76%),
+    linear-gradient(0deg, #07192dc9, transparent 78%);
+}
+.hero[data-variant=left] .reading {
+  transform: translateX(clamp(-58px, calc(730px - 50vw), -16px));
+}
+.hero[data-variant=left] h1 { font-size: clamp(42px, 7.6vw, 84px); }
+.hero[data-variant=spread] .shade { background: linear-gradient(0deg, #07192df2, #07192d99 43%, transparent 82%); }
+.hero[data-variant=spread] .reading {
+  grid-template-columns: 1.1fr 1fr;
+  gap: 5%;
+}
+.hero[data-variant=spread] h1 { font-size: clamp(42px, 5.6vw, 80px); }
+.hero[data-variant=spread] h1 em { display: block; margin-left: 7%; }
+.hero:not([data-variant=original]) .actions a:first-child {
+  background: var(--tc-red);
+  color: var(--tc-white);
+  outline-color: var(--tc-paper);
+}
+:is(.hero, .next):not([data-variant=original]) .actions a {
+  min-height: 52px;
+  gap: 16px;
+  padding-inline: 18px;
+}
+:is(.hero, .next):not([data-variant=original]) .actions a + a {
+  border: 1px solid;
+}
+:is(.hero, .next):not([data-variant=original]) .actions a + a:hover {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  text-decoration: none;
+}
+.next[data-variant=cream] {
+  --section-button: var(--tc-red);
+  --section-line: color-mix(in srgb, var(--tc-blue) 40%, transparent);
+  --tc-next-decorative: var(--tc-blue);
+}
+.next:is([data-variant=red],[data-variant=blue]) {
+  --section-heading: var(--tc-paper);
+  --section-text: var(--tc-white);
+  --section-line: color-mix(in srgb, var(--tc-paper) 48%, transparent);
+  --section-accent: var(--tc-paper);
+  --section-button: var(--tc-paper);
+  --section-link: var(--tc-paper);
+  --tc-next-decorative: var(--tc-paper);
+}
+.next[data-variant=red] { --section-bg: var(--tc-red); }
+.next[data-variant=blue] { --section-bg: var(--tc-blue); }
+.next:not([data-variant=original]) .artNote { background: var(--section-bg); padding: 6px; }
+.next:not([data-variant=original]) .actions { gap: 14px; }
+.next:not([data-variant=original]) .actions a { font-weight: 700; }
+.next:not([data-variant=original]) .actions a + a { font-weight: 400; }
+.approach:not([data-variant=original]) { padding-top: 56px; margin-top: -40px; }
+.approach h2 em, .conversation h2 em { position: relative; display: inline-block; }
+.approach[data-variant=stamp] h2 em::after {
+  content: "";
+  position: absolute;
+  left: 105%;
+  bottom: 24%;
+  width: clamp(76px, 9vw, 128px);
+  aspect-ratio: 1;
+  background: url("./postmark.svg") center / contain no-repeat;
+  transform: rotate(-16deg);
+}
+.approach[data-variant=pencil] h2 em::after,
+.conversation[data-variant=letter] h2 em::after {
+  content: "";
+  position: absolute;
+  inset: 100% 0 auto;
+  height: 14px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 14' preserveAspectRatio='none'%3E%3Cpath d='M2 11Q116 -3 297 6Q142 2 48 13' stroke='%23B93625' fill='none' stroke-width='2'/%3E%3C/svg%3E") center / 100% 100%;
+}
+.conversation[data-variant=letter] h2 em {
+  font: italic 400 .91em/1.2 "Test Lora", Georgia, serif;
+  letter-spacing: -.035em;
+}
+.conversation[data-variant=letter] .actions a:first-child { font-weight: 700; min-height: 56px; }
+@media (max-width: 1100px) {
+  .hero[data-variant=spread] .reading { grid-template-columns: 1fr; gap: 28px; }
+  .hero[data-variant=spread] h1 { font-size: 7.8vw; }
+  .hero[data-variant=spread] .summary { justify-self: end; max-width: 540px; }
+  .hero[data-variant=spread] .shade { background: linear-gradient(0deg, #07192df7, #07192da8 64%, transparent); }
+  .hero[data-variant=left] .reading { transform: translateX(-10px); }
+}
+@media (max-width: 600px) {
+  .hero[data-variant=left] .reading { transform: translateX(-4px); }
+  .approach:not([data-variant=original]) { margin-top: -20px; }
+  .hero[data-variant=left] h1 { font-size: 10.5vw; }
+  .hero[data-variant=spread] h1 { font-size: 9.6vw; }
+  .hero:not([data-variant=original]) .actions { gap: 12px; }
+  .hero:not([data-variant=original]) .actions a { width: 100%; }
+  .conversation[data-variant=letter] h2 { margin-bottom: 12px; }
+}
