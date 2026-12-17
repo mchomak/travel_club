@@ -46,3 +46,18 @@ it("only accepts an existing local PDF with a PDF signature", () => {
     expect(validLocalPdf("/../valid.pdf", dir)).toBe(false);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+it("leads with Travel Design in each alternative and keeps open conditions", () => {
+  render(<Services />);
+  const first = () => screen.getAllByRole("article")[0];
+  expect(first()).toHaveTextContent("Travel Consult");
+  const summary = screen.getByText(/состав и тарифы/i);
+  fireEvent.click(summary);
+  for (const name of ["Фото", "Карты", "Гибрид"]) {
+    fireEvent.click(screen.getByRole("button", { name }));
+    expect(first()).toHaveTextContent("Travel Design");
+    expect(summary.closest("details")).toHaveAttribute("open");
+  }
+  fireEvent.click(screen.getByRole("button", { name: "Текущий" }));
+  expect(first()).toHaveTextContent("Travel Consult");
+});
