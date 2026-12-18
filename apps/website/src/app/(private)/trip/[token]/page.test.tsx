@@ -2,6 +2,33 @@ import { act, fireEvent, render, waitFor, within } from "@testing-library/react"
 import { afterEach, expect, test, vi } from "vitest";
 import Page from "./page";
 
+test("selecting a listed place centers it and reset restores the map", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
+    client_title: "Маршрут", start_date: "2028-03-01", end_date: "2028-03-01", participants: 2,
+    days: [{ date: "2028-03-01", items: [
+      { type: "activity", title: "Музей", map_place: { name: "Музей", latitude: 13.7, longitude: 100.5 } },
+      { type: "activity", title: "Парк", map_place: { name: "Парк", latitude: 13.8, longitude: 100.6 } },
+    ] }], general_items: [],
+  })));
+  const view = within(render(await Page({ params })).container);
+  fireEvent.click(view.getByRole("button", { name: "Практический план" }));
+  const marker = await view.findByRole("button", { name: "Выбрать место: Музей" });
+  const original = marker.getAttribute("transform");
+  fireEvent.click(view.getByRole("button", { name: "1: Музей" }));
+  await waitFor(() => expect(marker.getAttribute("transform")).toMatch(/^translate\(300 160\)$/));
+  fireEvent.click(view.getByRole("button", { name: "Вернуть исходный вид карты" }));
+  expect(marker.getAttribute("transform")).toBe(original);
+  fireEvent.click(view.getByRole("button", { name: "1: Музей" }));
+  await waitFor(() => expect(marker.getAttribute("transform")).toMatch(/^translate\(300 160\)$/));
+  fireEvent.click(view.getByRole("button", { name: "Вернуть исходный вид карты" }));
+  fireEvent.click(view.getByRole("button", { name: "Приблизить карту" }));
+  const manualView = marker.getAttribute("transform");
+  fireEvent.click(view.getByRole("button", { name: "1: Музей" }));
+  await waitFor(() => expect(marker.getAttribute("transform")).toMatch(/^translate\(300 160\)$/));
+  fireEvent.click(view.getByRole("button", { name: "Вернуть исходный вид карты" }));
+  expect(marker.getAttribute("transform")).toBe(manualView);
+});
+
 test("shows an overview map and keeps local transfers compact and expandable", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
     client_title: "Маршрут", start_date: "2028-03-01", end_date: "2028-03-01", participants: 2,

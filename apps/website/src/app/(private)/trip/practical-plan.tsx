@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Bus, Car, ChevronDown, CircleHelp, ExternalLink, FileText, Footprints, Hotel, Info, List, Plane, Shield, Ship, Sparkles, TrainFront, type LucideIcon } from "lucide-react";
+import { Bus, Car, ChevronDown, CircleHelp, ExternalLink, FileText, Footprints, Hotel, Info, List, Plane, RotateCcw, Shield, Ship, Sparkles, TrainFront, type LucideIcon } from "lucide-react";
 import { date, localTime, schedule, transportRoute, type PublicDay, type PublicItem, type PublicItinerary, type PublicPlace } from "./trip-itinerary";
 import s from "./trip.module.css";
 
@@ -176,10 +176,10 @@ function world(place: PublicPlace, zoom: number) {
   return { x: (place.longitude + 180) / 360 * size, y: (1 - Math.asinh(Math.tan(lat)) / Math.PI) / 2 * size };
 }
 
-function MapCanvas({ points, selected, select, overview = false }: { points: Point[]; selected: PublicItem | null; select: (item: PublicItem) => void; overview?: boolean }) {
-  const [adjust, setAdjust] = useState(0);
+function MapCanvas({ points, selected, select, overview = false, focus }: { points: Point[]; selected: PublicItem | null; select: (item: PublicItem) => void; overview?: boolean; focus?: { point: PublicPlace } | null }) {
+  const [view, setView] = useState({ adjust: 0, x: 0, y: 0 });
+  const previousView = useRef<typeof view | null>(null);
   const [tilesFailed, setTilesFailed] = useState(false);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
   const drag = useRef<{ x: number; y: number } | null>(null);
   // Fit the points in a fixed coordinate viewport; SVG and tiles scale together.
   const bounds = points.map(p => world(p, 0));
@@ -187,7 +187,20 @@ function MapCanvas({ points, selected, select, overview = false }: { points: Poi
   const width = Math.max(...bounds.map(p => p.x)) - Math.min(...bounds.map(p => p.x));
   const height = Math.max(...bounds.map(p => p.y)) - Math.min(...bounds.map(p => p.y));
   const fit = Math.min(14, Math.max(1, Math.floor(Math.log2(Math.min(520 / Math.max(width, 0.01), 260 / Math.max(height, 0.01))))));
-  const zoom = Math.max(1, Math.min(16, fit + adjust));
+  const zoom = Math.max(1, Math.min(16, fit + view.adjust));
+  const centerX = (Math.min(...bounds.map(p => p.x)) + Math.max(...bounds.map(p => p.x))) / 2;
+  const centerY = (Math.min(...bounds.map(p => p.y)) + Math.max(...bounds.map(p => p.y))) / 2;
+  useEffect(() => {
+    if (!focus) return;
+    let active = true;
+    const targetZoom = Math.min(15, Math.max(14, fit + 1));
+    const target = world(focus.point, targetZoom);
+    queueMicrotask(() => { if (active) setView(value => {
+      previousView.current ??= value;
+      return { adjust: targetZoom - fit, x: centerX * 2 ** targetZoom - target.x, y: centerY * 2 ** targetZoom - target.y };
+    }); });
+    return () => { active = false; };
+  }, [focus, fit, centerX, centerY]);
   const projected = points.map(p => world(p, zoom));
   const overviewGroups: Point[][] = [];
   if (overview) {
@@ -199,7 +212,7 @@ function MapCanvas({ points, selected, select, overview = false }: { points: Poi
   }
   const cx = (Math.min(...projected.map(p => p.x)) + Math.max(...projected.map(p => p.x))) / 2;
   const cy = (Math.min(...projected.map(p => p.y)) + Math.max(...projected.map(p => p.y))) / 2;
-  const left = cx - 300 - pan.x, top = cy - 160 - pan.y;
+  const left = cx - 300 - view.x, top = cy - 160 - view.y;
   const [tileView, setTileView] = useState({ zoom, left, top });
   useEffect(() => {
     const timer = setTimeout(() => setTileView({ zoom, left, top }), 180);
@@ -229,7 +242,7 @@ function MapCanvas({ points, selected, select, overview = false }: { points: Poi
       const dx = (next.x - previous.x) * 600 / width;
       const dy = (next.y - previous.y) * 600 / width;
       drag.current = next;
-      setPan(value => ({ x: value.x + dx, y: value.y + dy }));
+      setView(value => ({ ...value, x: value.x + dx, y: value.y + dy }));
     }} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }}>
       {projected.some(p => p.x !== projected[0].x || p.y !== projected[0].y) && <polyline points={projected.filter((p, i) => i === 0 || p.x !== projected[i - 1].x || p.y !== projected[i - 1].y).map(p => `${p.x - left},${p.y - top}`).join(" ")} fill="none" stroke="var(--tc-blue)" strokeWidth="3" strokeDasharray="6 4" />}
       {(overview ? overviewGroups.map((visits, index) => [String(index), visits] as const) : [...places]).map(([key, visits]) => {
@@ -247,7 +260,8 @@ function MapCanvas({ points, selected, select, overview = false }: { points: Poi
         </g>;
       })}
     </svg>
-    <div className={s.mapZoom}><button type="button" aria-label="Приблизить карту" onClick={() => setAdjust(value => Math.min(16 - fit, value + 1))} disabled={zoom === 16}>+</button><button type="button" aria-label="Отдалить карту" onClick={() => setAdjust(value => Math.max(1 - fit, value - 1))} disabled={zoom === 1}>−</button></div>
+    <div className={s.mapZoom}><button type="button" aria-label="Приблизить карту" onClick={() => setView(value => ({ ...value, adjust: Math.min(16 - fit, value.adjust + 1) }))} disabled={zoom === 16}>+</button><button type="button" aria-label="Отдалить карту" onClick={() => setView(value => ({ ...value, adjust: Math.max(1 - fit, value.adjust - 1) }))} disabled={zoom === 1}>−</button></div>
+    {!overview && <button type="button" className={s.mapReset} aria-label="Вернуть исходный вид карты" title="Вернуть исходный вид карты" onClick={() => { const next = previousView.current ?? { adjust: 0, x: 0, y: 0 }; previousView.current = null; setView(next); }}><RotateCcw aria-hidden="true" /></button>}
     {tilesFailed && <p className={s.tileError} role="status">Подложка карты недоступна. Точки и прямые линии показаны схематично; откройте место в Google Maps.</p>}
     <a className={s.attribution} href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>
   </div>;
@@ -269,6 +283,7 @@ function DayMap({ points, selected, select, regions, region, setRegion }: {
   setRegion: (region: number) => void;
 }) {
   const [near, setNear] = useState(false);
+  const [focus, setFocus] = useState<{ point: Point } | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const element = ref.current;
@@ -288,16 +303,16 @@ function DayMap({ points, selected, select, regions, region, setRegion }: {
     <div className={s.stickyMap}>
       <h4 className={s.mapTitle}>Карта дня</h4>
       {regions.length > 1 && <div className={s.mapRegions} role="group" aria-label="Часть маршрута">
-        {regions.map(({ label }, index) => <button type="button" key={index} aria-pressed={region === index} onClick={() => setRegion(index)}>{regions.filter(part => part.label === label).length > 1 ? `${label} · ${index + 1}` : label}</button>)}
-        <button type="button" aria-pressed={region === -1} onClick={() => setRegion(-1)}>Весь день</button>
+        {regions.map(({ label }, index) => <button type="button" key={index} aria-pressed={region === index} onClick={() => { setFocus(null); setRegion(index); }}>{regions.filter(part => part.label === label).length > 1 ? `${label} · ${index + 1}` : label}</button>)}
+        <button type="button" aria-pressed={region === -1} onClick={() => { setFocus(null); setRegion(-1); }}>Весь день</button>
       </div>}
-      <div className={s.mapViewport}>{near && <MapCanvas key={region} points={shown} selected={selected} select={select} />}</div>
+      <div className={s.mapViewport}>{near && <MapCanvas key={region} points={shown} selected={selected} select={select} focus={focus && shown.some(point => point.number === focus.point.number && point.source === focus.point.source) ? focus : null} />}</div>
       <p className={s.mapCaption}>Прямые линии показывают порядок мест, а не дороги или время в пути.</p>
     </div>
     <ol className={s.legend}>{[...groupPlaces(points)].map(([key, visits]) => {
       const point = visits[0];
       return <li key={key}>
-        <div className={s.placeRow}><div className={s.visitNumbers}>{visits.map(visit => <button type="button" key={visit.number} aria-label={`${visit.number}: ${visit.source.title}`} aria-pressed={selected === visit.source} onClick={() => select(visit.source, visit)}>{visit.number}</button>)}</div><span>{point.name}</span></div>
+        <div className={s.placeRow}><div className={s.visitNumbers}>{visits.map(visit => <button type="button" key={visit.number} aria-label={`${visit.number}: ${visit.source.title}`} aria-pressed={selected === visit.source} onClick={() => { setFocus({ point: visit }); select(visit.source, visit); }}>{visit.number}</button>)}</div><span>{point.name}</span></div>
         <a href={`https://www.google.com/maps/search/?api=1&query=${point.latitude}%2C${point.longitude}`} target="_blank" rel="noopener noreferrer" aria-label={`Открыть ${point.name} в Google Maps`} title="Открыть в Google Maps"><ExternalLink size={17} aria-hidden="true" /></a>
       </li>;
     })}</ol>
