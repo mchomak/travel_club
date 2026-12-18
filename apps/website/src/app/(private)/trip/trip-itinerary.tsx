@@ -6,7 +6,7 @@ import { ArrowDown, ArrowUp, BookOpen, CalendarDays, Map, MapPin, UsersRound } f
 import photos from "@shared/trip-photos.json";
 import { PrintButton } from "./print-button";
 import s from "./trip.module.css";
-import { firstMapDay, PracticalPlan, TripResources } from "./practical-plan";
+import { firstMapDay, PracticalPlan, TripOverviewMap, TripResources } from "./practical-plan";
 
 export interface PublicPlace { name: string; latitude: number; longitude: number }
 export interface PublicItem {
@@ -270,9 +270,10 @@ export function TripItinerary({ trip, photoBase, overviewMapSrc }: { trip: Publi
       </div>
       {hasGeography && <div className={s.geography}>
         <h3>География путешествия</h3>
-        {countries.length > 0 && <p className={s.countries}>{countries.join(places.length ? " · " : " — ")}</p>}
-        {places.length > 0 && <p className={s.destinations}>{places.join(" — ")}</p>}
+        {mapDay === null && !overviewMap && countries.length > 0 && <p className={s.countries}>{countries.join(places.length ? " · " : " — ")}</p>}
+        {mapDay === null && !overviewMap && places.length > 0 && <p className={s.destinations}>{places.join(" — ")}</p>}
         {overviewMap && <OverviewMap map={overviewMap} src={overviewMapSrc} onError={() => setMapFailed(true)} />}
+        {!overviewMap && mapDay !== null && <TripOverviewMap trip={trip} />}
         {mapDay !== null && <button type="button" className={s.textAction} onClick={() => { mapRequested.current = true; setMode("practical"); }}><MapPin aria-hidden="true" />Подробная карта</button>}
       </div>}
     </section>

@@ -5,7 +5,69 @@ import { Bus, Car, ChevronDown, CircleHelp, ExternalLink, FileText, Footprints, 
 import { date, localTime, schedule, transportRoute, type PublicDay, type PublicItem, type PublicItinerary, type PublicPlace } from "./trip-itinerary";
 import s from "./trip.module.css";
 
-type Point = PublicPlace & { number: number; item: number | null; source: PublicItem };
+type Point = PublicPlace & { number: number; item: number | null; source: PublicItem; endpoint: "start" | "end" };
+
+const compactTransfer = (item: PublicItem) => item.type === "transfer" && ["car", "taxi", "bus"].includes(item.subtype ?? "");
+
+const normalized = (value: string) => value.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
+const placeKey = (point: PublicPlace) => JSON.stringify([point.latitude, point.longitude, normalized(point.name)]);
+
+function groupPlaces(points: Point[]) {
+  const groups = new Map<string, Point[]>();
+  for (const point of points) {
+    const key = placeKey(point);
+    const group = groups.get(key);
+    if (group) group.push(point);
+    else groups.set(key, [point]);
+  }
+  return groups;
+}
+
+function dayRegions(points: Point[], day: PublicDay) {
+  const regions: { label: string; points: Point[] }[] = [{ label: "", points: [] }];
+  const departures = new Map<Point["source"], Point>();
+  let usedDayLabels = false;
+  const dayLabels = day.city?.split("/").map(city => city.trim()).filter(Boolean);
+  for (const point of points) {
+    const { source, endpoint } = point;
+    if (!["flight", "train_bus", "transfer", "rental"].includes(source.type)) {
+      regions.at(-1)!.points.push(point);
+      continue;
+    }
+    const from = source.departure_city?.trim();
+    const to = source.arrival_city?.trim();
+    const departure = departures.get(source);
+    if (endpoint === "start") departures.set(source, point);
+    if (endpoint === "end" && departure && (from && to
+      ? normalized(from) !== normalized(to)
+      : isWideTransfer(departure, point))) {
+      const useDayLabels = dayLabels?.length === 2 && regions.length === 1 && !from && !to;
+      usedDayLabels ||= useDayLabels;
+      regions.at(-1)!.label ||= from || (useDayLabels ? dayLabels[0] : departure.name);
+      regions.push({ label: to || (useDayLabels ? dayLabels[1] : point.name), points: [] });
+    }
+    regions.at(-1)!.points.push(point);
+  }
+  if (usedDayLabels && regions.length > 2) {
+    regions[0].label = regions[0].points.findLast(point => point.endpoint === "start")?.name ?? regions[0].label;
+    regions[1].label = regions[1].points[0].name;
+  }
+  return regions;
+}
+
+function isWideTransfer(from: Point, to: Point) {
+  const start = world(from, 10);
+  const end = world(to, 10);
+  // A trip spanning the whole map at a city-scale zoom needs a local view on either end.
+  const wide = Math.abs(start.x - end.x) > 520 || Math.abs(start.y - end.y) > 260;
+  if (!wide) return false;
+  if (from.source.type === "flight" || from.source.type === "train_bus") return true;
+  const minutes = (value: string | null) => {
+    const [hours, mins] = (value ?? "").split(":").map(Number);
+    return hours * 60 + mins;
+  };
+  return from.source.subtype !== "walk" && minutes(from.source.end_time) - minutes(from.source.start_time) >= 120;
+}
 
 function validPlace(place: PublicPlace | null | undefined): place is PublicPlace {
   return !!place && Number.isFinite(place.latitude) && Number.isFinite(place.longitude) && Math.abs(place.latitude) <= 90 && Math.abs(place.longitude) <= 180;
@@ -18,28 +80,30 @@ function reliableEndDate(item: PublicItem) {
 }
 
 function pointsFor(day: PublicDay, days: PublicDay[]): Point[] {
-  const entries: { place: PublicPlace; item: number | null; time: string; order: number; source: PublicItem }[] = [];
-  const add = (place: PublicPlace | null | undefined, item: number | null, time: string, order: number, source: PublicItem) => {
+  const entries: { place: PublicPlace; item: number | null; time: string; order: number; source: PublicItem; endpoint: Point["endpoint"] }[] = [];
+  const add = (place: PublicPlace | null | undefined, item: number | null, time: string, order: number, source: PublicItem, endpoint: Point["endpoint"]) => {
       if (validPlace(place)) {
-        entries.push({ place, item, time, order, source });
+        entries.push({ place, item, time, order, source, endpoint });
       }
   };
   days.forEach(source => {
     if (source.date === day.date) return;
     source.items.forEach(item => {
-      if (item.end_date === day.date) add(item.map_end_place, null, item.end_time || "99:99", -1, item);
+      if (compactTransfer(item)) return;
+      if (item.end_date === day.date) add(item.map_end_place, null, item.end_time || "99:99", -1, item, "end");
     });
   });
   day.items.forEach((item, index) => {
+    if (compactTransfer(item)) return;
     const start = item.start_time || (item.check_in === day.date ? item.check_in_time : item.check_out_time) || "99:99";
-    add(item.map_place, index, start, index * 2, item);
+    add(item.map_place, index, start, index * 2, item, "start");
     if (!item.end_date || item.end_date === day.date) {
       const end = item.end_time && item.end_time > start ? item.end_time : start;
-      add(item.map_end_place, index, end, index * 2 + 1, item);
+      add(item.map_end_place, index, end, index * 2 + 1, item, "end");
     }
   });
   entries.sort((a, b) => a.time.localeCompare(b.time) || a.order - b.order);
-  return entries.map((entry, index) => ({ ...entry.place, item: entry.item, source: entry.source, number: index + 1 }));
+  return entries.map((entry, index) => ({ ...entry.place, item: entry.item, source: entry.source, endpoint: entry.endpoint, number: index + 1 }));
 }
 
 export function firstMapDay(trip: PublicItinerary): number | null {
@@ -112,25 +176,40 @@ function world(place: PublicPlace, zoom: number) {
   return { x: (place.longitude + 180) / 360 * size, y: (1 - Math.asinh(Math.tan(lat)) / Math.PI) / 2 * size };
 }
 
-function MapCanvas({ points, selected, select }: { points: Point[]; selected: PublicItem | null; select: (item: PublicItem) => void }) {
+function MapCanvas({ points, selected, select, overview = false }: { points: Point[]; selected: PublicItem | null; select: (item: PublicItem) => void; overview?: boolean }) {
   const [adjust, setAdjust] = useState(0);
   const [tilesFailed, setTilesFailed] = useState(false);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const drag = useRef<{ x: number; y: number } | null>(null);
   // Fit the points in a fixed coordinate viewport; SVG and tiles scale together.
   const bounds = points.map(p => world(p, 0));
+  const places = groupPlaces(points);
   const width = Math.max(...bounds.map(p => p.x)) - Math.min(...bounds.map(p => p.x));
   const height = Math.max(...bounds.map(p => p.y)) - Math.min(...bounds.map(p => p.y));
   const fit = Math.min(14, Math.max(1, Math.floor(Math.log2(Math.min(520 / Math.max(width, 0.01), 260 / Math.max(height, 0.01))))));
   const zoom = Math.max(1, Math.min(16, fit + adjust));
   const projected = points.map(p => world(p, zoom));
+  const overviewGroups: Point[][] = [];
+  if (overview) {
+    for (const point of points) {
+      const position = world(point, zoom);
+      const group = overviewGroups.find(visits => { const first = world(visits[0], zoom); return Math.hypot(first.x - position.x, first.y - position.y) < 55; });
+      if (group) group.push(point); else overviewGroups.push([point]);
+    }
+  }
   const cx = (Math.min(...projected.map(p => p.x)) + Math.max(...projected.map(p => p.x))) / 2;
   const cy = (Math.min(...projected.map(p => p.y)) + Math.max(...projected.map(p => p.y))) / 2;
   const left = cx - 300 - pan.x, top = cy - 160 - pan.y;
+  const [tileView, setTileView] = useState({ zoom, left, top });
+  useEffect(() => {
+    const timer = setTimeout(() => setTileView({ zoom, left, top }), 180);
+    return () => clearTimeout(timer);
+  }, [zoom, left, top]);
+  const tileScale = 2 ** (zoom - tileView.zoom);
   const tiles = [];
-  const count = 2 ** zoom;
-  for (let x = Math.floor(left / 256); x <= Math.floor((left + 600) / 256); x++) {
-    for (let y = Math.floor(top / 256); y <= Math.floor((top + 320) / 256); y++) {
+  const count = 2 ** tileView.zoom;
+  for (let x = Math.floor(tileView.left / 256); x < Math.ceil((tileView.left + 600) / 256); x++) {
+    for (let y = Math.floor(tileView.top / 256); y < Math.ceil((tileView.top + 320) / 256); y++) {
       if (y >= 0 && y < count) tiles.push({ x, y, wrapped: ((x % count) + count) % count });
     }
   }
@@ -139,24 +218,58 @@ function MapCanvas({ points, selected, select }: { points: Point[]; selected: Pu
       {tiles.map(tile =>
         // External map tiles must bypass Next image optimization and send only the site origin.
         // eslint-disable-next-line @next/next/no-img-element
-        <img key={`${tile.x}-${tile.y}`} alt="" referrerPolicy="origin" src={`https://tile.openstreetmap.org/${zoom}/${tile.wrapped}/${tile.y}.png`} style={{ left: `${(tile.x * 256 - left) / 6}%`, top: `${(tile.y * 256 - top) / 3.2}%`, width: `${256 / 6}%`, height: `${256 / 3.2}%` }} onError={() => setTilesFailed(true)} />)}
+        <img key={`${tileView.zoom}-${tile.x}-${tile.y}`} alt="" referrerPolicy="origin" src={`https://tile.openstreetmap.org/${tileView.zoom}/${tile.wrapped}/${tile.y}.png`} style={{ left: `${(tile.x * 256 * tileScale - left) / 6}%`, top: `${(tile.y * 256 * tileScale - top) / 3.2}%`, width: `${256 * tileScale / 6}%`, height: `${256 * tileScale / 3.2}%` }} onError={() => setTilesFailed(true)} />)}
     </div>
-    <svg viewBox="0 0 600 320" role="img" aria-label="Карта мест дня" onPointerDown={event => { if (event.target !== event.currentTarget && (event.target as Element).closest("[role=button]")) return; drag.current = { x: event.clientX, y: event.clientY }; event.currentTarget.setPointerCapture(event.pointerId); }} onPointerMove={event => { if (!drag.current) return; const scale = 600 / event.currentTarget.getBoundingClientRect().width; setPan(value => ({ x: value.x + (event.clientX - drag.current!.x) * scale, y: value.y + (event.clientY - drag.current!.y) * scale })); drag.current = { x: event.clientX, y: event.clientY }; }} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }}>
-      {projected.length > 1 && <polyline points={projected.map(p => `${p.x - left},${p.y - top}`).join(" ")} fill="none" stroke="var(--tc-blue)" strokeWidth="3" strokeDasharray="6 4" />}
-      {projected.map((p, i) => <g key={i} transform={`translate(${p.x - left} ${p.y - top})`} role="button" tabIndex={0} aria-label={`Выбрать место: ${points[i].name}`} aria-pressed={selected === points[i].source} onClick={() => select(points[i].source)} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); select(points[i].source); } }}>
-        <circle r={selected === points[i].source ? "23" : "20"} fill="var(--tc-blue)" stroke="white" strokeWidth={selected === points[i].source ? "5" : "2"} /><text textAnchor="middle" dominantBaseline="central" fill="white" fontSize="14" fontWeight="bold">{i + 1}</text>
-      </g>)}
+    <svg viewBox="0 0 600 320" role="img" aria-label={overview ? "Обзорная карта поездки" : "Карта мест дня"} onPointerDown={event => { if (event.target !== event.currentTarget && (event.target as Element).closest("[role=button]")) return; drag.current = { x: event.clientX, y: event.clientY }; event.currentTarget.setPointerCapture(event.pointerId); }} onPointerMove={event => {
+      const previous = drag.current;
+      if (!previous) return;
+      const width = event.currentTarget.getBoundingClientRect().width;
+      if (!width) return;
+      const next = { x: event.clientX, y: event.clientY };
+      const dx = (next.x - previous.x) * 600 / width;
+      const dy = (next.y - previous.y) * 600 / width;
+      drag.current = next;
+      setPan(value => ({ x: value.x + dx, y: value.y + dy }));
+    }} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }}>
+      {projected.some(p => p.x !== projected[0].x || p.y !== projected[0].y) && <polyline points={projected.filter((p, i) => i === 0 || p.x !== projected[i - 1].x || p.y !== projected[i - 1].y).map(p => `${p.x - left},${p.y - top}`).join(" ")} fill="none" stroke="var(--tc-blue)" strokeWidth="3" strokeDasharray="6 4" />}
+      {(overview ? overviewGroups.map((visits, index) => [String(index), visits] as const) : [...places]).map(([key, visits]) => {
+        const first = visits[0];
+        const active = visits.findIndex(visit => visit.source === selected);
+        const events = [...new Set(visits.map(visit => visit.source))];
+        const choose = () => select(events[(events.findIndex(item => item === selected) + 1) % events.length]);
+        const point = world(first, zoom);
+        const numbers = visits.map(visit => visit.number).join("·");
+        const label = overview ? String(visits.length) : numbers.length <= 8 ? numbers : `${visits[Math.max(active, 0)].number}…`;
+        const width = Math.max(40, label.length * 9 + 16);
+        return <g key={key} transform={`translate(${point.x - left} ${point.y - top})`} role="button" tabIndex={0} aria-label={`Выбрать место: ${first.name}`} aria-pressed={active >= 0} onClick={choose} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); choose(); } }}>
+          <rect x={-width / 2} y={-20} width={width} height={40} rx={20} fill="var(--tc-blue)" stroke="white" strokeWidth={active >= 0 ? 5 : 2} />
+          <text textAnchor="middle" dominantBaseline="central" fill="white" fontSize="14" fontWeight="bold">{label}</text>
+        </g>;
+      })}
     </svg>
-    <div className={s.mapZoom}><button type="button" aria-label="Приблизить карту" onClick={() => setAdjust(zoom + 1 - fit)} disabled={zoom === 16}>+</button><button type="button" aria-label="Отдалить карту" onClick={() => setAdjust(zoom - 1 - fit)} disabled={zoom === 1}>−</button></div>
+    <div className={s.mapZoom}><button type="button" aria-label="Приблизить карту" onClick={() => setAdjust(value => Math.min(16 - fit, value + 1))} disabled={zoom === 16}>+</button><button type="button" aria-label="Отдалить карту" onClick={() => setAdjust(value => Math.max(1 - fit, value - 1))} disabled={zoom === 1}>−</button></div>
     {tilesFailed && <p className={s.tileError} role="status">Подложка карты недоступна. Точки и прямые линии показаны схематично; откройте место в Google Maps.</p>}
     <a className={s.attribution} href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>
   </div>;
 }
 
-function DayMap({ points, selected, select }: { points: Point[]; selected: PublicItem | null; select: (item: PublicItem) => void }) {
+export function TripOverviewMap({ trip }: { trip: PublicItinerary }) {
+  const [selected, setSelected] = useState<PublicItem | null>(null);
+  const points = trip.days.flatMap(day => pointsFor(day, trip.days)).map((point, index) => ({ ...point, number: index + 1 }));
+  if (!points.length) return null;
+  return <div className={s.overviewMap}><MapCanvas points={points} selected={selected} select={setSelected} overview /><p className={s.mapCaption}>Числа показывают количество посещений в области. Прямые линии обозначают последовательность мест, а не дороги.</p></div>;
+}
+
+function DayMap({ points, selected, select, regions, region, setRegion }: {
+  points: Point[];
+  selected: PublicItem | null;
+  select: (item: PublicItem, point?: Point) => void;
+  regions: ReturnType<typeof dayRegions>;
+  region: number;
+  setRegion: (region: number) => void;
+}) {
   const [near, setNear] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  const [notice, setNotice] = useState("");
   useEffect(() => {
     const element = ref.current;
     if (!element) return;
@@ -169,21 +282,25 @@ function DayMap({ points, selected, select }: { points: Point[]; selected: Publi
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  async function copy(point: Point) {
-    const link = `https://www.google.com/maps/search/?api=1&query=${point.latitude}%2C${point.longitude}`;
-    try { await navigator.clipboard.writeText(link); setNotice(`Ссылка на «${point.name}» скопирована.`); }
-    catch { setNotice("Не удалось скопировать ссылку. Откройте место по ссылке рядом."); }
-  }
   if (!points.length) return <div><h4 className={s.mapTitle}>Карта дня</h4><p className={s.mapEmpty}>Для этого дня пока нет мест с координатами.</p></div>;
+  const shown = regions[region]?.points ?? points;
   return <div ref={ref}>
-    <h4 className={s.mapTitle}>Карта дня</h4>
-    {near && <MapCanvas points={points} selected={selected} select={select} />}
-    <p className={s.mapCaption}>Прямые линии показывают порядок мест, а не дороги или время в пути.</p>
-    <ol className={s.legend}>{points.map(point => <li key={point.number}>
-      <button type="button" onClick={() => copy(point)} aria-label={`Скопировать ссылку: ${point.name}`}><span>{point.number}</span>{point.name}</button>
-      <a href={`https://www.google.com/maps/search/?api=1&query=${point.latitude}%2C${point.longitude}`} target="_blank" rel="noopener noreferrer" aria-label={`Открыть ${point.name} в Google Maps`}>Открыть</a>
-    </li>)}</ol>
-    <p className={s.mapNotice} role="status">{notice}</p>
+    <div className={s.stickyMap}>
+      <h4 className={s.mapTitle}>Карта дня</h4>
+      {regions.length > 1 && <div className={s.mapRegions} role="group" aria-label="Часть маршрута">
+        {regions.map(({ label }, index) => <button type="button" key={index} aria-pressed={region === index} onClick={() => setRegion(index)}>{regions.filter(part => part.label === label).length > 1 ? `${label} · ${index + 1}` : label}</button>)}
+        <button type="button" aria-pressed={region === -1} onClick={() => setRegion(-1)}>Весь день</button>
+      </div>}
+      <div className={s.mapViewport}>{near && <MapCanvas key={region} points={shown} selected={selected} select={select} />}</div>
+      <p className={s.mapCaption}>Прямые линии показывают порядок мест, а не дороги или время в пути.</p>
+    </div>
+    <ol className={s.legend}>{[...groupPlaces(points)].map(([key, visits]) => {
+      const point = visits[0];
+      return <li key={key}>
+        <div className={s.placeRow}><div className={s.visitNumbers}>{visits.map(visit => <button type="button" key={visit.number} aria-label={`${visit.number}: ${visit.source.title}`} aria-pressed={selected === visit.source} onClick={() => select(visit.source, visit)}>{visit.number}</button>)}</div><span>{point.name}</span></div>
+        <a href={`https://www.google.com/maps/search/?api=1&query=${point.latitude}%2C${point.longitude}`} target="_blank" rel="noopener noreferrer" aria-label={`Открыть ${point.name} в Google Maps`} title="Открыть в Google Maps"><ExternalLink size={17} aria-hidden="true" /></a>
+      </li>;
+    })}</ol>
   </div>;
 }
 
@@ -201,6 +318,8 @@ function practicalTimes(item: PublicItem, day?: string) {
 }
 
 function Event({ item, day, numbers, places, showPlaces = false, selected = false, select }: { item: PublicItem; day?: string; numbers: number[]; places: PublicPlace[]; showPlaces?: boolean; selected?: boolean; select?: () => void }) {
+  const [expanded, setExpanded] = useState(false);
+  const compact = compactTransfer(item);
   const [start, end] = practicalTimes(item, day);
   const route = transportRoute(item);
   const external = safeUrl(item.external_url);
@@ -218,11 +337,16 @@ function Event({ item, day, numbers, places, showPlaces = false, selected = fals
   const movement = minutes !== null && (item.movement?.mode === "walk" || item.movement?.mode === "drive") ? `${item.movement.mode === "walk" ? "Пешком" : "На автомобиле"} · ${minutes >= 60 ? `${Math.floor(minutes / 60)} ч${minutes % 60 ? ` ${minutes % 60} мин` : ""}` : `${minutes} мин`}` : null;
   const stageCount = item.stages?.length ?? 0;
   const stageForm = new Intl.PluralRules("ru-RU").select(stageCount);
-  return <li className={s.practicalEvent} data-selected={selected} data-flight={item.type === "flight"} data-offsets={hasOffsets(item)}>
-    <div className={s.eventTime}>{item.type !== "flight" && start && <span><span className={s.visuallyHidden}>{item.type === "hotel" ? item.check_in === day ? "Заезд: " : "Выезд: " : "Начало: "}</span>{start}{end && !hasOffsets(item) && (!item.end_date || item.end_date === day) && <>–{end}</>}</span>}{item.type !== "flight" && end && (!start || hasOffsets(item) || (item.end_date && item.end_date !== day)) && <span className={start ? s.eventEndTime : undefined}><span className={s.visuallyHidden}>Окончание: </span>{end}</span>}</div><div className={s.eventAxis} aria-hidden="true" />
-    <div className={s.eventContent}><div className={s.eventHeading}><h4>{select ? <button type="button" className={s.eventSelect} aria-label={`Выбрать событие: ${item.title}`} aria-pressed={selected} onClick={select}>{item.title}</button> : item.title}</h4>
+  const clockMinutes = (value: string | null) => value ? Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5)) : null;
+  const startMinutes = clockMinutes(item.start_time), endMinutes = clockMinutes(item.end_time);
+  const elapsed = startMinutes != null && endMinutes != null && (!item.end_date || item.end_date === day) && endMinutes >= startMinutes && item.departure_utc_offset_minutes === item.arrival_utc_offset_minutes ? endMinutes - startMinutes : null;
+  return <li className={s.practicalEvent} data-selected={selected} data-flight={item.type === "flight"} data-offsets={hasOffsets(item)} data-compact={compact} onClick={event => { if (!compact && select && !(event.target as Element).closest("button, a, summary, details")) select(); }}>
+    <div className={s.eventTime}>{!compact && item.type !== "flight" && start && <span><span className={s.visuallyHidden}>{item.type === "hotel" ? item.check_in === day ? "Заезд: " : "Выезд: " : "Начало: "}</span>{start}{end && !hasOffsets(item) && (!item.end_date || item.end_date === day) && <>–{end}</>}</span>}{!compact && item.type !== "flight" && end && (!start || hasOffsets(item) || (item.end_date && item.end_date !== day)) && <span className={start ? s.eventEndTime : undefined}><span className={s.visuallyHidden}>Окончание: </span>{end}</span>}</div><div className={s.eventAxis} aria-hidden="true" />
+    <div className={s.eventContent}>
+      {compact && <button type="button" className={s.compactTransfer} aria-expanded={expanded} onClick={() => setExpanded(value => !value)}><span className={s.compactLabel}><span className={s.compactIcon}>{ModeIcon && <ModeIcon aria-hidden="true" />}</span><span className={s.compactTitle}>{/^групповой трансфер(?=\s|$)/iu.test(item.title) ? "Групповой трансфер" : item.title}</span></span><span className={s.compactRoute}><b>{start || "—"}</b><span>{elapsed != null && <small>{elapsed >= 60 ? `${Math.floor(elapsed / 60)} ч ${elapsed % 60 ? `${elapsed % 60} мин` : ""}` : `${elapsed} мин`}</small>}<span aria-hidden="true">⟶</span></span><b>{end || "—"}</b></span><ChevronDown aria-hidden="true" /></button>}
+      <div hidden={compact && !expanded} className={compact ? s.compactDetails : undefined}><div className={s.eventHeading}><h4>{select && !compact ? <button type="button" className={s.eventSelect} aria-label={`Выбрать событие: ${item.title}`} aria-pressed={selected} onClick={select}>{item.title}</button> : item.title}</h4>
       <div className={s.eventNumbers}>{numbers.map(number => <span key={number}>{number}</span>)}</div>
-      {(mode && ModeIcon || movement) && <div className={s.transportIcons}>{mode && ModeIcon && <span aria-label={mode} title={mode}><ModeIcon aria-hidden="true" /></span>}{movement && <span aria-label={movement} title={movement}>{item.movement?.mode === "walk" ? <Footprints aria-hidden="true" /> : <Car aria-hidden="true" />}{movement.split(" · ")[1]}</span>}</div>}</div>
+      {!compact && (mode && ModeIcon || movement) && <div className={s.transportIcons}>{mode && ModeIcon && <span aria-label={mode} title={mode}><ModeIcon aria-hidden="true" /></span>}{movement && <span aria-label={movement} title={movement}>{item.movement?.mode === "walk" ? <Footprints aria-hidden="true" /> : <Car aria-hidden="true" />}{movement.split(" · ")[1]}</span>}</div>}</div>
       {item.type === "hotel" && (item.check_in || item.check_out) && <p>{schedule(item, day)}</p>}
       {item.type === "flight" ? <div className={s.flightRoute}>
         <div><b>{item.departure_city || "Отправление"}</b>{day && <span>{date(day)}</span>}{item.start_time && <span>{compactTime(item.start_time, item.departure_utc_offset_minutes)}</span>}</div>
@@ -236,13 +360,13 @@ function Event({ item, day, numbers, places, showPlaces = false, selected = fals
         {(stage.start_time || stage.end_time) && <p className={s.stageTime}>{[localTime(stage.start_time, null), localTime(stage.end_time, null)].filter(Boolean).join(" — ")}</p>}
         {stage.notes ? <details className={s.stageNote}><summary><strong>{stage.title}</strong><ChevronDown aria-hidden="true" /></summary><p>{stage.notes}</p></details> : <strong>{stage.title}</strong>}
       </li>)}</ol></details>}
-      {((mapLink && !numbers.length && !hasPlaceLinks) || link || bookingLink) && <div className={s.eventLinks}>
-        {mapLink && !numbers.length && !hasPlaceLinks && <a href={mapLink} target="_blank" rel="noopener noreferrer">Карта ↗</a>}
+      {((!compact && mapLink && !numbers.length && !hasPlaceLinks) || link || bookingLink) && <div className={s.eventLinks}>
+        {!compact && mapLink && !numbers.length && !hasPlaceLinks && <a href={mapLink} target="_blank" rel="noopener noreferrer">Карта ↗</a>}
         {link && <a href={link} target="_blank" rel="noopener noreferrer">Открыть ресурс ↗</a>}
         {bookingLink && <a href={bookingLink} target="_blank" rel="noopener noreferrer">Бронирование / оплата ↗</a>}
       </div>}
       {showPlaces && [item.map_place, item.map_end_place].filter(validPlace).map((place, index) => <p key={index}><a href={`https://www.google.com/maps/search/?api=1&query=${place.latitude}%2C${place.longitude}`} target="_blank" rel="noopener noreferrer" aria-label={`Открыть ${place.name} в Google Maps`}>{place.name} · Google Maps ↗</a></p>)}
-    </div>
+    </div></div>
   </li>;
 }
 
@@ -252,6 +376,16 @@ function PracticalDay({ day, trip, number, mapTarget }: { day: PublicDay; trip: 
   const hotels = generalItems.filter(item => item.type === "hotel" && (item.check_in === day.date || item.check_out === day.date));
   const items = [...day.items, ...hotels];
   const points = pointsFor({ ...day, items }, days);
+  const regions = dayRegions(points, day);
+  const [chosenRegion, setRegion] = useState<number | null>(null);
+  const region = chosenRegion ?? (regions.length === 1 ? -1 : regions.reduce((best, part, index) =>
+    groupPlaces(part.points).size > groupPlaces(regions[best].points).size ? index : best, 0));
+  function select(item: PublicItem, point?: Point) {
+    setSelected(item);
+    if (region === -1 || regions[region].points.some(visit => point ? visit === point : visit.source === item)) return;
+    const next = regions.findIndex(part => part.points.some(visit => point ? visit === point : visit.source === item));
+    if (next >= 0) setRegion(next);
+  }
   const events: { item: PublicItem; index: number | null; key: string; arrival: boolean; time: string; order: number }[] = items.map((item, index) => ({ item, index, key: `event-${index}`, arrival: false, time: item.start_time || (item.check_in === day.date ? item.check_in_time : item.check_out_time) || "99:99", order: index }));
   days.forEach(source => {
     if (source.date === day.date) return;
@@ -268,10 +402,10 @@ function PracticalDay({ day, trip, number, mapTarget }: { day: PublicDay; trip: 
     {places.length > 0 && <p className={s.place}>{places.join(" · ")}</p>}
     {day.client_note && <p className={s.dayNote}>{day.client_note}</p>}
     <div className={s.practicalGrid}>
-      <div className={s.mapTarget} id={mapTarget ? "practical-map" : undefined}><DayMap points={points} selected={selected} select={setSelected} /></div>
+      <div className={s.mapTarget} id={mapTarget ? "practical-map" : undefined}><DayMap points={points} selected={selected} select={select} regions={regions} region={region} setRegion={setRegion} /></div>
       {events.length ? <ol className={s.practicalEvents}>{events.map(event => event.arrival
-        ? <li key={event.key} className={s.practicalEvent} data-selected={selected === event.item} data-offsets={event.item.arrival_utc_offset_minutes != null}><div className={s.eventTime}>{event.item.end_time && <span>{localTime(event.item.end_time, event.item.arrival_utc_offset_minutes)}</span>}</div><div className={s.eventAxis} aria-hidden="true" /><div className={s.eventContent}><div className={s.eventHeading}><h4><button type="button" className={s.eventSelect} aria-pressed={selected === event.item} onClick={() => setSelected(event.item)}>Прибытие: {event.item.title}</button></h4><div className={s.eventNumbers}>{points.filter(point => point.item === null && point.source === event.item).map(point => <span key={point.number}>{point.number}</span>)}</div></div>{event.item.map_end_place?.name && <p>{event.item.map_end_place.name}</p>}</div></li>
-        : <Event key={event.key} item={event.item} day={day.date} places={visiblePlaces(event.item, trip)} numbers={points.filter(point => point.item === event.index).map(point => point.number)} selected={selected === event.item} select={() => setSelected(event.item)} />)}</ol> : <p className={s.empty}>Программа этого дня пока не заполнена.</p>}
+        ? <li key={event.key} className={s.practicalEvent} data-selected={selected === event.item} data-offsets={event.item.arrival_utc_offset_minutes != null}><div className={s.eventTime}>{event.item.end_time && <span>{localTime(event.item.end_time, event.item.arrival_utc_offset_minutes)}</span>}</div><div className={s.eventAxis} aria-hidden="true" /><div className={s.eventContent}><div className={s.eventHeading}><h4><button type="button" className={s.eventSelect} aria-pressed={selected === event.item} onClick={() => select(event.item)}>Прибытие: {event.item.title}</button></h4><div className={s.eventNumbers}>{points.filter(point => point.item === null && point.source === event.item).map(point => <span key={point.number}>{point.number}</span>)}</div></div>{event.item.map_end_place?.name && <p>{event.item.map_end_place.name}</p>}</div></li>
+        : <Event key={event.key} item={event.item} day={day.date} places={visiblePlaces(event.item, trip)} numbers={points.filter(point => point.item === event.index).map(point => point.number)} selected={selected === event.item} select={() => select(event.item)} />)}</ol> : <p className={s.empty}>Программа этого дня пока не заполнена.</p>}
     </div>
   </section>;
 }

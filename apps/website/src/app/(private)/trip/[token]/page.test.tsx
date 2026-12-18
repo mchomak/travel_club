@@ -2,6 +2,29 @@ import { act, fireEvent, render, waitFor, within } from "@testing-library/react"
 import { afterEach, expect, test, vi } from "vitest";
 import Page from "./page";
 
+test("shows an overview map and keeps local transfers compact and expandable", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
+    client_title: "Маршрут", start_date: "2028-03-01", end_date: "2028-03-01", participants: 2,
+    days: [{ date: "2028-03-01", city: "Бангкок", items: [
+      { type: "activity", title: "Ресторан", map_place: { name: "Ресторан", latitude: 13.7, longitude: 100.5 } },
+      { type: "transfer", subtype: "taxi", title: "Групповой трансфер аэропорт → отель", start_time: "10:00", end_time: "10:30", description: "Детали поездки", map_place: { name: "Отправление", latitude: 13.7, longitude: 100.5 }, map_end_place: { name: "Прибытие", latitude: 13.8, longitude: 100.6 } },
+      { type: "transfer", subtype: "water", title: "Паром", description: "Детали парома" },
+    ] }], general_items: [],
+  })));
+  const view = within(render(await Page({ params })).container);
+  expect(view.getByRole("img", { name: "Обзорная карта поездки" })).toBeVisible();
+  fireEvent.click(view.getByRole("button", { name: "Практический план" }));
+  const restaurant = view.getByRole("button", { name: "Выбрать событие: Ресторан" });
+  fireEvent.click(restaurant.closest("li")!);
+  expect(restaurant).toHaveAttribute("aria-pressed", "true");
+  expect(view.queryByRole("button", { name: "Выбрать место: Отправление" })).not.toBeInTheDocument();
+  expect(view.getByText("Детали поездки")).not.toBeVisible();
+  expect(view.getByText("Групповой трансфер")).toBeVisible();
+  fireEvent.click(view.getByRole("button", { name: /Групповой трансфер/ }));
+  expect(view.getByText("Детали поездки")).toBeVisible();
+  expect(view.getByText("Детали парома")).toBeVisible();
+});
+
 const token = "a".repeat(43);
 const params = Promise.resolve({ token });
 afterEach(() => vi.unstubAllGlobals());
@@ -162,7 +185,7 @@ test("an invalid or revoked link produces the same not-found outcome without ren
 });
 
 
-test("practical plan shows ordered events, both places and copy failure", async () => {
+test("practical plan shows ordered events and lets travelers switch regions or see the whole day", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
     client_title: "Маршрут", start_date: "2026-11-20", end_date: "2026-11-20", participants: 2, client_note: "",
     days: [{ date: "2026-11-20", title: "День в пути", city: "Токио", items: [
@@ -172,7 +195,6 @@ test("practical plan shows ordered events, both places and copy failure", async 
       { type: "meal", title: "Обед", description: "Без точки", stages: [{ id: "stage-1", title: "First stage", start_time: "12:00:00", end_time: "13:00:00", notes: "Stage note" }] }
     ] }], general_items: []
   })));
-  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: vi.fn().mockRejectedValue(new Error("denied")) } });
   const { container } = render(await Page({ params }));
   const view = within(container);
   fireEvent.click(view.getByRole("button", { name: "Практический план" }));
@@ -191,11 +213,15 @@ test("practical plan shows ordered events, both places and copy failure", async 
   expect(view.getByRole("link", { name: /Открыть ресурс/ })).toHaveAttribute("href", "https://example.com/ticket");
   fireEvent.click(view.getByText(/Карта дня/));
   expect(view.getByText(/Прямые линии/)).toBeVisible();
-  fireEvent.click(view.getAllByRole("button", { name: /Скопировать ссылку: Аэропорт прибытия/ })[0]);
-  expect(await view.findByText(/Не удалось скопировать/)).toBeVisible();
+  fireEvent.click(view.getByRole("button", { name: "2: Рейс" }));
+  expect(view.getByRole("button", { name: "Осака" })).toHaveAttribute("aria-pressed", "true");
+  expect(await view.findByRole("button", { name: "Выбрать место: Аэропорт прибытия" })).toBeVisible();
+  expect(view.queryByRole("button", { name: "Выбрать место: Аэропорт отправления" })).not.toBeInTheDocument();
+  fireEvent.click(view.getByRole("button", { name: "Весь день" }));
+  expect(view.getByRole("button", { name: "Выбрать место: Аэропорт отправления" })).toBeVisible();
 });
 
-test("places an overnight arrival on the next day and copies its coordinates", async () => {
+test("places an overnight arrival on the next day and links to its coordinates", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
     client_title: "Маршрут", start_date: "2026-11-20", end_date: "2026-11-21", participants: 1,
     days: [
@@ -203,8 +229,6 @@ test("places an overnight arrival on the next day and copies its coordinates", a
       { date: "2026-11-21", items: [{ type: "meal", title: "Завтрак", external_url: "javascript:alert(1)" }] },
     ], general_items: [],
   })));
-  const writeText = vi.fn().mockResolvedValue(undefined);
-  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
   const { container } = render(await Page({ params }));
   const view = within(container);
   fireEvent.click(view.getByRole("button", { name: "Практический план" }));
@@ -216,9 +240,9 @@ test("places an overnight arrival on the next day and copies its coordinates", a
   expect(second.getByRole("heading", { name: "Прибытие: Ночной рейс" })).toBeVisible();
   expect(second.getByText("06:00 UTC+03:00")).toBeVisible();
   expect(second.queryByRole("link", { name: /Открыть ресурс/ })).not.toBeInTheDocument();
-  fireEvent.click(second.getAllByRole("button", { name: /Скопировать ссылку: Прилёт/ })[0]);
-  expect(await second.findByText(/скопирована/)).toBeVisible();
-  expect(writeText).toHaveBeenCalledWith("https://www.google.com/maps/search/?api=1&query=34%2C135");
+  expect(second.getByRole("link", { name: /Открыть Прилёт/ })).toHaveAttribute("href", "https://www.google.com/maps/search/?api=1&query=34%2C135");
+  fireEvent.click(second.getByRole("button", { name: "1: Ночной рейс" }));
+  expect(second.getByRole("button", { name: "Прибытие: Ночной рейс" })).toHaveAttribute("aria-pressed", "true");
 });
 
 test("places an undated hotel on its stay dates and retains other general items", async () => {
@@ -264,6 +288,43 @@ test("offers place links for general events without inventing a day", async () =
   expect(view.getByRole("link", { name: /Открыть Площадь/ })).toHaveAttribute("href", "https://www.google.com/maps/search/?api=1&query=45%2C30");
   expect(view.getByRole("link", { name: /Открыть Музей/ })).toBeVisible();
   expect(within(view.getByRole("region", { name: "Практический план: день 1" })).queryByText("Встреча")).not.toBeInTheDocument();
+});
+
+test("groups repeat visits without merging a differently named entrance", async () => {
+  const hotel = { name: "Отель", latitude: 45, longitude: 30 };
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
+    start_date: "2026-11-20", end_date: "2026-11-20", participants: 2,
+    days: [{ date: "2026-11-20", items: [
+      { type: "activity", title: "Заезд", map_place: hotel },
+      { type: "activity", title: "Встреча у входа", map_place: { ...hotel, name: "Вход" } },
+      { type: "activity", title: "Возвращение", map_place: hotel },
+    ] }], general_items: [],
+  })));
+  const result = within(render(await Page({ params })).container);
+  fireEvent.click(result.getByRole("button", { name: "Практический план" }));
+  expect(result.getAllByRole("link", { name: "Открыть Отель в Google Maps" })).toHaveLength(1);
+  fireEvent.click(result.getByRole("button", { name: "3: Возвращение" }));
+  expect(result.getByRole("button", { name: "Выбрать событие: Возвращение" })).toHaveAttribute("aria-pressed", "true");
+  expect(result.getByRole("link", { name: "Открыть Вход в Google Maps" })).toBeVisible();
+});
+
+test("dragging and releasing the day map keeps the itinerary usable", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
+    client_title: "Маршрут", start_date: "2026-11-20", end_date: "2026-11-20", participants: 1,
+    days: [{ date: "2026-11-20", items: [{ type: "activity", title: "Парк", map_place: { name: "Парк", latitude: 45, longitude: 30 } }] }],
+    general_items: [],
+  })));
+  const view = within(render(await Page({ params })).container);
+  fireEvent.click(view.getByRole("button", { name: "Практический план" }));
+  const map = await view.findByRole("img", { name: "Карта мест дня" });
+  Object.defineProperty(map, "setPointerCapture", { value: vi.fn() });
+  vi.spyOn(map, "getBoundingClientRect").mockReturnValue({ width: 600 } as DOMRect);
+  act(() => {
+    fireEvent.pointerDown(map, { clientX: 100, clientY: 100, pointerId: 1 });
+    fireEvent.pointerMove(map, { clientX: 120, clientY: 120, pointerId: 1 });
+    fireEvent.pointerUp(map, { clientX: 120, clientY: 120, pointerId: 1 });
+  });
+  expect(view.getByRole("heading", { name: "Парк" })).toBeVisible();
 });
 
 test("map tiles send only origin and report an unavailable basemap", async () => {
@@ -479,15 +540,17 @@ test("practical events keep public notes visible and put descriptions and addres
   const view = within(container);
   fireEvent.click(view.getByRole("button", { name: "Практический план" }));
   expect(within(view.getByRole("navigation", { name: "Переход к дню" })).getByRole("link", { name: "День 7" })).toHaveAttribute("href", "#practical-day-2028-03-07");
-  const event = view.getByRole("heading", { name: "Переезд" }).closest("li")!;
+  const transfer = view.getByRole("button", { name: /Переезд/ });
+  fireEvent.click(transfer);
+  const event = transfer.closest("li")!;
   const content = within(event);
   expect(content.getByText("Возьмите паспорт")).toBeVisible();
   expect(content.getByText("Описание")).toBeVisible();
   expect(content.getByText("Адрес")).toBeVisible();
   expect(content.getByText("Важная информация")).toBeVisible();
   expect(content.queryByRole("link", { name: /Карта/ })).not.toBeInTheDocument();
-  expect(content.getByLabelText("Автобус")).toBeInTheDocument();
-  expect(view.getByRole("link", { name: /Карта/ })).toHaveAttribute("href", "https://example.com/fallback");
+  expect(content.queryByLabelText("Автобус")).not.toBeInTheDocument();
+  expect(within(view.getByRole("button", { name: "Выбрать событие: Прогулка" }).closest("li")!).getByRole("link", { name: /Карта/ })).toHaveAttribute("href", "https://example.com/fallback");
 });
 
 test("practical schedules retain a known arrival date and a single local time", async () => {
