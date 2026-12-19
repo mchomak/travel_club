@@ -81,7 +81,7 @@ test("shows an inclusive duration, guide navigation and an honest empty day", as
   expect(view.getByRole("button", { name: /Практический план/ })).toBeEnabled();
   expect(view.getByRole("heading", { name: "О путешествии" })).toBeVisible();
   expect(view.getByRole("heading", { name: "Программа по дням" })).toBeVisible();
-  expect(view.getByText("Описание этого дня пока не добавлено.")).toBeVisible();
+  expect(view.queryByText("Описание этого дня пока не добавлено.")).not.toBeInTheDocument();
   expect(container).not.toHaveTextContent(/Свободное время|Рабочий черновик/);
   expect(container.querySelector('img[src*="/photos/"]')).toBeNull();
 });
@@ -551,7 +551,7 @@ test("offers the map only when a practical map exists", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ client_title: "Маршрут", start_date: day.date, end_date: day.date, participants: 1, days: [day], general_items: [] })));
   const { container } = render(await Page({ params }));
   const view = within(container);
-  expect(view.queryByRole("navigation", { name: "Переход к дню" })).not.toBeInTheDocument();
+  expect(within(view.getByRole("navigation", { name: "Переход к дню" })).getByRole("link", { name: "День 1" })).toHaveAttribute("href", "#overview-day-2028-03-01");
   fireEvent.click(view.getByRole("button", { name: "Подробная карта" }));
   expect(view.getByText(/Карта дня/)).toBeVisible();
   expect(within(view.getByRole("navigation", { name: "Переход к дню" })).getByRole("link", { name: "День 1" })).toHaveAttribute("href", "#practical-day-2028-03-01");

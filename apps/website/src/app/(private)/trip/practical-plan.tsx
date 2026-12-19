@@ -508,7 +508,6 @@ function PracticalDay({ day, trip, number, mapTarget }: { day: PublicDay; trip: 
 
 export function PracticalPlan({ trip }: { trip: PublicItinerary }) {
   const mapDay = firstMapDay(trip);
-  const [activeDay, setActiveDay] = useState<string | null>(null);
   useEffect(() => {
     let openedForPrint: HTMLDetailsElement[] = [];
     const beforePrint = () => {
@@ -524,23 +523,8 @@ export function PracticalPlan({ trip }: { trip: PublicItinerary }) {
     window.addEventListener("afterprint", afterPrint);
     return () => { window.removeEventListener("beforeprint", beforePrint); window.removeEventListener("afterprint", afterPrint); afterPrint(); };
   }, []);
-  useEffect(() => {
-    if (!trip.days.length) return;
-    const update = () => {
-      const threshold = (document.querySelector(`.${s.modes}`)?.getBoundingClientRect().bottom ?? 0) + 16;
-      const index = trip.days.findLastIndex(day => (document.getElementById(`practical-day-${day.date}`)?.getBoundingClientRect().top ?? Infinity) <= threshold);
-      setActiveDay(index >= 0 ? trip.days[index].date : null);
-    };
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const scheduleUpdate = () => { if (timer === undefined) timer = setTimeout(() => { timer = undefined; update(); }, 100); };
-    update();
-    window.addEventListener("scroll", scheduleUpdate, { passive: true });
-    window.addEventListener("resize", scheduleUpdate);
-    return () => { clearTimeout(timer); window.removeEventListener("scroll", scheduleUpdate); window.removeEventListener("resize", scheduleUpdate); };
-  }, [trip.days]);
   return <section className={s.practical} aria-label="Практический план">
     <h2>Практический план</h2>
-    {trip.days.length > 0 && <nav className={s.dayNavigation} aria-label="Переход к дню">{trip.days.map((day, index) => <a key={day.date} href={`#practical-day-${day.date}`} aria-label={`День ${index + 1}`} aria-current={activeDay === day.date ? "location" : undefined}>{String(index + 1).padStart(2, "0")}</a>)}</nav>}
     {trip.days.map((day, index) => <PracticalDay key={day.date} day={day} trip={trip} number={index + 1} mapTarget={index === mapDay} />)}
     {!trip.days.length && <p className={s.empty}>Программа по дням пока не заполнена.</p>}
     {trip.general_items.some(item => item.type !== "hotel" || !trip.days.some(day => item.check_in === day.date || item.check_out === day.date)) && <section className={s.general}><h3>В течение поездки</h3><ol className={s.practicalEvents}>{trip.general_items.filter(item => item.type !== "hotel" || !trip.days.some(day => item.check_in === day.date || item.check_out === day.date)).map((item, index) => <Event key={index} item={item} numbers={[]} places={visiblePlaces(item, trip)} />)}</ol></section>}
