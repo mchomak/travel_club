@@ -2,7 +2,7 @@
 export type DecimalString = string;
 export type UUID = string;
 export type ItemType = "flight" | "train_bus" | "transfer" | "hotel" | "excursion" | "activity" | "rental" | "insurance" | "meal" | "other";
-export type ItemSubtype = "bus" | "train" | "taxi" | "car" | "walk" | "rental" | "water" | "restaurant" | "cafe" | "bar" | "street_food" | "excursion" | "activity" | "insurance" | "sim" | "communication" | "visa_fee" | "service_fee" | "other";
+export type ItemSubtype = "bus" | "train" | "taxi" | "car" | "walk" | "rental" | "water" | "ferry" | "restaurant" | "cafe" | "bar" | "street_food" | "excursion" | "activity" | "insurance" | "sim" | "communication" | "visa_fee" | "service_fee" | "other";
 export type CalculationMode = "per_person" | "fixed" | "capacity" | "hotel" | "per_day" | "per_person_per_day" | "manual";
 export type PricingMode = "markup" | "target_margin";
 export type TripStatus = "draft" | "ready" | "archived";

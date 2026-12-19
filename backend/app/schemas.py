@@ -31,13 +31,13 @@ ItemType = Literal[
     "other",
 ]
 ItemSubtype = Literal[
-    "bus", "train", "taxi", "car", "walk", "rental", "water", "restaurant", "cafe", "bar",
+    "bus", "train", "taxi", "car", "walk", "rental", "water", "ferry", "restaurant", "cafe", "bar",
     "street_food", "excursion", "activity", "insurance", "sim", "communication",
     "visa_fee", "service_fee", "other",
 ]
 SUBTYPES_BY_TYPE: dict[str, set[str]] = {
     "train_bus": {"bus", "train", "other"},
-    "transfer": {"bus", "train", "taxi", "car", "walk", "rental", "water", "other"},
+    "transfer": {"bus", "train", "taxi", "car", "walk", "rental", "water", "ferry", "other"},
     "rental": {"bus", "train", "taxi", "rental", "water", "other"},
     "meal": {"restaurant", "cafe", "bar", "street_food", "other"},
     "excursion": {"excursion", "activity", "other"},

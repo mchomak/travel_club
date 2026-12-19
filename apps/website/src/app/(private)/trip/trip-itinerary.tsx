@@ -62,6 +62,7 @@ export interface PublicItinerary {
 }
 
 const dateFormat = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+const shortDateFormat = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long", timeZone: "UTC" });
 const plural = new Intl.PluralRules("ru-RU");
 function utc(value: string) { return new Date(`${value}T00:00:00Z`); }
 function stableSpaces(value: string) { return value.replace(/[\u00a0\u202f]/g, " "); }
@@ -98,20 +99,26 @@ export function localTime(time: string | null, offset: number | null) {
   return `${clock} UTC${offset < 0 ? "−" : "+"}${hoursPart}:${minutesPart}`;
 }
 
-export function sameFlightOffset(item: PublicItem) {
-  return item.type === "flight" && item.departure_utc_offset_minutes != null && item.departure_utc_offset_minutes === item.arrival_utc_offset_minutes;
+export function changesUtcOffset(item: PublicItem) {
+  const { departure_utc_offset_minutes: departure, arrival_utc_offset_minutes: arrival } = item;
+  return departure != null && arrival != null && departure !== arrival;
 }
 
 export function schedule(item: PublicItem, day?: string) {
   if (item.type === "hotel" && (item.check_in || item.check_out)) {
+    const sameYear = item.check_in && item.check_out && item.check_in.slice(0, 4) === item.check_out.slice(0, 4);
+    const formatStay = (day: string, time: string | null) => [
+      sameYear ? stableSpaces(shortDateFormat.format(utc(day))) : date(day),
+      localTime(time, null),
+    ].filter(Boolean).join(", ");
     return [
-      item.check_in && `Заезд ${date(item.check_in)} ${localTime(item.check_in_time, null)}`.trim(),
-      item.check_out && `Выезд ${date(item.check_out)} ${localTime(item.check_out_time, null)}`.trim(),
+      item.check_in && `Заезд ${formatStay(item.check_in, item.check_in_time)}`,
+      item.check_out && `Выезд ${formatStay(item.check_out, item.check_out_time)}`,
     ].filter(Boolean).join(" · ");
   }
-  const hideOffset = sameFlightOffset(item);
-  const arrival = [item.end_date && item.end_date !== day ? date(item.end_date) : "", localTime(item.end_time, hideOffset ? null : item.arrival_utc_offset_minutes)].filter(Boolean).join(" ");
-  return [localTime(item.start_time, hideOffset ? null : item.departure_utc_offset_minutes), arrival].filter(Boolean).join(" — ");
+  const showOffset = changesUtcOffset(item);
+  const arrival = [item.end_date && item.end_date !== day ? date(item.end_date) : "", localTime(item.end_time, showOffset ? item.arrival_utc_offset_minutes : null)].filter(Boolean).join(" ");
+  return [localTime(item.start_time, showOffset ? item.departure_utc_offset_minutes : null), arrival].filter(Boolean).join(" — ");
 }
 
 export function transportRoute(item: PublicItem) {

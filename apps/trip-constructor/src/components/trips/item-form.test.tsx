@@ -210,19 +210,19 @@ test("invalid post-arrival duration marks the post-arrival field", async () => {
   expect(screen.getByRole("alert")).toHaveTextContent("от 0 до 1440");
 });
 
-test("transport subtype is saved and shown again when the item is reopened", async () => {
+test.each(["train", "ferry"])("transport subtype %s is saved and shown again when the item is reopened", async subtype => {
   const user = userEvent.setup();
   const day = emptyDay("2026-10-01");
   const trip = { ...newTrip(), start_date: day.date, end_date: day.date, days: [day], items: [], rates: [] };
   const onSubmit = vi.fn();
   const item = newItem("transfer", day, "RUB", day.date);
   const { rerender } = render(<ItemForm initial={item} trip={trip} onSubmit={onSubmit} onCancel={() => {}} />);
-  await user.selectOptions(screen.getByRole("combobox", { name: "Подвид" }), "train");
+  await user.selectOptions(screen.getByRole("combobox", { name: "Подвид" }), subtype);
   await user.click(screen.getByRole("button", { name: /Сохранить (элемент|перелёт)/ }));
-  expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ type: "transfer", subtype: "train" }), undefined);
+  expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ type: "transfer", subtype }), undefined);
   const saved = onSubmit.mock.calls[0][0];
   rerender(<ItemForm key={saved.id + "-reopen"} initial={saved} trip={{ ...trip, items: [saved] }} onSubmit={onSubmit} onCancel={() => {}} />);
-  expect(screen.getByRole("combobox", { name: "Подвид" })).toHaveValue("train");
+  expect(screen.getByRole("combobox", { name: "Подвид" })).toHaveValue(subtype);
 });
 
 test("invalid end time stays editable and blocks saving", async () => {

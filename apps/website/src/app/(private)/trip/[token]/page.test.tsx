@@ -29,13 +29,15 @@ test("selecting a listed place centers it and reset restores the map", async () 
   expect(marker.getAttribute("transform")).toBe(manualView);
 });
 
-test("shows an overview map and keeps local transfers compact and expandable", async () => {
+test("keeps transfers compact except trains and ferries and links each endpoint", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
     client_title: "Маршрут", start_date: "2028-03-01", end_date: "2028-03-01", participants: 2,
     days: [{ date: "2028-03-01", city: "Бангкок", items: [
       { type: "activity", title: "Ресторан", map_place: { name: "Ресторан", latitude: 13.7, longitude: 100.5 } },
       { type: "transfer", subtype: "taxi", title: "Групповой трансфер аэропорт → отель", start_time: "10:00", end_time: "10:30", description: "Детали поездки", map_place: { name: "Отправление", latitude: 13.7, longitude: 100.5 }, map_end_place: { name: "Прибытие", latitude: 13.8, longitude: 100.6 } },
-      { type: "transfer", subtype: "water", title: "Паром", description: "Детали парома" },
+      { type: "transfer", subtype: "water", title: "Катер", description: "Детали катера", map_place: { name: "Причал катера", latitude: 13.6, longitude: 100.4 } },
+      { type: "transfer", subtype: "ferry", title: "Паром", description: "Детали парома", map_place: { name: "Причал парома", latitude: 13.9, longitude: 100.7 } },
+      { type: "transfer", subtype: "train", title: "Поезд", description: "Детали поезда" },
     ] }], general_items: [],
   })));
   const view = within(render(await Page({ params })).container);
@@ -49,7 +51,15 @@ test("shows an overview map and keeps local transfers compact and expandable", a
   expect(view.getByText("Групповой трансфер")).toBeVisible();
   fireEvent.click(view.getByRole("button", { name: /Групповой трансфер/ }));
   expect(view.getByText("Детали поездки")).toBeVisible();
+  expect(view.getByText("Детали катера")).not.toBeVisible();
+  expect(within(view.getByRole("link", { name: "Открыть Причал парома в Google Maps" }).closest("ol")!).queryByText("Причал катера")).not.toBeInTheDocument();
+  expect(view.getByRole("link", { name: "Открыть Причал парома в Google Maps" })).toBeVisible();
   expect(view.getByText("Детали парома")).toBeVisible();
+  expect(view.getByText("Детали поезда")).toBeVisible();
+  const card = within(view.getByText("Детали поездки").closest("li")!);
+  fireEvent.click(card.getByRole("button", { name: "Открыть точки в Google Maps" }));
+  expect(card.getByRole("link", { name: "Отправление" })).toHaveAttribute("href", "https://www.google.com/maps/search/?api=1&query=13.7%2C100.5");
+  expect(card.getByRole("link", { name: "Прибытие" })).toHaveAttribute("href", "https://www.google.com/maps/search/?api=1&query=13.8%2C100.6");
 });
 
 const token = "a".repeat(43);
@@ -150,7 +160,7 @@ test("reads the public itinerary anonymously and renders client fields, dated tr
   expect(container).toHaveTextContent(/23:20 UTC\+3.*21 ноября.*06:30 UTC\+9/);
   expect(container).toHaveTextContent(/Заезд.*21 ноября.*14:00.*Выезд.*23 ноября.*11:00/);
   expect(container).toHaveTextContent(/Москва.*Осака/);
-  expect(container).toHaveTextContent("Терминал 2 → Отель у реки");
+  expect(container).not.toHaveTextContent("Терминал 2 → Отель у реки");
   expect(container).not.toHaveTextContent("Секретный комментарий");
   expect(container.innerHTML).not.toContain("private.example");
 });
@@ -265,7 +275,7 @@ test("places an overnight arrival on the next day and links to its coordinates",
   expect(second.getByRole("link", { name: /Открыть Прилёт/ })).toBeVisible();
   expect(second.getByRole("heading", { name: "Завтрак" })).toBeVisible();
   expect(second.getByRole("heading", { name: "Прибытие: Ночной рейс" })).toBeVisible();
-  expect(second.getByText("06:00 UTC+03:00")).toBeVisible();
+  expect(second.getByText("06:00")).toBeVisible();
   expect(second.queryByRole("link", { name: /Открыть ресурс/ })).not.toBeInTheDocument();
   expect(second.getByRole("link", { name: /Открыть Прилёт/ })).toHaveAttribute("href", "https://www.google.com/maps/search/?api=1&query=34%2C135");
   fireEvent.click(second.getByRole("button", { name: "1: Ночной рейс" }));
@@ -312,8 +322,9 @@ test("offers place links for general events without inventing a day", async () =
   const { container } = render(await Page({ params }));
   const view = within(container);
   fireEvent.click(view.getByRole("button", { name: "Практический план" }));
-  expect(view.getByRole("link", { name: /Открыть Площадь/ })).toHaveAttribute("href", "https://www.google.com/maps/search/?api=1&query=45%2C30");
-  expect(view.getByRole("link", { name: /Открыть Музей/ })).toBeVisible();
+  fireEvent.click(view.getByRole("button", { name: "Открыть точки в Google Maps" }));
+  expect(view.getByRole("link", { name: "Отправление" })).toHaveAttribute("href", "https://www.google.com/maps/search/?api=1&query=45%2C30");
+  expect(view.getByRole("link", { name: "Прибытие" })).toHaveAttribute("href", "https://www.google.com/maps/search/?api=1&query=46%2C31");
   expect(within(view.getByRole("region", { name: "Практический план: день 1" })).queryByText("Встреча")).not.toBeInTheDocument();
 });
 
@@ -405,7 +416,7 @@ test("connects map selection to events and groups unique public resources", asyn
 });
 
 
-test("omits matching flight UTC offsets but retains differing and partial offsets", async () => {
+test("shows flight UTC offsets only when both are known and differ", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
     client_title: "Flights", start_date: "2026-11-20", end_date: "2026-11-20", participants: 1, days: [],
     general_items: [
@@ -419,7 +430,8 @@ test("omits matching flight UTC offsets but retains differing and partial offset
   expect(same).toHaveTextContent("10:00 — 12:00");
   expect(same).not.toHaveTextContent("UTC");
   expect(different).toHaveTextContent("10:00 UTC+03:00 — 12:00 UTC+09:00");
-  expect(partial).toHaveTextContent("10:00 UTC+03:00 — 12:00");
+  expect(partial).toHaveTextContent("10:00 — 12:00");
+  expect(partial).not.toHaveTextContent("UTC");
 });
 
 
@@ -555,7 +567,7 @@ test("returns from the practical plan to the overview", async () => {
   expect(view.getByRole("heading", { name: "Программа по дням" })).toBeVisible();
 });
 
-test("practical events keep public notes visible and put descriptions and addresses in details with map fallback", async () => {
+test("practical events keep public notes and descriptions, replacing place lines with map pins", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
     client_title: "Маршрут", start_date: "2028-03-01", end_date: "2028-03-07", participants: 1,
     days: Array.from({ length: 7 }, (_, index) => ({ date: `2028-03-0${index + 1}`, items: index ? [] : [
@@ -573,10 +585,10 @@ test("practical events keep public notes visible and put descriptions and addres
   const content = within(event);
   expect(content.getByText("Возьмите паспорт")).toBeVisible();
   expect(content.getByText("Описание")).toBeVisible();
-  expect(content.getByText("Адрес")).toBeVisible();
+  expect(content.queryByText("Адрес")).not.toBeInTheDocument();
   expect(content.getByText("Важная информация")).toBeVisible();
   expect(content.queryByRole("link", { name: /Карта/ })).not.toBeInTheDocument();
-  expect(content.queryByLabelText("Автобус")).not.toBeInTheDocument();
+  expect(content.getByRole("link", { name: "Открыть точку в Google Maps: Вокзал" })).toHaveAttribute("href", "https://www.google.com/maps/search/?api=1&query=35%2C139");
   expect(within(view.getByRole("button", { name: "Выбрать событие: Прогулка" }).closest("li")!).getByRole("link", { name: /Карта/ })).toHaveAttribute("href", "https://example.com/fallback");
 });
 
@@ -591,7 +603,7 @@ test("practical schedules retain a known arrival date and a single local time", 
   fireEvent.click(view.getByRole("button", { name: "Практический план" }));
   const arrival = view.getByRole("heading", { name: "Прибытие" }).closest("li")!;
   expect(arrival).toHaveTextContent("06:30");
-  expect(arrival).toHaveTextContent("UTC−3:30");
+  expect(arrival).not.toHaveTextContent("UTC");
   const general = view.getByRole("heading", { name: "Без даты отправления" }).closest("li")!;
   expect(general).toHaveTextContent("07:00");
   expect(general).toHaveTextContent(/2 марта 2028 г.*07:00/);
@@ -614,30 +626,37 @@ test("practical transport shows known offsets without changing local times", asy
   const view = within(container);
   fireEvent.click(view.getByRole("button", { name: "Практический план" }));
   const event = (title: string) => view.getByRole("heading", { name: title }).closest("li")!;
-  expect(event("Одна зона")).toHaveTextContent("10:00 UTC+03:00");
-  expect(event("Одна зона")).toHaveTextContent("12:00 UTC+03:00");
-  expect(event("Departure only")).toHaveTextContent("08:00 UTC+03:00");
-  expect(event("Departure only")).toHaveTextContent("09:00");
-  expect(event("Arrival only")).toHaveTextContent("08:00");
-  expect(event("Arrival only")).toHaveTextContent("09:00 UTC−03:30");
+  const singleZone = view.getByRole("button", { name: /Одна зона/ }).closest("li")!;
+  expect(singleZone).toHaveTextContent("10:00–12:00");
+  expect(within(singleZone).getByText("2 ч")).toBeVisible();
+  expect(singleZone).not.toHaveTextContent("UTC");
+  for (const title of ["Departure only", "Arrival only"]) {
+    expect(event(title)).toHaveTextContent("08:00–09:00");
+    expect(event(title)).not.toHaveTextContent("UTC");
+  }
   expect(within(event("Разные зоны")).getByText("13:00 UTC−03:30")).toBeVisible();
   expect(within(event("Разные зоны")).getByText("15:00 UTC+09:00")).toBeVisible();
-  expect(within(event("Неполная зона")).getByText("16:00 UTC+3")).toBeVisible();
+  expect(within(event("Неполная зона")).getByText("16:00")).toBeVisible();
   expect(within(event("Неполная зона")).getByText("18:00")).toBeVisible();
 });
 
 
-test("labels the hotel's checkout time as checkout in the timeline", async () => {
+test("labels checkout and only omits hotel years when both dates share a year", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
     client_title: "Маршрут", start_date: "2028-03-01", end_date: "2028-03-02", participants: 1,
     days: [{ date: "2028-03-01", items: [] }, { date: "2028-03-02", items: [] }],
-    general_items: [{ type: "hotel", title: "Отель", check_in: "2028-03-01", check_out: "2028-03-02", check_in_time: "14:00", check_out_time: "11:00" }],
+    general_items: [
+      { type: "hotel", title: "Отель", check_in: "2028-03-01", check_out: "2028-03-02", check_in_time: "14:00", check_out_time: "11:00" },
+      { type: "hotel", title: "Новый год", check_in: "2028-12-31", check_out: "2029-01-02" },
+    ],
   })));
   const { container } = render(await Page({ params }));
   const view = within(container);
   fireEvent.click(view.getByRole("button", { name: "Практический план" }));
   const checkout = within(view.getByRole("region", { name: "Практический план: день 2" }));
   expect(checkout.getByText("Выезд:")).toBeInTheDocument();
+  expect(checkout.getByText("Заезд 1 марта, 14:00 · Выезд 2 марта, 11:00")).toBeVisible();
+  expect(view.getByText("Заезд 31 декабря 2028 г. · Выезд 2 января 2029 г.")).toBeVisible();
   expect(checkout.queryByText("Начало:")).not.toBeInTheDocument();
 });
 
@@ -680,7 +699,7 @@ test("does not print an uncertain overnight date while retaining the arrival", a
   expect(first.getByText("23:00")).toBeVisible();
   expect(first.getByText("01:00")).toBeVisible();
   expect(second.getByRole("heading", { name: "Прибытие: Ночной переезд" })).toBeVisible();
-  expect(second.getByRole("link", { name: /Открыть Прибытие/ })).toBeVisible();
+  expect(second.getByRole("link", { name: "Открыть точку в Google Maps: Прибытие" })).toBeVisible();
 });
 
 test("keeps day maps visible and groups real resources in independent categories", async () => {

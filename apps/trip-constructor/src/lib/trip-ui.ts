@@ -23,7 +23,7 @@ export const extraExpenses = [
   { subtype: "other", label: "Другое" },
 ] as const;
 export const subtypeOptions: Partial<Record<ItemType, readonly { value: ItemSubtype; label: string }[]>> = {
-  transfer: [{ value: "bus", label: "Автобус" }, { value: "train", label: "Поезд" }, { value: "taxi", label: "Такси" }, { value: "car", label: "Автомобиль" }, { value: "walk", label: "Пеший переход" }, { value: "rental", label: "Аренда" }, { value: "water", label: "Водный транспорт" }, { value: "other", label: "Другое" }],
+  transfer: [{ value: "bus", label: "Автобус" }, { value: "train", label: "Поезд" }, { value: "taxi", label: "Такси" }, { value: "car", label: "Автомобиль" }, { value: "walk", label: "Пеший переход" }, { value: "rental", label: "Аренда" }, { value: "water", label: "Водный транспорт" }, { value: "ferry", label: "Паром" }, { value: "other", label: "Другое" }],
   meal: [{ value: "restaurant", label: "Ресторан" }, { value: "cafe", label: "Кафе" }, { value: "bar", label: "Бар" }, { value: "street_food", label: "Уличная еда" }, { value: "other", label: "Другое" }],
   activity: [{ value: "excursion", label: "Экскурсия" }, { value: "activity", label: "Активность" }, { value: "other", label: "Другое" }],
   other: extraExpenses.map(({ subtype, label }) => ({ value: subtype, label })),
@@ -59,7 +59,7 @@ export function newCategoryItem(type: ItemType, subtype: ItemSubtype | null, day
   const item = newItem(type, day, currency, start);
   const label = subtypeOptions[type]?.find(option => option.value === subtype)?.label;
   return { ...item, subtype, title: label ?? item.title,
-    calculation_mode: type === "other" || (type === "transfer" && (subtype === "bus" || subtype === "train" || subtype === "water")) ? "per_person" : item.calculation_mode };
+    calculation_mode: type === "other" || (type === "transfer" && (subtype === "bus" || subtype === "train" || subtype === "water" || subtype === "ferry")) ? "per_person" : item.calculation_mode };
 }
 export const currencies = ["RUB", "USD", "EUR", "CNY", "TRY", "THB"];
 export function formatMoney(value: string, currency: string) {

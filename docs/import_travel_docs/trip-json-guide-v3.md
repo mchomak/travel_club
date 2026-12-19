@@ -667,7 +667,7 @@
 ### Допустимые значения `subtype`
 
 - `train_bus`: `bus`, `train`, `other`.
-- `transfer`: `bus`, `train`, `taxi`, `car`, `walk`, `rental`, `water`, `other`.
+- `transfer`: `bus`, `train`, `taxi`, `car`, `walk`, `rental`, `water`, `ferry`, `other`. Используйте `ferry`, если известно, что это паром. Катера и прочие водные переезды остаются `water`.
 - `rental`: `bus`, `train`, `taxi`, `rental`, `water`, `other`.
 - `meal`: `restaurant`, `cafe`, `bar`, `street_food`, `other`.
 - `excursion`, `activity`: `excursion`, `activity`, `other`.

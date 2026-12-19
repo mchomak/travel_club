@@ -214,6 +214,7 @@
 .eventTime, .eventContent { min-width: 0; padding-block: var(--tc-space-3); }
 .eventTime { display: flex; flex-direction: column; align-items: flex-end; text-align: right; overflow-wrap: anywhere; font-weight: var(--tc-weight-bold); color: var(--tc-blue); font-variant-numeric: tabular-nums; }
 .eventEndTime { color: var(--tc-ink); font-weight: normal; }
+.eventDuration { color: var(--tc-ink); font-size: var(--tc-size-caption); font-weight: normal; }
 .eventAxis { position: relative; }
 .eventAxis::before { content: ""; position: absolute; width: 1px; background: var(--rule); top: 0; bottom: 0; left: 50%; }
 .practicalEvent:first-child .eventAxis::before { top: 26px; }
@@ -336,14 +337,32 @@
 .practicalEvent[data-selected="true"] .eventContent { border-color: var(--tc-blue); background: color-mix(in srgb, var(--tc-blue) 4%, var(--tc-paper)); }
 .practicalEvent h4 { color: var(--tc-blue); font-family: Georgia, 'Times New Roman', serif; font-size: 21px; line-height: 1.2; }
 .eventSelect { min-height: 32px; }
-.eventHeading { align-items: flex-start; }
-.eventHeading h4 { flex: 1 1 160px; }
+.eventHeading { flex-wrap: nowrap; }
+.eventHeading h4 { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.eventNumbers { flex: none; }
+.eventNumbers:empty { display: none; }
+.eventIcon { display: inline-grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 8px; background: #575a5c; color: var(--tc-white); }
+.eventIcon svg { width: 18px; height: 18px; }
+.eventIcon[data-category="transport"] { background: var(--tc-blue); }
+.eventIcon[data-category="hotel"] { background: #785a3d; }
+.eventIcon[data-category="excursion"] { background: var(--tc-red); }
+.eventIcon[data-category="activity"] { background: #4c6b5b; }
+.eventIcon[data-category="meal"] { background: #93611d; }
+.eventMapChoice { position: relative; flex: none; }
+.practicalEvent .eventMapPin { display: inline-grid; place-items: center; flex: none; width: 32px; height: 32px; padding: 0; border-radius: 8px; color: var(--tc-blue); cursor: pointer; }
+.eventMapPin svg { width: 18px; height: 18px; }
+.eventMapPin:hover, .eventMapPin[aria-expanded="true"], .eventMapOptions a:hover { background: color-mix(in srgb, var(--tc-blue) 9%, var(--tc-paper)); }
+.eventMapPin:focus-visible, .eventMapOptions a:focus-visible, .compactTransfer:focus-visible { outline: 2px solid var(--tc-red); outline-offset: 2px; }
+.eventMapOptions { position: absolute; top: calc(100% + 4px); right: 0; z-index: 4; min-width: max-content; padding: 4px; border: 1px solid var(--rule); border-radius: 8px; background: var(--tc-paper); box-shadow: 0 4px 14px rgb(0 0 0 / .12); }
+.eventMapOptions a { display: block; padding: 8px 12px; color: var(--tc-blue); border-radius: 4px; }
 .eventAxis::after { top: 24px; width: 11px; height: 11px; }
 .practicalEvent:first-child .eventAxis::before { top: 29px; }
 .practicalEvent:last-child .eventAxis::before { height: 29px; }
 .flightRoute { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: var(--tc-space-3); margin-top: var(--tc-space-3); padding: var(--tc-space-3); border-radius: 10px; background: color-mix(in srgb, var(--tc-blue) 5%, var(--tc-paper)); }
 .flightRoute > div:last-child { text-align: right; }
-.flightRoute > span { color: var(--tc-blue); font-size: 20px; }
+.flightArc { position: relative; width: clamp(28px, 9vw, 150px); height: 36px; color: var(--tc-blue); }
+.flightArc svg:first-child { width: 100%; height: 100%; }
+.flightArc svg:last-child { position: absolute; top: 2px; left: 50%; width: 18px; height: 18px; transform: translateX(-50%) rotate(45deg); background: color-mix(in srgb, var(--tc-blue) 5%, var(--tc-paper)); }
 .flightRoute b { color: var(--tc-blue); }
 .flightRoute span { font-size: var(--tc-size-caption); }
 .resourceGroup { overflow: hidden; border-color: var(--tc-blue); }
@@ -396,29 +415,24 @@
   .stickyMap { position: sticky; top: calc(var(--tc-navigation-height) + env(safe-area-inset-top, 0px) + 72px); z-index: 2; background: var(--tc-paper); padding-bottom: var(--tc-space-2); }
 }
 .mapFrame { border-radius: 12px; }
-.practicalEvent { position: relative; grid-template-columns: 14px minmax(0, 1fr); gap: var(--tc-space-3); }
+.practicalEvent { --event-heading-inset: 142px; position: relative; grid-template-columns: 14px minmax(0, 1fr); gap: var(--tc-space-3); }
 .eventAxis { grid-column: 1; grid-row: 1; }
 .eventTime { grid-column: 2; grid-row: 1; z-index: 1; align-self: start; align-items: flex-start; text-align: left; width: 110px; margin: 16px 0 16px 16px; padding: 2px 12px 2px 0; border-right: 1px solid var(--rule); }
-.eventContent { grid-column: 2; grid-row: 1; min-width: 0; padding-left: 142px; }
+.eventContent { grid-column: 2; grid-row: 1; min-width: 0; padding-left: var(--event-heading-inset); }
 .practicalEvent:not([data-compact="true"]) .eventContent { cursor: pointer; }
-.practicalEvent[data-compact="true"][data-offsets] .eventContent { min-height: 0; padding: 0; }
-.practicalEvent[data-compact="true"] .eventTime { display: none; }
-.compactTransfer { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 6px; width: 100%; padding: 12px 16px; text-align: left; cursor: pointer; color: var(--tc-blue); }
+.practicalEvent[data-compact="true"] .eventContent { padding-block: 10px; }
+.practicalEvent[data-compact="true"] .eventTime { margin-block: 10px; }
+.compactTransfer { display: flex; justify-content: space-between; align-items: center; gap: var(--tc-space-2); flex: 1; min-width: 0; padding: 0; text-align: left; cursor: pointer; color: var(--tc-blue); border-radius: 8px; }
 .compactTransfer > svg { width: 18px; flex: none; }
-.compactLabel { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.compactLabel { display: flex; align-items: center; gap: var(--tc-space-2); min-width: 0; }
 .compactTransfer[aria-expanded="true"] > svg { transform: rotate(180deg); }
-.compactIcon { display: grid; place-items: center; flex: none; }
-.compactIcon svg { width: 20px; height: 20px; }
 .compactTitle { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: bold; }
-.compactRoute { display: flex; align-items: center; gap: 6px; font-size: 14px; font-variant-numeric: tabular-nums; }
-.compactTransfer > svg:last-child { margin-left: auto; }
-.compactRoute > span { display: grid; justify-items: center; line-height: 1; min-width: 54px; }
-.compactRoute small { white-space: nowrap; font-size: 11px; }
-.practicalEvent[data-compact="true"] .eventContent > div { padding: 0 16px 16px; }
-.practicalEvent[data-compact="true"] .eventContent > div h4 { display: none; }
+.compactTransfer[aria-expanded="true"] .compactTitle { white-space: normal; overflow-wrap: anywhere; }
+.compactDetails:not(:empty) { margin-top: var(--tc-space-2); }
 @media print { .compactDetails[hidden] { display: block !important; } }
 .practicalEvent[data-offsets="true"] .eventContent { min-height: 100px; }
 .practicalEvent[data-flight="true"] .eventContent { padding-left: var(--tc-space-4); }
+.practicalEvent[data-flight="true"] .eventHeading { padding-left: calc(var(--event-heading-inset) - var(--tc-space-4)); }
 .resourcesIntro { margin: calc(-1 * var(--tc-space-3)) 0 var(--tc-space-5); color: var(--tc-ink); }
 .resources h2 { font-family: Georgia, 'Times New Roman', serif; }
 .resourceGroup { border-color: var(--rule); background: transparent; }
@@ -432,11 +446,16 @@
   .practicalEvent { grid-template-columns: 12px minmax(0, 1fr); gap: var(--tc-space-2); }
   .eventTime { width: auto; margin: 12px 0 0 12px; padding: 0; border: 0; }
   .eventContent { padding: 44px var(--tc-space-3) var(--tc-space-3); }
+  .practicalEvent[data-compact="true"] .eventContent { padding-top: 40px; }
+  .practicalEvent[data-compact="true"][data-duration="true"] .eventContent { padding-top: 58px; }
   .practicalEvent[data-offsets="true"] .eventContent { padding-top: 76px; }
+  .practicalEvent[data-compact="true"][data-offsets="true"] .eventContent { padding-top: 92px; }
   .practicalEvent[data-flight="true"] .eventContent { min-height: 0; padding: var(--tc-space-3); }
+  .practicalEvent[data-flight="true"] .eventHeading { padding-left: 0; }
   .practicalDay > h3 { font-size: 1.25rem; }
 }
 @media print {
   .eventContent { background: transparent; }
+  .practicalEvent .eventMapPin, .eventMapChoice { display: none; }
   .resourceGroup[open] summary small { color: var(--tc-blue); background: transparent; }
 }

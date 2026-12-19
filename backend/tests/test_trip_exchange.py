@@ -43,6 +43,29 @@ def test_import_remaps_ids_and_preserves_data():
     assert calculate_trip(result).cost_total == 3000
 
 
+def test_exchange_preserves_distinct_ferry_and_water_transfers():
+    payload = TripExchange.model_validate({
+        "format": "travel-club-trip",
+        "version": 1,
+        "trip": {
+            "internal_title": "Trip",
+            "start_date": "2027-04-01",
+            "end_date": "2027-04-01",
+            "participants": 1,
+            "items": [
+                {"type": "transfer", "subtype": subtype, "title": title,
+                 "calculation_mode": "fixed", "currency": "RUB"}
+                for subtype, title in [("ferry", "Ferry"), ("water", "Boat")]
+            ],
+        },
+    })
+    imported = prepare_import(payload.trip)
+    exported = payload.model_copy(update={"trip": imported}).model_dump_json()
+    assert [item.subtype for item in TripExchange.model_validate_json(exported).trip.items] == [
+        "ferry", "water",
+    ]
+
+
 def test_import_rejects_missing_day_and_duplicate_dates():
     data = {"internal_title": "Trip", "start_date": "2027-04-01", "end_date": "2027-04-02",
             "participants": 2,
