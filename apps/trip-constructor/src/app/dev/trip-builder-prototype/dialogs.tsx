@@ -5,7 +5,7 @@ import { Download, FileUp, Trash2, X } from "lucide-react";
 import { categories, eventSchema, parseImport, shortDate, type Issue, type Trip, type TripEvent } from "./model";
 import s from "./prototype.module.css";
 
-function Modal({ title, children, close, editor = false }: { title: string; children: ReactNode; close: () => void; editor?: boolean }) {
+export function Modal({ title, children, close, editor = false }: { title: string; children: ReactNode; close: () => void; editor?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = ref.current!;

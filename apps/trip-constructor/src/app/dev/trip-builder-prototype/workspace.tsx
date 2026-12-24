@@ -1,13 +1,14 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
-import { CalendarDays, Check, ClipboardCheck, Eye, FileJson, List, Map, MapPin, NotebookPen, RotateCcw, Users, Wallet } from "lucide-react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { CalendarDays, Check, ClipboardCheck, Eye, FileJson, List, Map, NotebookPen, RotateCcw, Wallet } from "lucide-react";
 import { CalendarView } from "./calendar-view";
+import { ClientView } from "./client-view";
 import { demoTrip } from "./demo";
 import { EventEditor, ImportDialog, ResetDialog } from "./dialogs";
-import { blankEvent, findIssues, money, parseImport, schedule, serialize, shortDate, total, tripDates, weekday, type Issue, type Trip, type TripEvent } from "./model";
-import { ClientView, DayView, MapView, ReviewView } from "./views";
-import { Brand, BudgetView, ClientEdition, WorkView } from "./work-sections";
+import { blankEvent, findIssues, parseImport, schedule, serialize, shortDate, tripDates, weekday, type Issue, type Trip, type TripEvent } from "./model";
+import { DayView, MapView, ReviewView } from "./views";
+import { Brand, BudgetView, WorkView } from "./work-sections";
 import s from "./prototype.module.css";
 
 const modes = {
@@ -18,6 +19,8 @@ type Mode = keyof typeof modes;
 type State = { trip: Trip; history: Issue[]; deferred: string[] };
 type EditorState = { value: TripEvent; isNew?: boolean; issue?: Issue };
 const storeKey = "travel-club:trip-builder-prototype:v1";
+const draftKey = storeKey + ":database-id";
+const draftPath = "/dev/trip-builder-prototype/draft";
 const freshState = (trip: Trip): State => ({ trip, history: findIssues(trip), deferred: [] });
 const initialState = freshState(demoTrip);
 const storedSchema = (saved: string): State => {
@@ -55,29 +58,75 @@ function TripWorkspace() {
   const [preview, setPreview] = useState(false);
   const [notice, setNotice] = useState("");
   const [storageFailed, setStorageFailed] = useState(false);
+  const [databaseStatus, setDatabaseStatus] = useState("");
+  const database = useRef({ id: "", queue: Promise.resolve(), revision: 0, request: 0 });
+  const currentTrip = useRef(state.trip);
   const { trip, deferred, history } = state;
   const active = findIssues(trip);
   const fixed = history.filter(issue => !active.some(item => item.id === issue.id));
-  const estimate = total(trip);
 
-  function store(next: State, message: string) {
+  useEffect(() => {
+    const pending = database.current;
+    const controller = new AbortController();
+    try {
+      const savedId = localStorage.getItem(draftKey);
+      pending.id = savedId ?? crypto.randomUUID();
+      if (!savedId) localStorage.setItem(draftKey, pending.id);
+      if (savedId && !localStorage.getItem(storeKey)) {
+        void fetch(draftPath, { headers: { "x-trip-prototype-draft": savedId }, signal: controller.signal }).then(async response => {
+          if (!response.ok) return;
+          const restored = parseImport(await response.text());
+          if (controller.signal.aborted || pending.revision > 0) return;
+          currentTrip.current = restored;
+          setState(freshState(restored));
+          setDate(restored.days[0].date);
+          setDatabaseStatus("Загружено из БД");
+        }).catch(() => {});
+      }
+    } catch { pending.id = ""; }
+    return () => controller.abort();
+  }, []);
+
+  function saveDatabase(next: Trip) {
+    const pending = database.current;
+    const request = ++pending.request;
+    if (!pending.id) { setDatabaseStatus("БД недоступна"); return; }
+    setDatabaseStatus("Сохраняем в БД…");
+    const document = serialize(next);
+    pending.queue = pending.queue.then(async () => {
+      try {
+        const response = await fetch(draftPath, { method: "PUT",
+          headers: { "Content-Type": "application/json", "x-trip-prototype-draft": pending.id }, body: document });
+        if (!response.ok) throw new Error("Сохранение не принято");
+        if (pending.request === request) setDatabaseStatus("Сохранено в БД");
+      } catch {
+        if (pending.request === request) setDatabaseStatus("Не удалось сохранить в БД");
+      }
+    });
+  }
+
+  function store(next: State, message: string, persist = false) {
+    currentTrip.current = next.trip;
+    const pending = database.current;
+    pending.revision += 1;
     setState(next);
     setNotice(message);
     try {
       localStorage.setItem(storeKey, JSON.stringify({ document: serialize(next.trip), history: next.history, deferred: next.deferred }));
       setStorageFailed(false);
     } catch { setStorageFailed(true); }
+    if (persist) saveDatabase(next.trip);
   }
-  function updateTrip(nextTrip: Trip, message: string) {
+  function updateTrip(nextTrip: Trip, message: string, persist = false) {
     const issues = findIssues(nextTrip);
     const newIssues = issues.filter(issue => !history.some(item => item.id === issue.id));
     const resolved = active.filter(issue => !issues.some(item => item.id === issue.id)).length;
     store({ trip: nextTrip, history: [...history, ...newIssues], deferred: deferred.filter(id => issues.some(issue => issue.id === id)) },
-      resolved ? message + " Исправлено замечаний: " + resolved + "." : message);
+      resolved && message ? message + " Исправлено замечаний: " + resolved + "." : message, persist);
   }
   function load(next?: Trip) {
     const newTrip = next ?? demoTrip;
-    store(freshState(newTrip), next ? "Маршрут импортирован." : "Демонстрационный маршрут восстановлен.");
+    store(freshState(newTrip), next ? "Маршрут импортирован." : "Демонстрационный маршрут восстановлен.", true);
     setMode("calendar"); setDate(newTrip.days[0].date);
     setSelected(""); setIssueId(""); setPanel(undefined);
   }
@@ -104,13 +153,13 @@ function TripWorkspace() {
       const before = events.findIndex(item => item.date === event.date && !item.lastDate && item.start > event.start);
       events.splice(before === -1 ? events.length : before, 0, event);
     }
-    updateTrip({ ...trip, events }, message);
+    updateTrip({ ...trip, events }, message, true);
     if (!event.lastDate || date < event.date || date > event.lastDate) setDate(event.date);
     setSelected(event.id); setEditor(undefined);
   }
   function remove() {
     if (!editor) return;
-    updateTrip({ ...trip, events: trip.events.filter(event => event.id !== editor.value.id) }, "Событие удалено.");
+    updateTrip({ ...trip, events: trip.events.filter(event => event.id !== editor.value.id) }, "Событие удалено.", true);
     setEditor(undefined); setSelected("");
   }
   function move(id: string, delta: number) {
@@ -130,12 +179,18 @@ function TripWorkspace() {
     link.href = url; link.download = "travel-club-trip-prototype.json"; link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-  if (preview) return <ClientView trip={trip} back={() => setPreview(false)} />;
+  if (mode === "client") return <ClientView trip={trip} editing={!preview} toggle={() => setPreview(!preview)}
+    back={() => { setPreview(false); setMode("calendar"); }}
+    update={apply => updateTrip(apply(currentTrip.current), "", true)} status={databaseStatus} />;
   const props = { trip, date, selected, problems: active, edit: openEditor };
   return <main className={s.workspace}>
     <header className={s.top}>
       <div className={s.topInner}>
         <div className={s.brand}><Brand /><small>Прототип</small></div>
+        <div className={s.headerTrip}>
+          <span>{trip.destination}</span><h1>{trip.title}</h1>
+          <span>{tripDates(trip)} · {trip.participants} чел.</span>
+        </div>
         <div className={s.topActions}>
           <span className={s.saveState} role="status">{storageFailed ? "Хранилище недоступно" : <><Check size={16} aria-hidden /> Локально</>}</span>
           <button className={s.button} onClick={() => setPanel("import")}><FileJson size={17} /> Импорт / экспорт</button>
@@ -144,12 +199,6 @@ function TripWorkspace() {
       </div>
     </header>
     <div className={mode === "calendar" ? `${s.content} ${s.wideContent}` : s.content}>
-      <section className={s.hero} aria-label="Поездка">
-        <div><p className={s.eyebrow}><MapPin size={15} /> {trip.destination}</p><h1>{trip.title}</h1>
-          <p className={s.tripFacts}><CalendarDays size={16} /> {tripDates(trip)} <span>·</span><Users size={16} /> {trip.participants} чел.</p></div>
-        {mode !== "client" && mode !== "calendar" && <button className={s.tripTotal} onClick={() => setMode("budget")}><span>Подтверждённая стоимость</span><strong>{money(estimate)}</strong>
-          {trip.events.some(event => event.pending) && <small>Часть цен уточняется</small>}</button>}
-      </section>
       <div className={s.navigation}>
         <nav className={s.modes} aria-label="Представления маршрута">
           {(Object.keys(modes) as Mode[]).map(id => {
@@ -179,9 +228,6 @@ function TripWorkspace() {
         }} edit={openEditor} openDay={openDay} />}
       {mode === "map" && <MapView {...props} select={setSelected} />}
       {mode === "work" && <WorkView trip={trip} change={work => store({ ...state, trip: { ...trip, work } }, "")} />}
-      {mode === "client" && <ClientEdition trip={trip} preview={() => setPreview(true)}
-        change={client => store({ ...state, trip: { ...trip, client } }, "")}
-        describe={(id, description) => updateTrip({ ...trip, events: trip.events.map(event => event.id === id ? { ...event, description } : event) }, "")} />}
       {mode === "budget" && <BudgetView trip={trip} edit={openEditor} />}
     </div>
     {editor && <EventEditor initial={editor.value} issue={editor.issue} isNew={Boolean(editor.isNew)} trip={trip}

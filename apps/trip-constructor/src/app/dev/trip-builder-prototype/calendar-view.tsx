@@ -1,7 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Plus } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { TripCalendar } from "@/components/trips/trip-calendar";
 import type { DayInput, ItemInput, ItemType } from "@/lib/contracts";
 import { schedule, shortDate, stays, weekday, type Trip, type TripEvent } from "./model";
@@ -45,17 +45,25 @@ export function CalendarView({ trip, date, selected, openDay, edit, create, resc
     const hour = scroller?.querySelector<HTMLElement>(".trip-calendar-hours span:nth-child(9)");
     if (scroller && hour) scroller.scrollTop = hour.offsetTop;
   }, [overview]);
-  return <section className={s.calendarWorkspace} aria-labelledby="calendar-heading">
-    <div className={s.sectionHead}>
+  function toolbar({ previous, next }: { previous?: () => void; next?: () => void } = {}) {
+    return <div className={`${s.sectionHead} ${s.calendarToolbar}`}>
       <h2 id="calendar-heading">Календарь поездки</h2>
       <div className={s.segmented} aria-label="Масштаб календаря">
         <button aria-pressed={!overview} onClick={() => setOverview(false)}>Неделя</button>
         <button aria-pressed={overview} onClick={() => setOverview(true)}>Вся поездка</button>
       </div>
-      <button className={s.primary} onClick={() => create(date)}><Plus size={19} /> Добавить событие</button>
-    </div>
-    {overview ? <TripOverview trip={trip} openDay={openDay} /> : <div className={s.prototypeCalendar} ref={wrapper}>
-      <TripCalendar {...adapted} compact selectedDayId={date} selectedItemId={selected}
+      <div className={s.calendarActions}>
+        {!overview && <>
+          <button className={s.icon} aria-label="Предыдущие дни" title="Предыдущие дни" disabled={!previous} onClick={previous}><ChevronLeft size={19} /></button>
+          <button className={s.icon} aria-label="Следующие дни" title="Следующие дни" disabled={!next} onClick={next}><ChevronRight size={19} /></button>
+        </>}
+        <button className={s.primary} onClick={() => create(date)}><Plus size={19} /> Добавить событие</button>
+      </div>
+    </div>;
+  }
+  return <section className={s.calendarWorkspace} aria-labelledby="calendar-heading">
+    {overview ? <>{toolbar()}<TripOverview trip={trip} openDay={openDay} /></> : <div className={s.prototypeCalendar} ref={wrapper}>
+      <TripCalendar {...adapted} compact renderNavigation={toolbar} selectedDayId={date} selectedItemId={selected}
         onSelectDate={openDay} onCreateRange={create} onOpenItem={id => {
           const event = trip.events.find(item => item.id === id);
           if (event) edit(event);

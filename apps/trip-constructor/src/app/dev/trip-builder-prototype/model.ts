@@ -4,6 +4,18 @@ export const categories = {
   stay: "Проживание", transfer: "Трансфер", food: "Еда", culture: "Культура",
   walk: "Прогулка", free: "Свободное время",
 } as const;
+export const clientColors = {
+  navy: { label: "Синий TC", ink: "#172f50", paper: "#eaf0f8" },
+  forest: { label: "Хвойный", ink: "#244e41", paper: "#e8f1eb" },
+  clay: { label: "Терракота", ink: "#873f32", paper: "#f6e8df" },
+  plum: { label: "Сливовый", ink: "#673c69", paper: "#f3eaf3" },
+  sand: { label: "Песочный", ink: "#6f5227", paper: "#f6eedc" },
+  cream: { label: "Кремовый", ink: "#47382d", paper: "#faf6ed" },
+} as const;
+const clientColor = z.enum(["navy", "forest", "clay", "plum", "sand", "cream"]);
+const clientIcon = z.enum(["pin", "bed", "train", "meal", "museum", "walk", "sun", "camera"]);
+export type ClientColor = z.infer<typeof clientColor>;
+export type ClientIcon = z.infer<typeof clientIcon>;
 
 const time = z.string().regex(/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/, "Укажите время в формате ЧЧ:ММ");
 const date = z.iso.date();
@@ -14,6 +26,7 @@ export const eventSchema = z.object({
   place: z.string(), address: z.string(), coordinates: coordinates.nullable(), meeting: z.string(),
   amount: z.number().int().nonnegative().max(100_000_000).nullable(), pricing: z.enum(["group", "person"]),
   pending: z.boolean(), description: z.string(), notes: z.string(),
+  clientStyle: z.object({ icon: clientIcon.optional(), iconColor: clientColor.optional(), textColor: clientColor.optional() }).optional(),
   url: z.string().refine(value => !value || URL.canParse(value) && ["http:", "https:"].includes(new URL(value).protocol), "Укажите ссылку http или https"),
 }).refine(event => event.start < event.end || Boolean(event.lastDate && event.date < event.lastDate), {
   path: ["end"], message: "Окончание должно быть позже начала",
@@ -25,13 +38,16 @@ const tripSchema = z.object({
   days: z.array(z.object({ date, title: z.string().trim().min(1) })).min(1).max(90),
   events: z.array(eventSchema).max(1500),
   work: z.object({
-    note: z.string().max(8000),
+    note: z.string().max(8000).optional(),
+    notes: z.array(z.object({ id: z.string(), text: z.string().max(8000) })).max(60).optional(),
     tasks: z.array(z.object({ id: z.string(), text: z.string().max(300), done: z.boolean() })).max(60),
     contacts: z.array(z.object({ id: z.string(), name: z.string().max(120), role: z.string().max(120), details: z.string().max(300) })).max(40),
   }).optional(),
   client: z.object({
     intro: z.string().max(4000),
     cover: z.string().max(700000).regex(/^(?:|data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+)$/),
+    introColor: clientColor.optional(),
+    background: clientColor.optional(),
   }).optional(),
 }).superRefine((trip, context) => {
   const dates = new Set(trip.days.map(day => day.date));
@@ -48,7 +64,7 @@ const tripSchema = z.object({
   });
 });
 export type Trip = z.infer<typeof tripSchema>;
-export const emptyWork: NonNullable<Trip["work"]> = { note: "", tasks: [], contacts: [] };
+export const emptyWork: NonNullable<Trip["work"]> = { notes: [], tasks: [], contacts: [] };
 export const emptyClient: NonNullable<Trip["client"]> = { intro: "", cover: "" };
 const documentSchema = z.object({
   format: z.literal("travel-club-trip-prototype"), version: z.literal(1), trip: tripSchema,

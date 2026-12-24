@@ -2,12 +2,11 @@
 
 import Image from "next/image";
 import { useState, type FormEvent } from "react";
-import { ArrowUpRight, Eye, Plus, Trash2 } from "lucide-react";
-import { categories, cost, emptyClient, emptyWork, money, shortDate, total, type Trip, type TripEvent } from "./model";
+import { ArrowUpRight, Plus, Trash2 } from "lucide-react";
+import { categories, cost, emptyWork, money, shortDate, total, type Trip, type TripEvent } from "./model";
 import s from "./prototype.module.css";
 
 type Work = NonNullable<Trip["work"]>;
-type Client = NonNullable<Trip["client"]>;
 
 export function Brand() {
   return <Image src="/prototype-travel-club.svg" width={84} height={40} alt="Travel Club" />;
@@ -15,7 +14,12 @@ export function Brand() {
 
 export function WorkView({ trip, change }: { trip: Trip; change: (work: Work) => void }) {
   const work = trip.work ?? emptyWork;
+  const notes = work.notes ?? (work.note ? [{ id: "original-note", text: work.note }] : []);
   const [task, setTask] = useState("");
+
+  function changeNotes(next: typeof notes) {
+    change({ ...work, notes: next, note: undefined });
+  }
 
   function addTask(event: FormEvent) {
     event.preventDefault();
@@ -27,10 +31,20 @@ export function WorkView({ trip, change }: { trip: Trip; change: (work: Work) =>
   return <section className={s.sectionStack}>
     <div className={s.sectionHead}><h2>Заметки, дела и контакты</h2></div>
     <div className={s.splitPanels}>
-      <label className={s.panel}><strong>Общая заметка</strong>
-        <textarea rows={9} maxLength={8000} value={work.note} placeholder="Что важно помнить о поездке?"
-          onChange={event => change({ ...work, note: event.target.value })} />
-      </label>
+      <section className={s.panel} aria-labelledby="work-notes">
+        <div className={s.panelHead}><h3 id="work-notes">Заметки</h3>
+          <button className={s.button} disabled={notes.length >= 60}
+            onClick={() => changeNotes([...notes, { id: crypto.randomUUID(), text: "" }])}><Plus size={16} /> Добавить заметку</button>
+        </div>
+        {notes.length === 0 && <p className={s.muted}>Добавьте первую заметку о поездке.</p>}
+        {notes.map((note, index) => <div key={note.id} className={s.noteCard}>
+          <textarea aria-label={`Заметка ${index + 1}`} rows={3} maxLength={8000} value={note.text}
+            placeholder="Что важно помнить?"
+            onChange={event => changeNotes(notes.map(row => row.id === note.id ? { ...row, text: event.target.value } : row))} />
+          <button className={s.icon} aria-label={`Удалить заметку ${index + 1}`}
+            onClick={() => changeNotes(notes.filter(row => row.id !== note.id))}><Trash2 size={16} /></button>
+        </div>)}
+      </section>
       <section className={s.panel} aria-labelledby="work-tasks">
         <h3 id="work-tasks">Список дел <small>{work.tasks.filter(item => item.done).length} из {work.tasks.length}</small></h3>
         <form className={s.inlineForm} onSubmit={addTask}>
@@ -63,63 +77,6 @@ export function WorkView({ trip, change }: { trip: Trip; change: (work: Work) =>
         <button className={s.icon} aria-label={`Удалить контакт ${contact.name}`}
           onClick={() => change({ ...work, contacts: work.contacts.filter(row => row.id !== contact.id) })}><Trash2 size={16} /></button>
       </div>)}
-    </section>
-  </section>;
-}
-
-export function ClientEdition({ trip, change, describe, preview }: {
-  trip: Trip; change: (client: Client) => void; describe: (id: string, value: string) => void; preview: () => void;
-}) {
-  const client = trip.client ?? emptyClient;
-  const [coverError, setCoverError] = useState("");
-
-  async function upload(file?: File) {
-    if (!file) return;
-    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 500_000) {
-      setCoverError("Выберите JPG, PNG или WebP размером до 500 КБ.");
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        change({ ...client, cover: reader.result });
-        setCoverError("");
-      }
-    };
-    reader.onerror = () => setCoverError("Не удалось открыть изображение.");
-    reader.readAsDataURL(file);
-  }
-
-  return <section className={s.sectionStack}>
-    <div className={s.sectionHead}><h2>Клиентская редакция</h2>
-      <div className={s.segmented}><button aria-pressed="true">Редактировать</button><button onClick={preview}><Eye size={16} /> Как видит клиент</button></div>
-    </div>
-    <div className={s.splitPanels}>
-      <section className={s.panel}>
-        <h3>Обложка</h3>
-        {client.cover && <Image className={s.cover} src={client.cover} width={1100} height={480} alt="Обложка поездки" unoptimized />}
-        <input aria-label="Фото обложки" type="file" accept="image/jpeg,image/png,image/webp"
-          onChange={event => { void upload(event.target.files?.[0]); event.target.value = ""; }} />
-        {client.cover && <button className={s.button} onClick={() => change({ ...client, cover: "" })}>Убрать фото</button>}
-        {coverError && <p role="alert">{coverError}</p>}
-      </section>
-      <label className={s.panel}><strong>Вступление</strong>
-        <textarea rows={6} maxLength={4000} value={client.intro} placeholder="Расскажите, какой будет поездка"
-          onChange={event => change({ ...client, intro: event.target.value })} />
-      </label>
-    </div>
-    <section className={s.panel}>
-      <h3>Описания событий</h3>
-      {trip.days.map(day => {
-        const events = trip.events.filter(event => event.date === day.date);
-        if (!events.length) return null;
-        return <details key={day.date} className={s.dayDetails}>
-          <summary>{shortDate(day.date)} · {day.title}</summary>
-          {events.map(event => <label key={event.id}>{event.title}
-            <textarea aria-label={event.title} rows={3} value={event.description} onChange={input => describe(event.id, input.target.value)} />
-          </label>)}
-        </details>;
-      })}
     </section>
   </section>;
 }

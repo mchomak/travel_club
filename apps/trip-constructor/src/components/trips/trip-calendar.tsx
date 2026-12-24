@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
+import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { Pencil } from "lucide-react";
 import type { Calculation, DayInput, EventStage, ItemInput, ItemType } from "@/lib/contracts";
 import { buildCalendarEntries, type AirportKind } from "@/lib/calendar";
@@ -69,6 +69,9 @@ export interface TripCalendarProps {
   title?: string;
   accessibleLabel?: string;
   compact?: boolean;
+  renderNavigation?: (controls: {
+    previous?: () => void; next?: () => void;
+  }) => ReactNode;
   selectedItemId?: string | null;
   onSelectItem?: (itemId: string) => void;
 }
@@ -150,7 +153,7 @@ function StageCardContent({ title, time, stages, descriptionId, startMinute, hou
 }
 
 /** Responsive calendar with local wall-clock positioning and date-only hotel spans. */
-export function TripCalendar({ days, items, calculation, baseCurrency, onOpenItem, onOpenAirport, onCreateRange, onMoveItem, onMoveHotel, onEditDay, onSelectDate, selectedDayId, visibleDayId, title, accessibleLabel = "Календарь поездки", compact = false, selectedItemId, onSelectItem }: TripCalendarProps) {
+export function TripCalendar({ days, items, calculation, baseCurrency, onOpenItem, onOpenAirport, onCreateRange, onMoveItem, onMoveHotel, onEditDay, onSelectDate, selectedDayId, visibleDayId, title, accessibleLabel = "Календарь поездки", compact = false, renderNavigation, selectedItemId, onSelectItem }: TripCalendarProps) {
   const calendarId = useId();
   const hourHeight = compact ? 64 : HOUR_HEIGHT;
   const orderedDays = useMemo(() => [...days].sort((a, b) => a.date.localeCompare(b.date)), [days]);
@@ -290,12 +293,15 @@ export function TripCalendar({ days, items, calculation, baseCurrency, onOpenIte
 
   return <section className="trip-calendar" aria-label={accessibleLabel} style={{ color: "#edf4f8", background: "#142333", borderRadius: 16, padding: 16 }}>
     {title && <h2>{title}</h2>}
-    <div className="trip-calendar-navigation" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 16 }}>
+    {renderNavigation ? renderNavigation({
+      previous: visibleDayId || safeStart === 0 ? undefined : () => setPageStart(Math.max(0, safeStart - pageSize)),
+      next: visibleDayId || safeStart + pageSize >= orderedDays.length ? undefined : () => setPageStart(safeStart + pageSize),
+    }) : <div className="trip-calendar-navigation" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 16 }}>
       <button type="button" className="trip-calendar-prev" disabled={!!visibleDayId || safeStart === 0} onClick={() => setPageStart(Math.max(0, safeStart - pageSize))} aria-label="Предыдущие дни">← Назад</button>
       <strong>Дни {orderedDays.findIndex(day => day.id === visibleDays[0].id) + 1}–{orderedDays.findIndex(day => day.id === visibleDays[visibleDays.length - 1].id) + 1} из {orderedDays.length} · {dateLabel(visibleDays[0].date)} — {dateLabel(visibleDays[visibleDays.length - 1].date)}</strong>
       <button type="button" className="trip-calendar-next" disabled={!!visibleDayId || safeStart + pageSize >= orderedDays.length} onClick={() => setPageStart(safeStart + pageSize)} aria-label="Следующие дни">Вперёд →</button>
       {(onCreateRange || onMoveItem || onMoveHotel) && <button type="button" aria-pressed={touchSelect} onClick={() => setTouchSelect(value => !value)}>{compact ? "Правка касанием" : touchSelect ? "Редактирование касанием включено" : "Выбирать и переносить касанием"}</button>}
-    </div>
+    </div>}
     <div ref={scrollRef} className="trip-calendar-scroll" style={{ overflowX: "hidden", overflowY: "auto", maxHeight: "90vh", minHeight: 740 }}>
       <div ref={surfaceRef} className="trip-calendar-surface" onPointerMove={updateGesture} onPointerUp={finishGesture} onPointerCancel={() => { gestureRef.current = null; setGesture(null); }}>
         <div className="trip-calendar-header">
