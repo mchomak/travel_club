@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Шапка маршрута · Макеты Travel Club</title>
+  <link rel="icon" href="/website/assets/brand/travel-club-navy.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/design-system.css">
+  <link rel="stylesheet" href="/prototype.css">
+  <script type="module" src="/prototype.js"></script>
+</head>
+<body>
+  <a class="skip" href="#programme">К программе</a>
+  <div id="preview"><div id="route"></div></div>
+  <aside id="workbench" aria-label="Настройки макета">
+    <div class="variant-control">
+      <button type="button" id="prev-variant" aria-label="Предыдущий макет">‹</button>
+      <span id="variant-label" aria-live="polite"></span>
+      <button type="button" id="next-variant" aria-label="Следующий макет">›</button>
+    </div>
+    <div class="device-control" role="group" aria-label="Ширина макета">
+      <button type="button" data-device="desktop" aria-label="Desktop" title="Desktop"><span class="device desktop" aria-hidden="true"></span></button>
+      <button type="button" data-device="tablet" aria-label="Планшет" title="Планшет"><span class="device tablet" aria-hidden="true"></span></button>
+      <button type="button" data-device="phone" aria-label="Смартфон" title="Смартфон"><span class="device phone" aria-hidden="true"></span></button>
+    </div>
+  </aside>
+</body>
+</html>

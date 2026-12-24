@@ -1,0 +1,400 @@
+{
+  "client_title": "Thailand Discovery Week — Бангкок и Пхукет",
+  "start_date": "2026-11-01",
+  "end_date": "2026-11-08",
+  "participants": 6,
+  "intro": "Путешествие от городских контрастов Бангкока к тропическим пейзажам Пхукета и островов Пхи-Пхи. Храмы, местная кухня, ночной поезд и отдых у моря.",
+  "days": [
+    {
+      "date": "2026-11-01",
+      "title": "Прилёт в Бангкок: парк и вечерняя набережная",
+      "city": "Бангкок",
+      "client_note": "Первое знакомство с городом в спокойном темпе после перелёта.",
+      "items": [
+        {
+          "type": "flight",
+          "title": "Прямой перелёт Москва (SVO) → Бангкок (BKK)",
+          "start_time": "01:15:00",
+          "end_time": "14:15:00",
+          "end_date": "2026-11-01",
+          "departure_city": "Москва",
+          "arrival_city": "Бангкок",
+          "departure_utc_offset_minutes": 180,
+          "arrival_utc_offset_minutes": 420
+        },
+        {
+          "type": "transfer",
+          "subtype": "car",
+          "title": "Групповой трансфер аэропорт BKK → ibis Styles Silom",
+          "start_time": "15:15:00",
+          "end_time": "16:45:00",
+          "end_date": "2026-11-01",
+          "departure_utc_offset_minutes": 420,
+          "arrival_utc_offset_minutes": 420
+        },
+        {
+          "type": "hotel",
+          "title": "ibis Styles Bangkok Silom",
+          "check_in": "2026-11-01",
+          "check_out": "2026-11-03",
+          "check_in_time": "16:45:00",
+          "check_out_time": "09:00:00"
+        },
+        {
+          "type": "activity",
+          "subtype": "activity",
+          "title": "Парк Люмпини: знакомство с участниками",
+          "start_time": "17:30:00",
+          "end_time": "18:30:00",
+          "end_date": "2026-11-01"
+        },
+        {
+          "type": "transfer",
+          "subtype": "car",
+          "title": "Трансфер Lumphini Park → Asiatique",
+          "start_time": "18:30:00",
+          "end_time": "19:30:00",
+          "end_date": "2026-11-01",
+          "departure_utc_offset_minutes": 420,
+          "arrival_utc_offset_minutes": 420
+        },
+        {
+          "type": "activity",
+          "subtype": "activity",
+          "title": "Вечер на Asiatique: прогулка и ужин",
+          "start_time": "19:30:00",
+          "end_time": "21:30:00",
+          "end_date": "2026-11-01"
+        },
+        {
+          "type": "transfer",
+          "subtype": "car",
+          "title": "Трансфер Asiatique → отель Silom",
+          "start_time": "21:30:00",
+          "end_time": "22:10:00",
+          "end_date": "2026-11-01",
+          "departure_utc_offset_minutes": 420,
+          "arrival_utc_offset_minutes": 420
+        }
+      ]
+    },
+    {
+      "date": "2026-11-02",
+      "title": "Королевский дворец, храмы и ICONSIAM",
+      "city": "Бангкок",
+      "client_note": "Для посещения храмов возьмите одежду, закрывающую плечи и колени.",
+      "items": [
+        {
+          "type": "transfer",
+          "subtype": "car",
+          "title": "Микроавтобус от отеля до Grand Palace",
+          "start_time": "07:45:00",
+          "end_time": "08:30:00",
+          "end_date": "2026-11-02",
+          "departure_utc_offset_minutes": 420,
+          "arrival_utc_offset_minutes": 420
+        },
+        {
+          "type": "excursion",
+          "subtype": "excursion",
+          "title": "Исторический Бангкок: Grand Palace, Wat Pho, Wat Arun",
+          "start_time": "08:30:00",
+          "end_time": "14:45:00",
+          "end_date": "2026-11-02"
+        },
+        {
+          "type": "transfer",
+          "subtype": "water",
+          "title": "Трансфер Wat Arun → ICONSIAM",
+          "start_time": "14:45:00",
+          "end_time": "16:15:00",
+          "end_date": "2026-11-02",
+          "departure_utc_offset_minutes": 420,
+          "arrival_utc_offset_minutes": 420
+        },
+        {
+          "type": "activity",
+          "subtype": "activity",
+          "title": "ICONSIAM и SookSiam: прогулка и ужин",
+          "start_time": "16:30:00",
+          "end_time": "19:30:00",
+          "end_date": "2026-11-02"
+        },
+        {
+          "type": "activity",
+          "subtype": "activity",
+          "title": "Возвращение в отель самостоятельно",
+          "start_time": "19:30:00",
+          "end_time": "20:00:00",
+          "end_date": "2026-11-02"
+        }
+      ]
+    },
+    {
+      "date": "2026-11-03",
+      "title": "Золотая гора, музей, ночной поезд на юг",
+      "city": "Бангкок",
+      "client_note": "Перед выездом на вокзал заберите багаж из отеля.",
+      "items": [
+        {
+          "type": "meal",
+          "subtype": "cafe",
+          "title": "Завтрак перед выселением",
+          "start_time": "08:00:00",
+          "end_time": "08:30:00",
+          "end_date": "2026-11-03"
+        },
+        {
+          "type": "activity",
+          "subtype": "activity",
+          "title": "Выезд из отеля, сдача багажа в хранение",
+          "start_time": "08:30:00",
+          "end_time": "09:00:00",
+          "end_date": "2026-11-03"
+        },
+        {
+          "type": "excursion",
+          "subtype": "excursion",
+          "title": "Бангкок: Золотая гора и музей Джима Томпсона",
+          "start_time": "09:30:00",
+          "end_time": "13:00:00",
+          "end_date": "2026-11-03"
+        },
+        {
+          "type": "activity",
+          "subtype": "activity",
+          "title": "MBK Center: покупки, сувениры и обед",
+          "start_time": "13:15:00",
+          "end_time": "15:00:00",
+          "end_date": "2026-11-03"
+        },
+        {
+          "type": "transfer",
+          "subtype": "car",
+          "title": "Забрать багаж и прибыть на Krung Thep Aphiwat",
+          "start_time": "17:15:00",
+          "end_time": "18:30:00",
+          "end_date": "2026-11-03",
+          "departure_utc_offset_minutes": 420,
+          "arrival_utc_offset_minutes": 420
+        },
+        {
+          "type": "meal",
+          "subtype": "street_food",
+          "title": "Ужин перед посадкой на поезд",
+          "start_time": "18:30:00",
+          "end_time": "19:15:00",
+          "end_date": "2026-11-03"
+        },
+        {
+          "type": "train_bus",
+          "subtype": "train",
+          "title": "Ночной поезд №85 Бангкок → Сураттхани",
+          "start_time": "19:50:00",
+          "end_time": "06:23:00",
+          "end_date": "2026-11-04",
+          "departure_utc_offset_minutes": 420,
+          "arrival_utc_offset_minutes": 420
+        }
+      ]
+    },
+    {
+      "date": "2026-11-04",
+      "title": "Прибытие поездом, переезд и Пхукет-Таун",
+      "city": "Сураттхани / Пхукет",
+      "client_note": "Переезд на остров и прогулка по Старому городу.",
+      "items": [
+        {
+          "type": "activity",
+          "subtype": "activity",
+          "title": "Сураттхани: прибытие поезда и завтрак",
+          "start_time": "06:23:00",
+          "end_time": "07:15:00",
+          "end_date": "2026-11-04"
+        },
+        {
+          "type": "transfer",
+          "subtype": "car",
+          "title": "Минивэн Surat Thani Railway Station → Phuket Old Town",
+          "start_time": "07:30:00",
+          "end_time": "12:30:00",
+          "end_date": "2026-11-04",
+          "departure_utc_offset_minutes": 420,
+          "arrival_utc_offset_minutes": 420
+        },
+        {
+          "type": "meal",
+          "subtype": "cafe",
+          "title": "Обед в районе Phuket Old Town",
+          "start_time": "12:30:00",
+          "end_time": "13:00:00",
+          "end_date": "2026-11-04"
+        },
+        {
+          "type": "hotel",
+          "title": "The Memory at On On Hotel",
+          "check_in": "2026-11-04",
+          "check_out": "2026-11-07",
+          "check_in_time": "13:00:00",
+          "check_out_time": "11:00:00"
+        },
+        {
+          "type": "activity",
+          "subtype": "activity",
+          "title": "Phuket Old Town: Thalang Road и Soi Romanee",
+          "start_time": "15:30:00",
+          "end_time": "17:00:00",
+          "end_date": "2026-11-04"
+        },
+        {
+          "type": "transfer",
+          "subtype": "car",
+          "title": "Короткий трансфер в Chillva Market",
+          "start_time": "17:00:00",
+          "end_time": "17:30:00",
+          "end_date": "2026-11-04",
+          "departure_utc_offset_minutes": 420,
+          "arrival_utc_offset_minutes": 420
+        },
+        {
+          "type": "activity",
+          "subtype": "activity",
+          "title": "Chillva Market: вечерний рынок и ужин",
+          "start_time": "18:00:00",
+          "end_time": "20:30:00",
+          "end_date": "2026-11-04"
+        }
+      ]
+    },
+    {
+      "date": "2026-11-05",
+      "title": "Морская экскурсия на острова Пхи-Пхи",
+      "city": "Пхукет / Пхи-Пхи",
+      "client_note": "Морская программа зависит от погоды и правил национального парка.",
+      "items": [
+        {
+          "type": "excursion",
+          "subtype": "excursion",
+          "title": "Phi Phi Islands Discovery — экскурсия с островными остановками",
+          "start_time": "07:00:00",
+          "end_time": "18:00:00",
+          "end_date": "2026-11-05"
+        },
+        {
+          "type": "meal",
+          "subtype": "cafe",
+          "title": "Перекус после возвращения с моря",
+          "start_time": "18:00:00",
+          "end_time": "18:30:00",
+          "end_date": "2026-11-05"
+        },
+        {
+          "type": "meal",
+          "subtype": "restaurant",
+          "title": "Ужин в Phuket Old Town",
+          "start_time": "19:00:00",
+          "end_time": "20:00:00",
+          "end_date": "2026-11-05"
+        }
+      ]
+    },
+    {
+      "date": "2026-11-06",
+      "title": "Большой Будда, Ват Чалонг и пляж Ката",
+      "city": "Пхукет",
+      "client_note": "Доступ к обзорным площадкам и условия купания зависят от погоды.",
+      "items": [
+        {
+          "type": "excursion",
+          "subtype": "excursion",
+          "title": "Южный Пхукет: Большой Будда, Wat Chalong, Kata, Karon",
+          "start_time": "08:00:00",
+          "end_time": "17:30:00",
+          "end_date": "2026-11-06"
+        },
+        {
+          "type": "meal",
+          "subtype": "restaurant",
+          "title": "Ужин на Phang Nga Road",
+          "start_time": "19:00:00",
+          "end_time": "20:00:00",
+          "end_date": "2026-11-06"
+        }
+      ]
+    },
+    {
+      "date": "2026-11-07",
+      "title": "Отдых у моря и вечерний перелёт домой",
+      "city": "Пхукет",
+      "client_note": "Перед выездом из отеля проверьте, что забрали все вещи и документы.",
+      "items": [
+        {
+          "type": "meal",
+          "subtype": "cafe",
+          "title": "Завтрак в старом городе",
+          "start_time": "09:00:00",
+          "end_time": "09:30:00",
+          "end_date": "2026-11-07"
+        },
+        {
+          "type": "activity",
+          "subtype": "activity",
+          "title": "Свободная прогулка и сувениры",
+          "start_time": "09:30:00",
+          "end_time": "10:30:00",
+          "end_date": "2026-11-07"
+        },
+        {
+          "type": "activity",
+          "subtype": "activity",
+          "title": "Выселение из The Memory at On On Hotel",
+          "start_time": "10:30:00",
+          "end_time": "11:00:00",
+          "end_date": "2026-11-07"
+        },
+        {
+          "type": "activity",
+          "subtype": "activity",
+          "title": "Nai Yang Beach и трансфер в аэропорт Пхукета",
+          "start_time": "11:30:00",
+          "end_time": "18:30:00",
+          "end_date": "2026-11-07"
+        },
+        {
+          "type": "activity",
+          "subtype": "activity",
+          "title": "Аэропорт Пхукета: регистрация и контроль",
+          "start_time": "18:30:00",
+          "end_time": "21:30:00",
+          "end_date": "2026-11-07"
+        },
+        {
+          "type": "flight",
+          "title": "Прямой ночной перелёт Пхукет (HKT) → Москва (SVO)",
+          "start_time": "22:45:00",
+          "end_time": "03:45:00",
+          "end_date": "2026-11-08",
+          "departure_city": "Пхукет",
+          "arrival_city": "Москва",
+          "departure_utc_offset_minutes": 420,
+          "arrival_utc_offset_minutes": 180
+        }
+      ]
+    },
+    {
+      "date": "2026-11-08",
+      "title": "Прибытие в Шереметьево",
+      "city": "Москва",
+      "items": [
+        {
+          "type": "activity",
+          "subtype": "activity",
+          "title": "Прибытие группы в Шереметьево и завершение поездки",
+          "start_time": "03:45:00",
+          "end_time": "04:45:00",
+          "end_date": "2026-11-08"
+        }
+      ]
+    }
+  ]
+}
