@@ -1,15 +1,19 @@
 "use client";
 
 import { useState, useSyncExternalStore } from "react";
-import { CalendarDays, Check, ClipboardCheck, Eye, FileJson, List, Map, MapPin, RotateCcw, Users } from "lucide-react";
+import { CalendarDays, Check, ClipboardCheck, Eye, FileJson, List, Map, MapPin, NotebookPen, RotateCcw, Users, Wallet } from "lucide-react";
 import { CalendarView } from "./calendar-view";
 import { demoTrip } from "./demo";
 import { EventEditor, ImportDialog, ResetDialog } from "./dialogs";
 import { blankEvent, findIssues, money, parseImport, schedule, serialize, shortDate, total, tripDates, weekday, type Issue, type Trip, type TripEvent } from "./model";
 import { ClientView, DayView, MapView, ReviewView } from "./views";
+import { Brand, BudgetView, ClientEdition, WorkView } from "./work-sections";
 import s from "./prototype.module.css";
 
-const modes = { calendar: ["Календарь", CalendarDays], day: ["День", List], review: ["Проверка", ClipboardCheck], map: ["Карта", Map] } as const;
+const modes = {
+  calendar: ["Календарь", CalendarDays], day: ["День", List], review: ["Проверка", ClipboardCheck],
+  map: ["Карта", Map], work: ["Заметки", NotebookPen], client: ["Клиентская редакция", Eye], budget: ["Бюджет", Wallet],
+} as const;
 type Mode = keyof typeof modes;
 type State = { trip: Trip; history: Issue[]; deferred: string[] };
 type EditorState = { value: TripEvent; isNew?: boolean; issue?: Issue };
@@ -42,13 +46,13 @@ function TripWorkspace() {
       return saved ? storedSchema(saved) : initialState;
     } catch { return initialState; }
   });
-  const [mode, setMode] = useState<Mode>("day");
+  const [mode, setMode] = useState<Mode>("calendar");
   const [date, setDate] = useState(state.trip.days[Math.min(1, state.trip.days.length - 1)].date);
   const [selected, setSelected] = useState("");
   const [issueId, setIssueId] = useState("");
   const [editor, setEditor] = useState<EditorState>();
   const [panel, setPanel] = useState<"import" | "reset">();
-  const [client, setClient] = useState(false);
+  const [preview, setPreview] = useState(false);
   const [notice, setNotice] = useState("");
   const [storageFailed, setStorageFailed] = useState(false);
   const { trip, deferred, history } = state;
@@ -74,7 +78,7 @@ function TripWorkspace() {
   function load(next?: Trip) {
     const newTrip = next ?? demoTrip;
     store(freshState(newTrip), next ? "Маршрут импортирован." : "Демонстрационный маршрут восстановлен.");
-    setMode("day"); setDate(newTrip.days[Math.min(1, newTrip.days.length - 1)].date);
+    setMode("calendar"); setDate(newTrip.days[0].date);
     setSelected(""); setIssueId(""); setPanel(undefined);
   }
   function chooseDay(day: string, id = "") {
@@ -126,26 +130,25 @@ function TripWorkspace() {
     link.href = url; link.download = "travel-club-trip-prototype.json"; link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-  if (client) return <ClientView trip={trip} back={() => setClient(false)} />;
+  if (preview) return <ClientView trip={trip} back={() => setPreview(false)} />;
   const props = { trip, date, selected, problems: active, edit: openEditor };
   return <main className={s.workspace}>
     <header className={s.top}>
       <div className={s.topInner}>
-        <div className={s.brand}><span className={s.brandIcon}><MapPin size={20} aria-hidden /></span><strong>Travel Club</strong><small>Прототип</small></div>
+        <div className={s.brand}><Brand /><small>Прототип</small></div>
         <div className={s.topActions}>
           <span className={s.saveState} role="status">{storageFailed ? "Хранилище недоступно" : <><Check size={16} aria-hidden /> Локально</>}</span>
           <button className={s.button} onClick={() => setPanel("import")}><FileJson size={17} /> Импорт / экспорт</button>
           <button className={s.button} onClick={() => setPanel("reset")}><RotateCcw size={17} /> Сбросить демо</button>
-          <button className={s.primary} onClick={() => setClient(true)}><Eye size={18} /> Клиентский вид</button>
         </div>
       </div>
     </header>
-    <div className={s.content}>
+    <div className={mode === "calendar" ? `${s.content} ${s.wideContent}` : s.content}>
       <section className={s.hero} aria-label="Поездка">
         <div><p className={s.eyebrow}><MapPin size={15} /> {trip.destination}</p><h1>{trip.title}</h1>
           <p className={s.tripFacts}><CalendarDays size={16} /> {tripDates(trip)} <span>·</span><Users size={16} /> {trip.participants} чел.</p></div>
-        <div className={s.tripTotal}><span>Подтверждённая стоимость</span><strong>{money(estimate)}</strong>
-          {trip.events.some(event => event.pending) && <small>Часть цен уточняется</small>}</div>
+        {mode !== "client" && mode !== "calendar" && <button className={s.tripTotal} onClick={() => setMode("budget")}><span>Подтверждённая стоимость</span><strong>{money(estimate)}</strong>
+          {trip.events.some(event => event.pending) && <small>Часть цен уточняется</small>}</button>}
       </section>
       <div className={s.navigation}>
         <nav className={s.modes} aria-label="Представления маршрута">
@@ -175,6 +178,11 @@ function TripWorkspace() {
             exists ? "Замечание возвращено в проверку." : "Замечание отложено.");
         }} edit={openEditor} openDay={openDay} />}
       {mode === "map" && <MapView {...props} select={setSelected} />}
+      {mode === "work" && <WorkView trip={trip} change={work => store({ ...state, trip: { ...trip, work } }, "")} />}
+      {mode === "client" && <ClientEdition trip={trip} preview={() => setPreview(true)}
+        change={client => store({ ...state, trip: { ...trip, client } }, "")}
+        describe={(id, description) => updateTrip({ ...trip, events: trip.events.map(event => event.id === id ? { ...event, description } : event) }, "")} />}
+      {mode === "budget" && <BudgetView trip={trip} edit={openEditor} />}
     </div>
     {editor && <EventEditor initial={editor.value} issue={editor.issue} isNew={Boolean(editor.isNew)} trip={trip}
       close={() => setEditor(undefined)} save={save} remove={remove} />}

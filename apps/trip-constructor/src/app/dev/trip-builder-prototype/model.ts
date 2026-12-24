@@ -24,6 +24,15 @@ const tripSchema = z.object({
   participants: z.number().int().positive().max(1000),
   days: z.array(z.object({ date, title: z.string().trim().min(1) })).min(1).max(90),
   events: z.array(eventSchema).max(1500),
+  work: z.object({
+    note: z.string().max(8000),
+    tasks: z.array(z.object({ id: z.string(), text: z.string().max(300), done: z.boolean() })).max(60),
+    contacts: z.array(z.object({ id: z.string(), name: z.string().max(120), role: z.string().max(120), details: z.string().max(300) })).max(40),
+  }).optional(),
+  client: z.object({
+    intro: z.string().max(4000),
+    cover: z.string().max(700000).regex(/^(?:|data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+)$/),
+  }).optional(),
 }).superRefine((trip, context) => {
   const dates = new Set(trip.days.map(day => day.date));
   if (dates.size !== trip.days.length || trip.days.some((day, i) => i > 0 && day.date <= trip.days[i - 1].date)) {
@@ -39,6 +48,8 @@ const tripSchema = z.object({
   });
 });
 export type Trip = z.infer<typeof tripSchema>;
+export const emptyWork: NonNullable<Trip["work"]> = { note: "", tasks: [], contacts: [] };
+export const emptyClient: NonNullable<Trip["client"]> = { intro: "", cover: "" };
 const documentSchema = z.object({
   format: z.literal("travel-club-trip-prototype"), version: z.literal(1), trip: tripSchema,
 });

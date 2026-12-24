@@ -1,12 +1,10 @@
 "use client";
 
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Plus } from "lucide-react";
 import { TripCalendar } from "@/components/trips/trip-calendar";
-import type { Calculation, DayInput, ItemInput, ItemType } from "@/lib/contracts";
-import { calculateTrip } from "@/lib/pricing";
-import { newTrip } from "@/lib/trip-ui";
-import type { Trip, TripEvent } from "./model";
+import type { DayInput, ItemInput, ItemType } from "@/lib/contracts";
+import { schedule, shortDate, stays, weekday, type Trip, type TripEvent } from "./model";
 import s from "./prototype.module.css";
 
 const itemTypes: Record<TripEvent["category"], ItemType> = {
@@ -30,16 +28,7 @@ function adaptTrip(trip: Trip) {
     capacity: null, participants_override: null, rooms_override: null, duration_days: 1,
     external_url: null, publish_external_url: false, internal_note: "", client_note: "",
   }));
-  let calculation: Calculation | null = null;
-  try {
-    calculation = calculateTrip({
-      ...newTrip(), days, items, rates: [], participants: trip.participants,
-      start_date: days[0].date, end_date: days[days.length - 1].date,
-    });
-  } catch {
-    // The prototype can import sparse dates spanning more years than the estimator supports.
-  }
-  return { days, items, calculation };
+  return { days, items };
 }
 
 export function CalendarView({ trip, date, selected, openDay, edit, create, reschedule, notify }: {
@@ -49,19 +38,24 @@ export function CalendarView({ trip, date, selected, openDay, edit, create, resc
   reschedule: (event: TripEvent) => void; notify: (message: string) => void;
 }) {
   const adapted = useMemo(() => adaptTrip(trip), [trip]);
+  const [overview, setOverview] = useState(false);
   const wrapper = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const scroller = wrapper.current?.querySelector<HTMLDivElement>(".trip-calendar-scroll");
     const hour = scroller?.querySelector<HTMLElement>(".trip-calendar-hours span:nth-child(9)");
     if (scroller && hour) scroller.scrollTop = hour.offsetTop;
-  }, []);
+  }, [overview]);
   return <section className={s.calendarWorkspace} aria-labelledby="calendar-heading">
     <div className={s.sectionHead}>
-      <div><h2 id="calendar-heading">Календарь поездки</h2><p>Листайте дни стрелками. Откройте событие или выберите время в сетке.</p></div>
+      <h2 id="calendar-heading">Календарь поездки</h2>
+      <div className={s.segmented} aria-label="Масштаб календаря">
+        <button aria-pressed={!overview} onClick={() => setOverview(false)}>Неделя</button>
+        <button aria-pressed={overview} onClick={() => setOverview(true)}>Вся поездка</button>
+      </div>
       <button className={s.primary} onClick={() => create(date)}><Plus size={19} /> Добавить событие</button>
     </div>
-    <div className={s.prototypeCalendar} ref={wrapper}>
-      <TripCalendar {...adapted} baseCurrency="₽" selectedDayId={date} selectedItemId={selected}
+    {overview ? <TripOverview trip={trip} openDay={openDay} /> : <div className={s.prototypeCalendar} ref={wrapper}>
+      <TripCalendar {...adapted} compact selectedDayId={date} selectedItemId={selected}
         onSelectDate={openDay} onCreateRange={create} onOpenItem={id => {
           const event = trip.events.find(item => item.id === id);
           if (event) edit(event);
@@ -74,6 +68,28 @@ export function CalendarView({ trip, date, selected, openDay, edit, create, resc
           if (!trip.days.some(day => day.date === checkOut)) notify("Выберите дату выезда в пределах поездки.");
           else if (event) reschedule({ ...event, date: checkIn, lastDate: checkOut });
         }} />
-    </div>
+    </div>}
   </section>;
+}
+
+function TripOverview({ trip, openDay }: { trip: Trip; openDay: (date: string) => void }) {
+  const weeks = Array.from({ length: Math.ceil(trip.days.length / 7) }, (_, index) => trip.days.slice(index * 7, index * 7 + 7));
+  return <div className={s.overview}>
+    {weeks.map((week, index) => <section key={week[0].date} className={s.overviewWeek}>
+      <h3>Неделя {index + 1} <span>{shortDate(week[0].date)} — {shortDate(week[week.length - 1].date)}</span></h3>
+      <div className={s.overviewGrid}>
+        {week.map(day => {
+          const events = schedule(trip, day.date);
+          const hotels = stays(trip, day.date);
+          return <button key={day.date} className={s.overviewDay} onClick={() => openDay(day.date)}>
+            <small>{weekday(day.date)} · {shortDate(day.date)}</small><strong>{day.title}</strong>
+            {hotels.slice(0, 1).map(event => <span key={event.id} data-kind="stay">{event.title}</span>)}
+            {events.slice(0, 3).map(event => <span key={event.id} data-kind={event.category}>{event.start} {event.title}</span>)}
+            {events.length > 3 && <small>Ещё {events.length - 3}</small>}
+            {!events.length && !hotels.length && <small>Свободный день</small>}
+          </button>;
+        })}
+      </div>
+    </section>)}
+  </div>;
 }

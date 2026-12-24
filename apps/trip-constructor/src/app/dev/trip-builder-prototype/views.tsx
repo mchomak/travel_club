@@ -1,12 +1,13 @@
 "use client";
 
+import Image from "next/image";
 import { useState, type ReactNode } from "react";
 import {
   ArrowDown, ArrowRight, ArrowUp, BedDouble, CarFront, ChevronRight, CircleAlert, Coffee,
   Footprints, Landmark, MapPin, Plus, Utensils,
 } from "lucide-react";
 import {
-  categories, cost, gapAfter, levels, money, schedule, shortDate, stays, timeRange, total, tripDates, weekday,
+  categories, cost, gapAfter, levels, money, schedule, shortDate, stays, timeRange, tripDates, weekday,
   type Issue, type Level, type Trip, type TripEvent,
 } from "./model";
 import s from "./prototype.module.css";
@@ -193,12 +194,15 @@ export function ClientView({ trip, back }: { trip: Trip; back: () => void }) {
   const location = (event: TripEvent): ReactNode => [event.place, event.address, event.meeting]
     .filter((value, i, all) => value && all.indexOf(value) === i).join(" · ");
   return <main className={s.client}>
-    <header className={s.clientTop}><strong>Travel Club</strong><button className={s.button} onClick={back}>Вернуться в редактор</button></header>
+    <header className={s.clientTop}><Image src="/prototype-travel-club.svg" width={84} height={40} alt="Travel Club" /><button className={s.button} onClick={back}>Редактировать</button></header>
+    {trip.client?.cover && <Image className={s.cover} src={trip.client.cover} width={1100} height={480} alt="" unoptimized />}
     <div className={s.clientHero}><p className={s.eyebrow}>{trip.destination}</p><h1>{trip.title}</h1>
-      <p>{tripDates(trip)} · {trip.participants} чел.</p><div className={s.clientPrice}><small>Ориентировочная стоимость поездки</small><strong>{money(total(trip))}</strong></div></div>
+      <p>{tripDates(trip)} · {trip.participants} чел.</p>
+      {trip.client?.intro && <p className={s.clientIntro}>{trip.client.intro}</p>}
+    </div>
     {trip.days.map((day, i) => <section key={day.date} className={s.clientDay}>
       <p className={s.eyebrow}>День {i + 1} · {shortDate(day.date)} · {weekday(day.date)}</p><h2>{day.title}</h2>
-      {stays(trip, day.date).map(event => <div key={event.id} className={s.clientStay}><BedDouble size={20} /> <span><strong>{event.title}</strong> · {day.date === event.date ? "Заезд в " + event.start : day.date === event.lastDate ? "Выезд до " + event.end : "Продолжается проживание"}</span></div>)}
+      {stays(trip, day.date).map(event => <div key={event.id} className={s.clientStay}><BedDouble size={20} /> <div><strong>{event.title}</strong> · {day.date === event.date ? "Заезд в " + event.start : day.date === event.lastDate ? "Выезд до " + event.end : "Продолжается проживание"}{day.date === event.date && event.description && <p>{event.description}</p>}</div></div>)}
       {schedule(trip, day.date).map(event => <article key={event.id} className={s.clientEvent}>
         <time>{timeRange(event)}</time><div><h3>{event.title}</h3>{location(event) && <p className={s.muted}>{location(event)}</p>}
           {event.description && <p>{event.description}</p>}</div>
