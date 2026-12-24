@@ -187,14 +187,14 @@ function TripWorkspace() {
     <header className={s.top}>
       <div className={s.topInner}>
         <div className={s.brand}><Brand /><small>Прототип</small></div>
-        <div className={s.headerTrip}>
-          <span>{trip.destination}</span><h1>{trip.title}</h1>
-          <span>{tripDates(trip)} · {trip.participants} чел.</span>
+        <div className={s.headerTrip} title={`${trip.title} · ${trip.destination} · ${tripDates(trip)} · ${trip.participants} чел.`}>
+          <h1>{trip.title}</h1>
+          <span>{trip.destination} · {tripDates(trip)} · {trip.participants} чел.</span>
         </div>
         <div className={s.topActions}>
           <span className={s.saveState} role="status">{storageFailed ? "Хранилище недоступно" : <><Check size={16} aria-hidden /> Локально</>}</span>
-          <button className={s.button} onClick={() => setPanel("import")}><FileJson size={17} /> Импорт / экспорт</button>
-          <button className={s.button} onClick={() => setPanel("reset")}><RotateCcw size={17} /> Сбросить демо</button>
+          <button className={s.button} aria-label="Импорт / экспорт" title="Импорт / экспорт" onClick={() => setPanel("import")}><FileJson size={17} /><span>Импорт / экспорт</span></button>
+          <button className={s.button} aria-label="Сбросить демо" title="Сбросить демо" onClick={() => setPanel("reset")}><RotateCcw size={17} /><span>Сбросить демо</span></button>
         </div>
       </div>
     </header>
