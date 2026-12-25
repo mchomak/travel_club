@@ -1,8 +1,10 @@
-import { expect, test } from "vitest";
-import type { TripDocument } from "./contracts";
+import { expect, test, vi } from "vitest";
+import type { TripDocument, TripInput } from "./contracts";
+import { DraftSession } from "./draft-session";
 import { calculateTrip } from "./pricing";
+import { tripDirection } from "./trip-direction";
 import { emptyDay, newItem, newTrip } from "./trip-ui";
-import { tripInput, validationPrompt } from "./trips";
+import { tripApi, tripInput, validationPrompt } from "./trips";
 
 test("the editable draft retains the chosen cover and day photo", () => {
   const trip = newTrip();
@@ -13,6 +15,137 @@ test("the editable draft retains the chosen cover and day photo", () => {
   expect(tripInput(saved)).toMatchObject({
     cover_photo_id: "tropical-coast", days: [{ photo_id: "thai-train" }],
   });
+});
+
+function savedTrip(input: TripInput, version: number): TripDocument {
+  const calculation = calculateTrip(input);
+  return {
+    ...input, id: "trip", version, created_at: "", updated_at: "", created_by: "user", calculation,
+    items: input.items.map((item, index) => ({ ...item, ...calculation.items[index] })),
+  };
+}
+
+test("saving just a price and reopening preserves the working lists and the client edition", async () => {
+  const day = { ...emptyDay("2027-04-01"), title: "Route day", client_title: "Client day", photo_id: "thai-train" };
+  const item = {
+    ...newItem("activity", day, "RUB", day.date), title: "Route event", description: "Route description",
+    client_title: "Client event", client_description: "", client_meeting_instructions: "Meet at the entrance",
+    client_icon: "museum", client_icon_color: "clay", client_text_color: "navy", unit_price: "100.00",
+  } as const;
+  const input: TripInput = {
+    ...newTrip(), start_date: day.date, end_date: day.date, days: [day], items: [item], rates: [],
+    cover_photo_id: "tropical-coast", client_intro_color: "forest", client_background: "cream",
+    notes: [
+      { id: "60064e33-9ea1-4a23-9eac-4c4a9942aca3", text: "First private note" },
+      { id: "9123da0a-c18e-4d48-86e3-26641fbd4107", text: "Second private note" },
+    ],
+    tasks: [{ id: "a39e48ea-e1a9-412a-8da2-f8833c59244f", text: "Confirm pickup", done: false }],
+    contacts: [{ id: "6d67d36f-b8a1-4fb7-b937-72678efc8ca7", name: "Guide", role: "Local guide", details: "guide@example.test" }],
+  };
+  const priced = { ...input, items: [{ ...item, unit_price: "125.75" }] };
+  const inherited = { ...priced, items: [{ ...priced.items[0], client_description: null }] };
+  const fetchMock = vi.spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(Response.json(savedTrip(input, 7)))
+    .mockResolvedValueOnce(Response.json(savedTrip(priced, 8)))
+    .mockResolvedValueOnce(Response.json(savedTrip(priced, 8)))
+    .mockResolvedValueOnce(Response.json(savedTrip(inherited, 9)));
+  try {
+    const session = new DraftSession(await tripApi.get("trip"), tripApi.save);
+    session.change({ ...session.draft, items: session.draft.items.map(event => ({ ...event, unit_price: "125.75" })) });
+    await session.save();
+
+    const [url, request] = fetchMock.mock.calls[1];
+    const put = JSON.parse(request?.body as string);
+    expect(url).toBe("/api/trips/trip?confirm_date_removal=false");
+    expect(request?.method).toBe("PUT");
+    expect(put).toMatchObject({ ...priced, version: 7 });
+    expect(put).not.toHaveProperty("calculation");
+    expect(put.items[0]).not.toHaveProperty("normalized_amount");
+
+    const reopened = new DraftSession(await tripApi.get("trip"), tripApi.save);
+    expect(reopened.draft).toMatchObject(priced);
+    reopened.change({ ...reopened.draft, items: reopened.draft.items.map(event => ({ ...event, client_description: null })) });
+    await reopened.save();
+    expect(JSON.parse(fetchMock.mock.calls[3][1]?.body as string)).toMatchObject({ ...inherited, version: 8 });
+    expect(reopened.draft).toMatchObject(inherited);
+  } finally {
+    fetchMock.mockRestore();
+  }
+});
+
+test("legacy omissions remain absent from JSON and explicit collection and style clears survive", () => {
+  const day = emptyDay("2027-04-01");
+  const item = newItem("activity", day, "RUB", day.date);
+  const input: TripInput = { ...newTrip(), start_date: day.date, end_date: day.date, days: [day], items: [item], rates: [] };
+  const legacy = JSON.parse(JSON.stringify(tripInput(savedTrip(input, 1))));
+  for (const key of ["notes", "tasks", "contacts", "client_intro_color", "client_background"]) {
+    expect(legacy).not.toHaveProperty(key);
+  }
+  expect(legacy.days[0]).not.toHaveProperty("client_title");
+  for (const key of ["client_title", "client_description", "client_meeting_instructions", "client_icon", "client_icon_color", "client_text_color"]) {
+    expect(legacy.items[0]).not.toHaveProperty(key);
+  }
+
+  const cleared: TripInput = {
+    ...input, notes: [], tasks: [], contacts: [], client_intro_color: null, client_background: null,
+    days: [{ ...day, client_title: null }],
+    items: [{ ...item, client_title: null, client_description: null, client_meeting_instructions: null,
+      client_icon: null, client_icon_color: null, client_text_color: null }],
+  };
+  expect(JSON.parse(JSON.stringify(tripInput(savedTrip(cleared, 2))))).toMatchObject(cleared);
+});
+
+test("the header direction follows dated geography and preserves return stops", () => {
+  const first = { ...emptyDay("2027-04-01"), country: "Япония", city: "Киото", place: "Гион" };
+  const second = { ...first, id: "second-day", date: "2027-04-02" };
+  const third = { ...emptyDay("2027-04-03"), country: "Япония", city: "Осака" };
+  const fourth = { ...first, id: "fourth-day", date: "2027-04-04" };
+  const outside = { ...emptyDay("2027-04-05"), city: "Токио" };
+  expect(tripDirection({ start_date: first.date, end_date: fourth.date, days: [third, fourth, outside, second, first], items: [] }))
+    .toBe("Гион, Киото, Япония → Осака, Япония → Гион, Киото, Япония");
+});
+
+test("the header direction uses dated transport endpoints and mapped places for days without a named destination", () => {
+  const first = emptyDay("2027-04-01");
+  const second = emptyDay("2027-04-02");
+  const flight = {
+    ...newItem("flight", first, "RUB", first.date), start_time: "22:00", end_time: "04:00", end_day_id: second.id,
+    departure_city: "Париж", departure_country_code: "FR", arrival_city: "Осака", arrival_country_code: "JP",
+  };
+  const event = {
+    ...newItem("activity", second, "RUB", second.date), start_time: "09:00",
+    map_place: { name: "Замок Осаки", address: "", latitude: 34.69, longitude: 135.53, provider: "manual" as const },
+  };
+  expect(tripDirection({ start_date: first.date, end_date: second.date, days: [second, first], items: [event, flight] }))
+    .toBe("Париж, Франция → Осака, Япония → Замок Осаки");
+  expect(tripDirection({ start_date: second.date, end_date: second.date, days: [{ ...second, map_start: event.map_place }], items: [] }))
+    .toBe("Замок Осаки");
+  expect(tripDirection({ start_date: first.date, end_date: first.date, days: [{ ...first, title: "Программа дня" }], items: [] }))
+    .toBe("");
+});
+
+test("the header direction keeps a same-day arrival when the day already has geography", () => {
+  const day = { ...emptyDay("2027-04-01"), country: "Япония", city: "Киото", place: "Гион" };
+  const transfer = {
+    ...newItem("transfer", day, "RUB", day.date), start_time: "14:00", end_time: "15:00",
+    departure_city: "Киото", departure_country_code: "JP", arrival_city: "Осака", arrival_country_code: "JP",
+  };
+  const evening = { ...newItem("activity", day, "RUB", day.date), start_time: "18:00", location: "Дотонбори" };
+  const trip = { start_date: day.date, end_date: day.date, days: [day], items: [evening, transfer] };
+  expect(tripDirection(trip)).toBe("Гион, Киото, Япония → Киото, Япония → Осака, Япония → Дотонбори");
+  expect(tripDirection({ ...trip, days: [{ ...day, country: "", city: "Осака", place: "" }] }))
+    .toBe("Киото, Япония → Осака, Япония → Дотонбори");
+});
+
+test("the header direction includes saved transport labels for endpoints without coordinates", () => {
+  const day = emptyDay("2027-04-01");
+  const transfer = {
+    ...newItem("transfer", day, "RUB", day.date),
+    departure_label: "  Киото, центральный вокзал  ", arrival_label: "Гостиница в Гионе",
+    start_time: "08:00", end_time: "08:45",
+  };
+  expect(tripDirection({ start_date: day.date, end_date: day.date, days: [day], items: [transfer] }))
+    .toBe("Киото, центральный вокзал → Гостиница в Гионе");
 });
 
 test("a saved flight and subtype survive reopening as an editable trip", () => {

@@ -39,6 +39,36 @@ The map derives route and stop displays from trip items and day boundaries. Auto
 
 The backend remains authoritative for money and uses Decimal values. The trip base currency and per-item conversion rates are manually entered; no external FX feed is used. Day totals allocate multi-day and hotel costs without counting the same item twice in the trip total.
 
+## Constructor v2 working document
+
+The authenticated trip document includes the following route, work and client fields. The current Website itinerary uses its existing fields. The new client edition fields become inputs to the publication projector in stage 08.
+
+| Field | PostgreSQL storage | Default | Current visibility | Duplicate behavior in stage 01 |
+|---|---|---|---|---|
+| Trip `internal_title` | `trips.internal_title` | Required | Admin only | Copy with ` — копия` suffix |
+| Trip `client_title`, `client_note` | `trips` columns | `""` | Website title and introduction | Copy both values |
+| Trip `internal_note`, day `internal_note`, item `internal_note` | Text column on the respective owner | `""` | Admin only | Copy with each owner |
+| Trip `notes` with `id` and `text` | `trip_work_entries` of kind `notes` | `[]` | Admin only | Copy text and order with new UUIDs |
+| Trip `tasks` with `id`, `text` and `done` | `trip_work_entries` of kind `tasks` | `[]` | Admin only | Copy text, state and order with new UUIDs |
+| Trip `contacts` with `id`, `name`, `role` and `details` | `trip_work_entries` of kind `contacts` | `[]` | Admin only | Copy contact details and order with new UUIDs |
+| Trip `client_intro_color`, `client_background` | Nullable `trips` columns | `null` | Admin only in stage 01 | Copy values |
+| Trip `cover_photo_id`, day `photo_id` | ID column on the respective owner | `null` | Website cover and day photos | Reuse catalog IDs and copy owned uploads under new IDs |
+| Day `country`, `city`, `place`, `title`, `client_note` | `trip_days` columns | `""` | Website day labels and notes | Copy text with the day |
+| Day `client_title` | Nullable `trip_days.client_title` | `null` | Admin only in stage 01 | Copy with the day |
+| Item `title`, `description`, `client_note` | `trip_items` columns | `title` required, other text `""` | Website event text | Copy with the event |
+| Item `client_title`, `client_description`, `client_meeting_instructions` | Nullable `trip_items` columns | `null` | Admin only in stage 01 | Copy with the event |
+| Item `client_icon`, `client_icon_color`, `client_text_color` | Nullable `trip_items` columns | `null` | Admin only in stage 01 | Copy with the event |
+| Item `stages` | `trip_items.stages` JSONB | `[]` | Website program through its stage projection | Copy the ordered program with the event |
+| Day `map_start`, `map_end`, `map_leg_modes` and item `map_place`, `map_end_place`, `map_url`, `auto_transfer` | `trip_days` and `trip_items` columns | `map_leg_modes` is `[]`, others `null` | Admin map editing and approved Website places and routes | Copy and remap item UUIDs in route keys. Static map selections and generated images belong to the source trip |
+
+Work entry UUIDs are stable within a trip. The API uses array order and the database stores each position. Adding an entry requires a UUID and the fields shown above. Limits are 60 notes of 8,000 characters, 60 tasks of 300 characters and 40 contacts with a 120-character name and role and 300-character details. Note and task text and contact names must contain text. The task's `done` value is a boolean. Use `[]` to clear a list explicitly. Stage 07 introduces separate options for copying tasks and contacts.
+
+The full editor derives its destination from the route in date order. It reads recorded day boundaries and event stops in the order they occur. The day's place and city are included before scheduled stops when they add a location to the route. A country-only day uses its country if it has no other stops. Consecutive repeats are collapsed, and the destination is omitted when no location data is available.
+
+On `PUT`, an omitted new field keeps its saved value. Days and events are matched by UUID. A day submitted without an ID uses the saved UUID for that date if the date already belongs to the trip. For client text overrides, `null` means inherit from an allowed source and a supplied string replaces it. A day inherits `day.title`, with its route day number as fallback. An event inherits `item.title` or `item.description` for the corresponding field, with `Событие` as the title fallback if the source is blank. The meeting instruction has no inherited text. An explicit `""` hides the description or instruction. A supplied title must contain text and fit within 200 characters. Description and meeting instructions allow up to 10,000 characters of plain text. The Website uses its generic heading when the trip's `client_title` is blank. The legacy admin preview uses `Маршрут поездки` in that case. Internal titles, notes and contacts are excluded from client inheritance.
+
+Nullable styling fields use Website defaults when unset. Color and background IDs are `navy`, `forest`, `clay`, `plum`, `sand` and `cream`. Icon IDs are `pin`, `bed`, `train`, `meal`, `museum`, `walk`, `sun` and `camera`. Photo fields accept existing catalog IDs or eligible owned uploads. The working `PUT` accepts palette and photo IDs plus plain text. Use the existing upload API for files.
+
 ## Local checks and browser E2E
 
 From the repository root:
@@ -50,6 +80,6 @@ npm.cmd run test:constructor
 npm.cmd run build:constructor
 ```
 
-E2E specs are under `apps/trip-constructor/e2e/`; run them with `npm.cmd --prefix apps/trip-constructor run test:e2e -- --workers=3`. The scenarios create a synthetic admin and trip. Set `PLAYWRIGHT_BASE_URL` to the exact root origin `http://127.0.0.1:3300` (or the test gateway's actual IPv4 loopback port) and set `PLAYWRIGHT_BACKEND_CONTAINER` to the isolated backend container name. The URL must be `http`, use host `127.0.0.1`, have no path/query/hash/credentials, and match the gateway's published loopback port. Backend, gateway, and PostgreSQL must belong to the same dedicated Compose project whose name contains `test`, `e2e`, or `check`; every spec uses the database helper. Before browser actions, global setup checks that the backend's actual PostgreSQL server address belongs to the selected PostgreSQL service and that PostgreSQL uses the project's Compose-managed `postgres_data` volume. Missing or mismatched project, service, network, DB connection, or volume metadata stops the run. There is no E2E Compose manifest in the repository yet, so create a separate disposable test project first. Never use the normal developer database or preview.
+E2E specs are under `apps/trip-constructor/e2e/` and create synthetic data. The browser guard requires a dedicated Compose project, a loopback gateway, and isolated PostgreSQL. Use the repository's disposable test environment and exact PowerShell commands. [Constructor v2 test environment](constructor-v2/testing.md)
 
 The T04 run and its historical acceptance notes are in `.autopilot/2026-10-26-trip-wizard/acceptance-04.md`.

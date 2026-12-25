@@ -1,0 +1,10 @@
+# Optional when the Docker engine's automatic IPv4 address pools are exhausted.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${CONSTRUCTOR_E2E_INTERNAL_SUBNET:?Set the verified internal IPv4 CIDR}
+  ingress:
+    ipam:
+      config:
+        - subnet: ${CONSTRUCTOR_E2E_INGRESS_SUBNET:?Set the verified ingress IPv4 CIDR}

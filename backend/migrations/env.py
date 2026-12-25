@@ -1,8 +1,6 @@
 from alembic import context
 
-from app import models  # noqa: F401
-from app import photo_storage  # noqa: F401
-from app import validation_ignores  # noqa: F401
+from app import models, photo_storage, validation_ignores  # noqa: F401
 from app.db import Base, engine
 
 with engine.connect() as connection:

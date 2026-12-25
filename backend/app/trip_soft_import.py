@@ -10,7 +10,14 @@ from uuid import UUID
 from pydantic import ValidationError
 
 from app.pricing import PricingError, calculate_trip
-from app.schemas import CurrencyRateInput, DayInput, ItemInput, TripCreate, TripInput
+from app.schemas import (
+    WORK_COLLECTIONS,
+    CurrencyRateInput,
+    DayInput,
+    ItemInput,
+    TripCreate,
+    TripInput,
+)
 from app.trips import calendar, validate_schedule
 
 
@@ -132,7 +139,15 @@ def build_soft_candidate(raw: dict) -> dict:
         else:
             rates.append(rate)
 
-    candidate = calendar(TripInput(**trip_base.model_dump(), days=days, rates=rates))
+    base_fields = trip_base.model_dump()
+    work = {name: raw[name] for name in WORK_COLLECTIONS if name in raw}
+    try:
+        candidate = calendar(TripInput(**base_fields, days=days, rates=rates, **work))
+    except ValidationError as exc:
+        reject_errors(exc, ())
+        for name in work:
+            report(_path(name), "unapplied_work_collection")
+        candidate = calendar(TripInput(**base_fields, days=days, rates=rates))
     present_dates = {day.date for day in days}
     for day in candidate.days:
         if day.date not in present_dates:

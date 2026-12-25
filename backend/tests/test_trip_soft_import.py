@@ -36,6 +36,23 @@ def test_valid_candidate_adds_calendar_and_preserves_source():
     assert not result["unapplied"]
 
 
+def test_soft_import_preserves_valid_work_and_reports_unapplied_work():
+    note = {"id": "11111111-1111-4111-8111-111111111111", "text": "Work note"}
+    result = build_soft_candidate(base() | {"notes": [note], "client_background": "cream"})
+    assert not result["unapplied"]
+    assert result["trip"].model_dump(mode="json")["notes"] == [note]
+    assert result["trip"].client_background == "cream"
+
+    raw = base() | {"notes": [note], "tasks": [{"id": "bad", "text": "Task", "done": False}]}
+    original = deepcopy(raw)
+    result = build_soft_candidate(raw)
+    assert raw == original
+    assert result["trip"].notes == result["trip"].tasks == []
+    assert {entry["path"] for entry in result["unapplied"]} >= {
+        "/trip/notes", "/trip/tasks", "/trip/tasks/0/id",
+    }
+
+
 def test_invalid_items_are_reported_and_never_given_confirmed_zero():
     raw = base() | {
         "items": [

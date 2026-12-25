@@ -89,6 +89,8 @@ class Trip(Base):
     base_currency: Mapped[str] = mapped_column(String(3))
     internal_note: Mapped[str] = mapped_column(Text, default="")
     client_note: Mapped[str] = mapped_column(Text, default="")
+    client_intro_color: Mapped[str | None] = mapped_column(String(12))
+    client_background: Mapped[str | None] = mapped_column(String(12))
     status: Mapped[str] = mapped_column(String(20), default="draft")
     pricing_mode: Mapped[str] = mapped_column(String(20), default="markup")
     pricing_percent: Mapped[Decimal] = mapped_column(Numeric(10, 4), default=Decimal(0))
@@ -110,6 +112,9 @@ class Trip(Base):
     rates: Mapped[list["TripCurrencyRate"]] = relationship(
         cascade="all, delete-orphan", passive_deletes=True
     )
+    work_entries: Mapped[list["TripWorkEntry"]] = relationship(
+        cascade="all, delete-orphan", passive_deletes=True, order_by="TripWorkEntry.position"
+    )
     __table_args__ = (
         CheckConstraint("start_date <= end_date", name="trip_dates"),
         CheckConstraint("participants > 0", name="trip_participants"),
@@ -120,6 +125,19 @@ class Trip(Base):
             "pricing_percent >= 0 AND (pricing_mode <> 'target_margin' OR pricing_percent < 100)",
             name="trip_pricing_percent",
         ),
+    )
+
+
+class TripWorkEntry(Base):
+    __tablename__ = "trip_work_entries"
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    trip_id: Mapped[UUID] = mapped_column(ForeignKey("trips.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(8))
+    position: Mapped[int]
+    data: Mapped[dict] = mapped_column(JSONB)
+    __table_args__ = (
+        CheckConstraint("kind IN ('notes','tasks','contacts')", name="trip_work_entry_kind"),
+        CheckConstraint("position >= 0", name="trip_work_entry_position"),
     )
 
 
@@ -180,6 +198,7 @@ class TripDay(Base):
     city: Mapped[str] = mapped_column(String(120), default="")
     place: Mapped[str] = mapped_column(String(200), default="")
     title: Mapped[str] = mapped_column(String(200), default="")
+    client_title: Mapped[str | None] = mapped_column(String(200))
     status: Mapped[str] = mapped_column(String(200), default="")
     internal_note: Mapped[str] = mapped_column(Text, default="")
     client_note: Mapped[str] = mapped_column(Text, default="")
@@ -214,6 +233,12 @@ class TripItem(Base):
     calculation_mode: Mapped[str] = mapped_column(String(30))
     title: Mapped[str] = mapped_column(String(200))
     description: Mapped[str] = mapped_column(Text, default="")
+    client_title: Mapped[str | None] = mapped_column(String(200))
+    client_description: Mapped[str | None] = mapped_column(Text)
+    client_meeting_instructions: Mapped[str | None] = mapped_column(Text)
+    client_icon: Mapped[str | None] = mapped_column(String(12))
+    client_icon_color: Mapped[str | None] = mapped_column(String(12))
+    client_text_color: Mapped[str | None] = mapped_column(String(12))
     stages: Mapped[list] = mapped_column(JSONB, default=list, server_default="[]")
     location: Mapped[str] = mapped_column(String(200), default="")
     map_place: Mapped[dict | None] = mapped_column(JSONB)
@@ -225,7 +250,9 @@ class TripItem(Base):
     external_url: Mapped[str | None] = mapped_column(String(2048))
     map_url: Mapped[str | None] = mapped_column(String(2048))
     booking_url: Mapped[str | None] = mapped_column(String(2048))
-    publish_external_url: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    publish_external_url: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false"
+    )
     internal_note: Mapped[str] = mapped_column(Text, default="")
     client_note: Mapped[str] = mapped_column(Text, default="")
     included: Mapped[bool] = mapped_column(Boolean, default=True)

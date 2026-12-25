@@ -1,3 +1,4 @@
+import re
 from datetime import date, datetime, time
 from decimal import Decimal
 from typing import Annotated, Literal, get_args
@@ -5,6 +6,7 @@ from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 from pydantic import (
+    AfterValidator,
     AnyHttpUrl,
     BaseModel,
     BeforeValidator,
@@ -51,6 +53,9 @@ CalculationMode = Literal[
 PricingMode = Literal["markup", "target_margin"]
 TripStatus = Literal["draft", "ready", "archived"]
 Category = Literal["transport", "accommodation", "activities", "other"]
+ClientColor = Literal["navy", "forest", "clay", "plum", "sand", "cream"]
+ClientIcon = Literal["pin", "bed", "train", "meal", "museum", "walk", "sun", "camera"]
+WORK_COLLECTIONS = ("notes", "tasks", "contacts")
 
 
 def decimal_input(value):
@@ -94,6 +99,27 @@ Currency = Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
 People = Annotated[int, Field(strict=True, gt=0, le=10000)]
 Note = Annotated[str, Field(max_length=10000)]
 Title = Annotated[str, Field(min_length=1, max_length=200)]
+
+HTML_MARKUP = re.compile(r"<\s*(?:/?[a-z][^<>]*|![^<>]*|\?[^<>]*)>", re.IGNORECASE)
+EMBEDDED_DATA = re.compile(r"\bdata:[^,\s]*;base64\s*,", re.IGNORECASE)
+
+
+def plain_text(value: str) -> str:
+    if "\x00" in value or HTML_MARKUP.search(value) or EMBEDDED_DATA.search(value):
+        raise ValueError("Используйте обычный текст без HTML и встроенных файлов")
+    return value
+
+
+def nonblank_text(value: str) -> str:
+    if not value.strip():
+        raise ValueError("Введите текст")
+    return value
+
+
+PlainText = Annotated[str, AfterValidator(plain_text)]
+NonBlankText = Annotated[PlainText, AfterValidator(nonblank_text)]
+ClientTitle = Annotated[NonBlankText, Field(max_length=200)]
+ClientText = Annotated[PlainText, Field(max_length=10000)]
 
 # ISO 3166-1 alpha-2, shared by the trip and geocoding API boundaries.
 COUNTRY_CODES = frozenset("""
@@ -215,6 +241,7 @@ class DayInput(DTO):
     city: str = Field(default="", max_length=120)
     place: str = Field(default="", max_length=200)
     title: str = Field(default="", max_length=200)
+    client_title: ClientTitle | None = None
     status: str = Field(default="", max_length=200)
     internal_note: Note = ""
     client_note: Note = ""
@@ -308,6 +335,12 @@ class ItemInput(DTO):
     calculation_mode: CalculationMode
     title: Title
     description: Note = ""
+    client_title: ClientTitle | None = None
+    client_description: ClientText | None = None
+    client_meeting_instructions: ClientText | None = None
+    client_icon: ClientIcon | None = None
+    client_icon_color: ClientColor | None = None
+    client_text_color: ClientColor | None = None
     stages: list[EventStage] = Field(default_factory=list, max_length=100)
     location: str = Field(default="", max_length=200)
     map_place: MapPlace | None = None
@@ -383,6 +416,24 @@ class CurrencyRateInput(DTO):
     rate: Rate
 
 
+class TripNoteInput(DTO):
+    id: UUID
+    text: NonBlankText = Field(max_length=8000)
+
+
+class TripTaskInput(DTO):
+    id: UUID
+    text: NonBlankText = Field(max_length=300)
+    done: bool = Field(strict=True)
+
+
+class TripContactInput(DTO):
+    id: UUID
+    name: NonBlankText = Field(max_length=120)
+    role: PlainText = Field(max_length=120)
+    details: PlainText = Field(max_length=300)
+
+
 class TripCreate(DTO):
     internal_title: Title
     cover_photo_id: PhotoId | None = None
@@ -393,6 +444,8 @@ class TripCreate(DTO):
     base_currency: Currency = "RUB"
     internal_note: Note = ""
     client_note: Note = ""
+    client_intro_color: ClientColor | None = None
+    client_background: ClientColor | None = None
     status: TripStatus = "draft"
     pricing_mode: PricingMode = "markup"
     pricing_percent: Percent = Decimal(0)
@@ -412,6 +465,16 @@ class TripInput(TripCreate):
     days: list[DayInput] = Field(default_factory=list, max_length=3660)
     items: list[ItemInput] = Field(default_factory=list, max_length=10000)
     rates: list[CurrencyRateInput] = Field(default_factory=list, max_length=1000)
+    notes: list[TripNoteInput] = Field(default_factory=list, max_length=60)
+    tasks: list[TripTaskInput] = Field(default_factory=list, max_length=60)
+    contacts: list[TripContactInput] = Field(default_factory=list, max_length=40)
+
+    @model_validator(mode="after")
+    def unique_work_entry_ids(self):
+        ids = [entry.id for name in WORK_COLLECTIONS for entry in getattr(self, name)]
+        if len(ids) != len(set(ids)):
+            raise ValueError("Идентификаторы заметок, задач и контактов не должны повторяться")
+        return self
 
 
 class ReimportLineage(DTO):

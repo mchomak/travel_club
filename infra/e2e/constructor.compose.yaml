@@ -1,0 +1,113 @@
+# Standalone Constructor v2 test contour. Use an explicit, fresh test project.
+name: travel_constructor_e2e
+
+x-postgres-environment: &postgres-environment
+  POSTGRES_DB: travel_constructor_test
+  POSTGRES_USER: travel_constructor_test
+  POSTGRES_PASSWORD: disposable-constructor-test-only
+
+services:
+  postgres:
+    image: postgres:18
+    environment: *postgres-environment
+    volumes:
+      # Trip uploads are stored as bytes in trip_uploaded_photos in this database.
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  backend:
+    build:
+      context: ../../backend
+      additional_contexts:
+        shared: ../../shared
+    environment:
+      <<: *postgres-environment
+      APP_ENV: test
+      POSTGRES_HOST: postgres
+      ALLOWED_ORIGIN: http://127.0.0.1:3300
+      GEOAPIFY_API_KEY: ""
+      GEOAPIFY_MAPS_API_KEY: ""
+    volumes:
+      - ../../docs/import_travel_docs:/docs/import_travel_docs:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  website:
+    build:
+      context: ../..
+      dockerfile: infra/local/next.Dockerfile
+      args:
+        APP: website
+        NEXT_ASSET_PREFIX: /_app/website/_next
+        NEXT_PUBLIC_YANDEX_METRIKA_ENABLED: "false"
+    environment:
+      BACKEND_URL: http://backend:8000
+      NEXT_ASSET_PREFIX: /_app/website/_next
+      WEBSITE_LEAD_FORM_ENABLED: "false"
+      PORT: 3100
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3100/').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  trip-constructor:
+    build:
+      context: ../..
+      dockerfile: infra/local/next.Dockerfile
+      args:
+        APP: trip-constructor
+        NEXT_ASSET_PREFIX: /_app/constructor/_next
+    environment:
+      BACKEND_URL: http://backend:8000
+      NEXT_ASSET_PREFIX: /_app/constructor/_next
+      PORT: 3101
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3101/admin/login').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  gateway:
+    build:
+      context: ../..
+      dockerfile: infra/local/gateway.Dockerfile
+    environment:
+      WEBSITE_UPSTREAM: http://website:3100
+      CONSTRUCTOR_UPSTREAM: http://trip-constructor:3101
+      BACKEND_UPSTREAM: http://backend:8000
+    ports:
+      - "127.0.0.1:3300:3000"
+    networks:
+      - default
+      - ingress
+    depends_on:
+      backend:
+        condition: service_healthy
+      website:
+        condition: service_healthy
+      trip-constructor:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+networks:
+  default:
+    internal: true
+  ingress:
+
+volumes:
+  postgres_data:

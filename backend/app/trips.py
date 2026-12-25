@@ -8,16 +8,19 @@ from typing import Literal
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from fastapi import APIRouter, HTTPException, Response
+from fastapi.exceptions import RequestValidationError
+from pydantic import ValidationError
 from sqlalchemy import delete, insert, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import object_session
 
 from app.auth import Admin, Database
-from app.models import Trip, TripCurrencyRate, TripDay, TripImportDraft, TripItem
+from app.models import Trip, TripCurrencyRate, TripDay, TripImportDraft, TripItem, TripWorkEntry
 from app.photo_storage import uploaded_photos
 from app.photo_uploads import MAX_UPLOAD, normalize_image
 from app.pricing import PricingError, calculate_trip
 from app.schemas import (
+    WORK_COLLECTIONS,
     Calculation,
     ClientPreview,
     CurrencyRateInput,
@@ -51,8 +54,12 @@ def get_trip(db, trip_id: UUID, *, lock=False) -> Trip:
 
 def read_input(trip: Trip) -> TripInput:
     fields = {key: getattr(trip, key) for key in TripCreate.model_fields}
+    work = {kind: [] for kind in WORK_COLLECTIONS}
+    for row in trip.work_entries:
+        work[row.kind].append({**row.data, "id": row.id})
     return TripInput(
         **fields,
+        **work,
         days=[DayInput.model_validate(day) for day in trip.days],
         items=[
             ItemInput.model_validate(item)
@@ -183,8 +190,8 @@ def reconcile_dates(payload: TripInput, original: TripInput, confirmed: bool) ->
             or any(
                 getattr(day, key)
                 for key in (
-                    "country", "city", "place", "title", "status", "internal_note", "client_note",
-                    "map_start", "map_end", "map_leg_modes", "photo_id",
+                    "country", "city", "place", "title", "client_title", "status", "internal_note",
+                    "client_note", "map_start", "map_end", "map_leg_modes", "photo_id",
                 )
             )
         )
@@ -259,6 +266,26 @@ def validate_ownership(db, trip_id: UUID, payload: TripInput) -> None:
             .limit(1)
         ):
             raise PricingError("Нельзя использовать день или элемент другой поездки")
+    work_ids = [entry.id for kind in WORK_COLLECTIONS for entry in getattr(payload, kind)]
+    if work_ids and db.scalar(select(TripWorkEntry.id).where(
+        TripWorkEntry.id.in_(work_ids), TripWorkEntry.trip_id != trip_id,
+    ).limit(1)):
+        raise PricingError("Нельзя использовать заметку, задачу или контакт другой поездки")
+
+
+def save_work_entries(trip: Trip, payload: TripInput) -> None:
+    existing = {entry.id: entry for entry in trip.work_entries}
+    entries = []
+    for kind in WORK_COLLECTIONS:
+        for position, record in enumerate(getattr(payload, kind)):
+            entry = existing.get(record.id)
+            if entry is None:
+                entry = TripWorkEntry(id=record.id)
+            entry.kind = kind
+            entry.position = position
+            entry.data = record.model_dump(mode="json", exclude={"id"})
+            entries.append(entry)
+    trip.work_entries = entries
 
 
 def persist(
@@ -284,14 +311,24 @@ def _persist(
     trip.client_price = calculation.client_price
     trip.profit = calculation.profit
     trip.updated_at = datetime.now(UTC)
+    save_work_entries(trip, payload)
     db.add(trip)
     db.flush()
-    # Child rows are replaced within this transaction; the row lock serializes aggregate saves.
     # Delete items first because the composite FK deliberately cascades day deletion.
-    for model in (TripItem, TripDay, TripCurrencyRate):
+    for model in (TripItem, TripCurrencyRate):
         db.execute(delete(model).where(model.trip_id == trip.id))
+    # Keep retained days in place so day-scoped map selections and images survive a save.
+    existing_days = {day.id: day for day in trip.days}
+    removed_days = existing_days.keys() - {day.id for day in payload.days}
+    if removed_days:
+        db.execute(delete(TripDay).where(TripDay.trip_id == trip.id, TripDay.id.in_(removed_days)))
     for day in payload.days:
-        db.add(TripDay(trip_id=trip.id, **day.model_dump()))
+        existing_day = existing_days.get(day.id)
+        if existing_day is None:
+            db.add(TripDay(trip_id=trip.id, **day.model_dump()))
+        else:
+            for field, value in day.model_dump(exclude={"id"}).items():
+                setattr(existing_day, field, value)
     db.flush()
     for item, snapshot in zip(payload.items, calculation.items, strict=True):
         item_data = item.model_dump()
@@ -456,17 +493,42 @@ def update_trip(
     ).limit(1)):
         raise HTTPException(422, "Сначала исправьте неприменённые данные импорта")
     original = read_input(trip)
-    # Older editors omit photo fields. Only an explicit null removes a selection.
-    if "cover_photo_id" not in payload.model_fields_set:
-        payload.cover_photo_id = original.cover_photo_id
-    previous_photos = {day.id: day.photo_id for day in original.days}
-    for day in payload.days:
-        if "photo_id" not in day.model_fields_set:
-            day.photo_id = previous_photos.get(day.id)
-    editable = TripInput(**payload.model_dump(exclude={"version"}))
+    preserve_omitted_fields(payload, original)
+    try:
+        editable = TripInput(**payload.model_dump(exclude={"version"}))
+    except ValidationError as error:
+        raise RequestValidationError(error.errors()) from None
     validate_ownership(db, trip.id, editable)
     editable = reconcile_dates(editable, original, confirm_date_removal)
     return persist(db, trip, editable, increment_version=True)
+
+
+def preserve_omitted_fields(payload: TripUpdate, original: TripInput) -> None:
+    # An explicit null or empty list is a save. Older clients omit these fields entirely.
+    def preserve(current, previous, fields):
+        for field in fields:
+            if field not in current.model_fields_set:
+                setattr(current, field, getattr(previous, field))
+
+    preserve(payload, original, (
+        "cover_photo_id", "client_intro_color", "client_background", *WORK_COLLECTIONS,
+    ))
+    # A legacy edit can name an existing calendar day by date alone.
+    day_ids_by_date = {day.date: day.id for day in original.days}
+    for day in payload.days:
+        if "id" not in day.model_fields_set and day.date in day_ids_by_date:
+            day.id = day_ids_by_date[day.date]
+    for rows, old_rows, fields in (
+        (payload.days, original.days, ("photo_id", "client_title")),
+        (payload.items, original.items, (
+            "client_title", "client_description", "client_meeting_instructions",
+            "client_icon", "client_icon_color", "client_text_color",
+        )),
+    ):
+        by_id = {row.id: row for row in old_rows}
+        for row in rows:
+            if row.id in by_id:
+                preserve(row, by_id[row.id], fields)
 
 
 @router.delete("/{trip_id}", status_code=204)
@@ -506,6 +568,12 @@ def remap_trip_ids(payload: TripInput) -> TripInput:
 
     payload = payload.model_copy(
         update={
+            **{
+                kind: [
+                    entry.model_copy(update={"id": uuid4()}) for entry in getattr(payload, kind)
+                ]
+                for kind in WORK_COLLECTIONS
+            },
             "days": [
                 day.model_copy(update={
                     "id": day_ids[day.id],
@@ -613,7 +681,7 @@ def preview_trip(trip_id: UUID, user: Admin, db: Database):
 
     return ClientPreview(
         id=trip.id,
-        client_title=trip.client_title or trip.internal_title,
+        client_title=trip.client_title.strip() or "Маршрут поездки",
         start_date=trip.start_date,
         end_date=trip.end_date,
         participants=trip.participants,
