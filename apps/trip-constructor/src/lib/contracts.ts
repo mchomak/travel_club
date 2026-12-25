@@ -78,6 +78,9 @@ export interface TripDocument extends TripInput {
   unapplied_import_id?: UUID | null;
   items: ItemDocument[]; calculation: Calculation;
 }
+export interface TripRevision {
+  id: UUID; trip_version: number; created_at: string; created_by: UUID | null; author: string | null;
+}
 export interface TripSummary {
   id: UUID; internal_title: string; start_date: string; end_date: string; participants: number;
   base_currency: string; status: TripStatus; countries: string[]; cities: string[];

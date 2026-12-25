@@ -44,6 +44,11 @@ def require_admin(request: Request, db: Database) -> User:
             )
         )
         if user:
+            # A tab may still hold a draft after another tab switched the shared cookie.
+            account = request.headers.get("X-Trip-Account")
+            if (account is not None and account != str(user.id)
+                    and request.url.path.startswith(("/api/trips", "/api/import-drafts"))):
+                raise HTTPException(401, "Учётная запись изменилась. Войдите снова")
             return user
     raise HTTPException(401, "Войдите, чтобы продолжить")
 

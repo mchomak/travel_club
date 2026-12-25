@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Eye, EyeOff } from "lucide-react";
 import { authApi } from "@/lib/api";
+import { announceDraftLogin, closeDrafts } from "@/lib/draft-session";
 import { safeAuthReturnTarget } from "@/lib/return-target";
 
 export function LoginForm({ next = "/home" }: { next?: string }) {
@@ -19,7 +20,9 @@ export function LoginForm({ next = "/home" }: { next?: string }) {
     if (pending) return;
     setPending(true); setError("");
     try {
-      await authApi.login(login, password);
+      const account = await authApi.login(login, password);
+      closeDrafts(false);
+      announceDraftLogin(account.id);
       router.replace(safeAuthReturnTarget(next));
       router.refresh();
     } catch (cause) {

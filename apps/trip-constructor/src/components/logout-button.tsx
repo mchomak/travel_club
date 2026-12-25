@@ -1,16 +1,16 @@
 "use client";
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { closeDrafts, hasUnsafeDrafts } from "@/lib/draft-session";
 import { LogOut } from "lucide-react";
 import { authApi } from "@/lib/api";
 
-export function LogoutButton() {
-  const router = useRouter();
+export function LogoutButton({ userId }: { userId: string }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   async function logout() {
+    if (hasUnsafeDrafts(userId) && !window.confirm("Не все изменения записаны на устройство. При выходе они могут пропасть. Всё равно выйти?")) return;
     setPending(true); setError("");
-    try { await authApi.logout(); router.replace("/admin/login"); router.refresh(); }
+    try { await authApi.logout(); closeDrafts(); window.dispatchEvent(new Event("constructor-drafts-closed")); }
     catch { setError("Не удалось выйти. Попробуйте ещё раз."); }
     finally { setPending(false); }
   }

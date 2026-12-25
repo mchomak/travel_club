@@ -17,6 +17,7 @@ from app.models import Trip, TripDay, TripImportDraft, TripItem
 from app.schemas import DTO, AutoTransfer, EventStage, ItemInput, ItemSubtype, ItemType
 from app.static_map_inputs import MapScope
 from app.static_maps import existing_link_map_warning, link_map_warning, public_metadata
+from app.trip_history import require_version
 from app.trip_photos import PhotoId
 
 router = APIRouter(tags=["trip sharing"])
@@ -148,31 +149,44 @@ def save_link(db: Database, trip_id: UUID, value) -> str | None:
     return row.public_link_token
 
 
-def publish_link(db: Database, trip_id: UUID, *, rotate: bool) -> PublicLink:
-    previous = db.execute(select(Trip.public_link_token).where(Trip.id == trip_id)
+def locked_link(db: Database, trip_id: UUID, expected_version: int | None) -> str | None:
+    previous = db.execute(select(Trip.public_link_token, Trip.version).where(Trip.id == trip_id)
                           .with_for_update()).one_or_none()
     if previous is None:
         raise HTTPException(404, "Поездка не найдена")
-    value = previous.public_link_token
+    require_version(previous.version, expected_version)
+    return previous.public_link_token
+
+
+def publish_link(
+    db: Database, trip_id: UUID, *, rotate: bool, expected_version: int | None,
+) -> PublicLink:
+    previous = locked_link(db, trip_id, expected_version)
+    value = previous
     if rotate or value is None:
         value = secrets.token_urlsafe(32)
     token = save_link(db, trip_id, value)
-    warning = (existing_link_map_warning if previous.public_link_token else link_map_warning)
+    warning = existing_link_map_warning if previous else link_map_warning
     return PublicLink(token=token, map_warning=warning(db, trip_id))
 
 
 @router.post(ADMIN_PATH)
-def issue_link(trip_id: UUID, user: Admin, db: Database) -> PublicLink:
-    return publish_link(db, trip_id, rotate=False)
+def issue_link(
+    trip_id: UUID, user: Admin, db: Database, expected_version: int | None = None,
+) -> PublicLink:
+    return publish_link(db, trip_id, rotate=False, expected_version=expected_version)
 
 
 @router.post(ADMIN_PATH + "/rotate")
-def rotate_link(trip_id: UUID, user: Admin, db: Database) -> PublicLink:
-    return publish_link(db, trip_id, rotate=True)
+def rotate_link(
+    trip_id: UUID, user: Admin, db: Database, expected_version: int | None = None,
+) -> PublicLink:
+    return publish_link(db, trip_id, rotate=True, expected_version=expected_version)
 
 
 @router.delete(ADMIN_PATH, status_code=204)
-def revoke_link(trip_id: UUID, user: Admin, db: Database):
+def revoke_link(trip_id: UUID, user: Admin, db: Database, expected_version: int | None = None):
+    locked_link(db, trip_id, expected_version)
     save_link(db, trip_id, None)
     return Response(status_code=204)
 
@@ -634,10 +648,14 @@ def public_itinerary(db: Database, trip) -> PublicItinerary:
 
 
 @router.get("/api/trips/{trip_id}/public-preview")
-def preview_public_trip(trip_id: UUID, user: Admin, db: Database) -> PublicItinerary:
-    trip = db.execute(ITINERARY_TRIP.where(Trip.id == trip_id)).one_or_none()
+def preview_public_trip(
+    trip_id: UUID, user: Admin, db: Database, expected_version: int | None = None,
+) -> PublicItinerary:
+    query = ITINERARY_TRIP.add_columns(Trip.version).where(Trip.id == trip_id)
+    trip = db.execute(query).one_or_none()
     if trip is None:
         raise HTTPException(404, "Поездка не найдена")
+    require_version(trip.version, expected_version)
     return public_itinerary(db, trip)
 
 

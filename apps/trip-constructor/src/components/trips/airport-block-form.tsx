@@ -1,6 +1,7 @@
 "use client";
+import { useRecoveredForm, useRememberForm } from "./workspace/form-drafts";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { DayInput, ItemInput } from "@/lib/contracts";
 import { airportBlockInterval, type AirportKind } from "@/lib/calendar";
 import { Field } from "./ui";
@@ -18,13 +19,18 @@ export function AirportBlockForm({ flight, days, kind, onSave, onCancel, onDirty
   const interval = airportBlockInterval(flight, days, kind);
   const boundary = kind === "before" ? interval?.end : interval?.start;
   const adjustable = kind === "before" ? interval?.start : interval?.end;
-  const [date, setDate] = useState(adjustable?.date ?? "");
-  const [time, setTime] = useState(adjustable ? clock(adjustable.minute) : "");
+  const recovered = useRecoveredForm("airport");
+  const [date, setDate] = useState(recovered?.date ?? adjustable?.date ?? "");
+  const originalTime = adjustable ? clock(adjustable.minute) : "";
+  const [time, setTime] = useState(recovered?.time ?? originalTime);
+  const changed = !!recovered || time !== originalTime || date !== (adjustable?.date ?? "");
+  const confirmApply = useRememberForm(changed, { kind: "airport", itemId: flight.id, boundary: kind, date, time });
+  useEffect(() => { onDirtyChange?.(changed); }, [changed, onDirtyChange]);
   const [error, setError] = useState("");
   if (!boundary) return <p role="alert">У рейса нет времени для этого блока. Укажите его в форме перелёта.</p>;
   const name = kind === "before" ? "Приезд в аэропорт" : "Выход из аэропорта";
-  const changeDate = (value: string) => { setDate(value); setError(""); onDirtyChange?.(true); };
-  const changeTime = (value: string) => { setTime(value); setError(""); onDirtyChange?.(true); };
+  const changeDate = (value: string) => { setDate(value); setError(""); };
+  const changeTime = (value: string) => { setTime(value); setError(""); };
   const save = (event: React.FormEvent) => {
     event.preventDefault();
     if (!date || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) { setError("Укажите дату и время блока."); return; }
@@ -32,7 +38,7 @@ export function AirportBlockForm({ flight, days, kind, onSave, onCancel, onDirty
     const selected = absoluteMinute(date, time);
     const duration = kind === "before" ? anchor - selected : selected - anchor;
     if (!Number.isInteger(duration) || duration < 0 || duration > 1440) { setError("Интервал должен быть от 0 до 24 часов относительно рейса."); return; }
-    onSave(duration);
+    if (confirmApply()) onSave(duration);
   };
   return <form className="trip-form" onSubmit={save}>
     <div className="form-section"><h3>{name}</h3><p className="field-hint">{flight.title} · {kind === "before" ? "Вылет" : "Прилёт"} {boundary.date} в {clock(boundary.minute)}. Время местное, без пересчёта часовых поясов.</p>

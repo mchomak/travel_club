@@ -1,25 +1,36 @@
 import { apiRequest } from "./api";
-import type { TripCreate, TripDocument, TripInput, TripSummary, TripUpdate } from "./contracts";
+import type { TripCreate, TripDocument, TripInput, TripRevision, TripSummary, TripUpdate } from "./contracts";
 import type { ValidationIssue } from "@/components/trips/trip-validation-panel";
 
 export type TripValidation = { trip_id: string; version: number; profile: string; issues: ValidationIssue[] };
 
+export const tripHeaders = (userId?: string): Record<string, string> => userId ? { "X-Trip-Account": userId } : {};
+const expected = (version?: number) => version === undefined ? "" : `?expected_version=${version}`;
+
 export const tripApi = {
   list: () => apiRequest<TripSummary[]>("/trips"),
-  get: (id: string) => apiRequest<TripDocument>(`/trips/${id}`),
+  get: (id: string, userId?: string) => apiRequest<TripDocument>(`/trips/${encodeURIComponent(id)}`, { headers: tripHeaders(userId), signal: AbortSignal.timeout?.(20000) }),
   validate: (id: string) => apiRequest<TripValidation>(`/trips/${id}/validation?profile=standard`),
   ignoreValidationIssue: (id: string, issueId: string, version: number, reason: string) => apiRequest<{ version: number }>(`/trips/${encodeURIComponent(id)}/validation/ignore`, { method: "POST", body: JSON.stringify({ issue_id: issueId, version, reason }) }),
   restoreValidationIssue: (id: string, issueId: string, version: number) => apiRequest<{ version: number }>(`/trips/${encodeURIComponent(id)}/validation/ignore/${encodeURIComponent(issueId)}?version=${version}`, { method: "DELETE" }),
-  exportSnapshot: (id: string) => apiRequest<{ snapshot_id: string; version: number; trip: TripInput }>(`/trips/${id}/reimport/export`, { method: "POST" }),
+  exportSnapshot: (id: string, version: number, userId?: string) => apiRequest<{ snapshot_id: string; version: number; trip: TripInput }>(`/trips/${id}/reimport/export${expected(version)}`, { method: "POST", headers: tripHeaders(userId) }),
   create: (input: TripCreate) => apiRequest<TripDocument>("/trips", { method: "POST", body: JSON.stringify(input) }),
   import: (input: unknown) => apiRequest<TripDocument>("/trips/import", { method: "POST", body: JSON.stringify(input) }),
-  save: (id: string, input: TripUpdate, confirm = false) => apiRequest<TripDocument>(`/trips/${id}?confirm_date_removal=${confirm}`, { method: "PUT", body: JSON.stringify(input) }),
-  duplicate: (id: string) => apiRequest<TripDocument>(`/trips/${id}/duplicate`, { method: "POST" }),
-  remove: (id: string) => apiRequest<void>(`/trips/${id}`, { method: "DELETE" }),
-  linkStatus: (id: string) => apiRequest<{ active: boolean; token: string | null }>(`/trips/${id}/public-link`),
-  issueLink: (id: string) => apiRequest<{ token: string; map_warning?: string | null }>(`/trips/${id}/public-link`, { method: "POST" }),
-  rotateLink: (id: string) => apiRequest<{ token: string; map_warning?: string | null }>(`/trips/${id}/public-link/rotate`, { method: "POST" }),
-  revokeLink: (id: string) => apiRequest<void>(`/trips/${id}/public-link`, { method: "DELETE" }),
+  save: (id: string, input: TripUpdate, confirm = false, operationId?: string, userId?: string) =>
+    apiRequest<TripDocument>(`/trips/${id}?confirm_date_removal=${confirm}${operationId ? `&operation_id=${encodeURIComponent(operationId)}` : ""}`, {
+      method: "PUT", body: JSON.stringify(input), headers: tripHeaders(userId), signal: AbortSignal.timeout?.(20000),
+    }),
+  history: (id: string, userId?: string) => apiRequest<TripRevision[]>(`/trips/${id}/history`, { headers: tripHeaders(userId) }),
+  restore: (id: string, revisionId: string, version: number, confirm: boolean, userId?: string) =>
+    apiRequest<TripDocument>(`/trips/${id}/history/${revisionId}/restore`, {
+      method: "POST", headers: tripHeaders(userId), body: JSON.stringify({ expected_version: version, confirm_date_removal: confirm }),
+    }),
+  duplicate: (id: string, version: number, userId?: string) => apiRequest<TripDocument>(`/trips/${id}/duplicate${expected(version)}`, { method: "POST", headers: tripHeaders(userId) }),
+  remove: (id: string, version: number, userId?: string) => apiRequest<void>(`/trips/${id}${expected(version)}`, { method: "DELETE", headers: tripHeaders(userId) }),
+  linkStatus: (id: string, userId?: string) => apiRequest<{ active: boolean; token: string | null }>(`/trips/${id}/public-link`, { headers: tripHeaders(userId) }),
+  issueLink: (id: string, version?: number, userId?: string) => apiRequest<{ token: string; map_warning?: string | null }>(`/trips/${id}/public-link${expected(version)}`, { method: "POST", headers: tripHeaders(userId) }),
+  rotateLink: (id: string, version?: number, userId?: string) => apiRequest<{ token: string; map_warning?: string | null }>(`/trips/${id}/public-link/rotate${expected(version)}`, { method: "POST", headers: tripHeaders(userId) }),
+  revokeLink: (id: string, version?: number, userId?: string) => apiRequest<void>(`/trips/${id}/public-link${expected(version)}`, { method: "DELETE", headers: tripHeaders(userId) }),
 };
 
 export function validationPrompt(document: TripDocument, issues: ValidationIssue[], selectedIds: string[]): string {

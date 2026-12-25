@@ -11,8 +11,17 @@ from sqlalchemy import select
 from app.auth import Admin, Database
 from app.models import Trip, TripImportDraft
 from app.schemas import TripExchange
+from app.trip_history import revision
 from app.trip_validation import validate_trip_document
-from app.trips import document, get_trip, import_trip_document, persist, prepare_import
+from app.trips import (
+    document,
+    get_trip,
+    import_trip_document,
+    persist,
+    prepare_import,
+    preserve_legacy_revision,
+    read_input,
+)
 
 router = APIRouter(prefix="/api/import-drafts", tags=["import-drafts"])
 MAX_DOCUMENT_SIZE = 10 * 1024 * 1024
@@ -154,8 +163,10 @@ def resolve_import_entry(draft_id: UUID, payload: Resolution, user: Admin, db: D
         *draft.resolved,
         {**entry, "resolved_at": datetime.now(UTC).isoformat(), "resolved_by": str(user.id)},
     ]
+    preserve_legacy_revision(db, trip)
     trip.version += 1
     trip.updated_at = datetime.now(UTC)
+    db.add(revision(trip, read_input(trip), user.id))
     db.commit()
     db.refresh(draft)
     return full(draft)

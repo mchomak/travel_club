@@ -35,47 +35,40 @@ test("day planning keeps full calendar, day navigation and all columns before st
   }
 });
 
-test("browser back retains the builder on failed save and waits for the latest revision before leaving", async () => {
-  const document = fixture(), dayId = document.days[1].id;
+test("browser back is not held hostage by a pending save", async () => {
+  const document = fixture();
   history.replaceState({ previous: true }, "", "/admin/trips");
-  history.pushState({ builder: true }, "", `/admin/trips/builder/builder?step=5&day=${dayId}`);
-  vi.spyOn(window, "confirm").mockReturnValue(false);
+  history.pushState({ builder: true }, "", "/admin/trips/builder/builder?step=5");
   vi.spyOn(tripApi, "get").mockResolvedValue(document);
-  const requests: { resolve: (value: TripDocument) => void; reject: (error: Error) => void }[] = [];
-  const save = vi.spyOn(tripApi, "save").mockImplementation(() => new Promise((resolve, reject) => requests.push({ resolve, reject })));
-  const user = userEvent.setup(); render(<TripProvider><TripEditor id="builder" mode="builder" /></TripProvider>);
+  const save = vi.spyOn(tripApi, "save").mockImplementation(() => new Promise(() => {}));
+  const user = userEvent.setup();
+  render(<TripProvider><TripEditor id="builder" mode="builder" /></TripProvider>);
   fireEvent.change(await screen.findByLabelText("Наценка, %"), { target: { value: "10" } });
-  const nativeRoutes: string[] = [];
-  const route = () => nativeRoutes.push(location.pathname);
-  // Like the App Router, this listener must not see a blocked popstate.
-  window.addEventListener("popstate", route);
-  try {
-    history.back();
-    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
-    expect(location.pathname).toBe("/admin/trips/builder/builder");
-    expect(nativeRoutes).toEqual([]);
-    requests[0].reject(new Error("Back save failed"));
-    expect(await screen.findByText("Back save failed")).toBeVisible();
-    expect(location.pathname).toBe("/admin/trips/builder/builder");
-    expect(new URL(location.href).searchParams.get("day")).toBe(dayId);
-    expect(screen.getByLabelText("Наценка, %")).toHaveValue("10");
-    expect(nativeRoutes).toEqual([]);
-    await user.click(screen.getByRole("button", { name: "Повторить" }));
-    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
-    fireEvent.change(screen.getByLabelText("Наценка, %"), { target: { value: "20" } });
-    history.back();
-    await waitFor(() => expect(location.pathname).toBe("/admin/trips/builder/builder"));
-    requests[1].resolve({ ...document, ...save.mock.calls[1][1], version: 2 } as TripDocument);
-    await waitFor(() => expect(save).toHaveBeenCalledTimes(3));
-    expect(save.mock.calls[2][1]).toMatchObject({ pricing_percent: "20", version: 2 });
-    expect(nativeRoutes).toEqual([]);
-    const latest = save.mock.calls[2][1];
-    requests[2].resolve({ ...document, ...latest, version: 3, calculation: calculateTrip(latest) } as TripDocument);
-    await waitFor(() => expect(nativeRoutes).toEqual(["/admin/trips"]));
-    expect(location.pathname).toBe("/admin/trips");
-    expect(navigation.push).not.toHaveBeenCalled();
-  } finally { window.removeEventListener("popstate", route); }
+  await user.click(screen.getByRole("button", { name: "Сохранить" }));
+  await waitFor(() => expect(save).toHaveBeenCalledOnce());
+  history.back();
+  await waitFor(() => expect(location.pathname).toBe("/admin/trips"));
 });
+
+test.each(["Полный редактор", "Завершить и открыть полный редактор"])("%s reuses the draft without waiting for PUT", async action => {
+  const document = fixture();
+  history.replaceState(null, "", "/admin/trips/builder/builder?step=5");
+  vi.spyOn(tripApi, "get").mockResolvedValue(document);
+  const save = vi.spyOn(tripApi, "save").mockImplementation(() => new Promise(() => {}));
+  const user = userEvent.setup();
+  render(<TripProvider><TripEditor id="builder" mode="builder" /></TripProvider>);
+  fireEvent.change(await screen.findByLabelText("Наценка, %"), { target: { value: "17" } });
+  await user.click(screen.getByRole("button", { name: "Сохранить" }));
+  await waitFor(() => expect(save).toHaveBeenCalledOnce());
+  if (action.startsWith("Завершить")) await user.click(screen.getByRole("button", { name: "6. Проверка" }));
+  await user.click(screen.getByRole("button", { name: action }));
+  expect(location.pathname).toBe("/admin/trips/builder");
+  expect(screen.getByRole("button", { name: "Пошаговый конструктор" })).toBeVisible();
+  expect(screen.getByLabelText("Наценка, %")).toHaveValue("17");
+  expect(screen.queryByText("Сохранено")).not.toBeInTheDocument();
+  expect(save).toHaveBeenCalledOnce();
+});
+
 test("builder resumes URL day, keeps form input across stage switches and reuses one fetched draft", async () => {
   const document = fixture(); history.replaceState(null, "", `/admin/trips/builder/builder?step=4&day=${document.days[0].id}`);
   const get = vi.spyOn(tripApi, "get").mockResolvedValue(document);
@@ -100,24 +93,23 @@ test("builder resumes URL day, keeps form input across stage switches and reuses
   expect(new URL(location.href).searchParams.get("step")).toBe("4");
 });
 
-test.each(["Полный редактор", "Клиентский вид", "Завершить и открыть полный редактор"])("%s keeps the draft on save failure and only navigates after a successful retry", async action => {
+test.each(["Клиентский вид"])("%s keeps the draft on save failure and only navigates after a successful retry", async action => {
   const document = fixture(); history.replaceState(null, "", "/admin/trips/builder/builder?step=5");
   vi.spyOn(tripApi, "get").mockResolvedValue(document);
   const save = vi.spyOn(tripApi, "save").mockRejectedValueOnce(new Error("Нет связи. Повторите сохранение.")).mockImplementation(async (_id, update) => ({ ...document, ...update, version: update.version + 1, calculation: calculateTrip(update) }) as TripDocument);
   const user = userEvent.setup(); render(<TripProvider><TripEditor id="builder" mode="builder" /></TripProvider>);
   const percent = await screen.findByLabelText("Наценка, %");
   fireEvent.change(percent, { target: { value: "17" } });
-  if (action.startsWith("Завершить")) await user.click(screen.getByRole("button", { name: "6. Проверка" }));
   await user.click(screen.getByRole("button", { name: action }));
   expect(await screen.findByText("Нет связи. Повторите сохранение.")).toBeVisible();
   expect(navigation.push).not.toHaveBeenCalled();
   expect(save.mock.calls[0][1]).toMatchObject({ pricing_percent: "17" });
   await user.click(screen.getByRole("button", { name: action }));
-  await waitFor(() => expect(navigation.push).toHaveBeenCalledWith(action === "Клиентский вид" ? "/admin/trips/builder/preview" : "/admin/trips/builder"));
+  await waitFor(() => expect(navigation.push).toHaveBeenCalledWith("/admin/trips/builder/preview"));
   expect(save.mock.calls[1][1]).toMatchObject({ pricing_percent: "17", version: 1 });
 });
 
-test("finish waits for changes made while saving and never shows saved before their acknowledgement", async () => {
+test("preview waits for changes made while saving and never shows saved before their acknowledgement", async () => {
   const document = fixture(); history.replaceState(null, "", "/admin/trips/builder/builder?step=5");
   vi.spyOn(tripApi, "get").mockResolvedValue(document);
   const releases: ((value: TripDocument) => void)[] = [];
@@ -125,7 +117,7 @@ test("finish waits for changes made while saving and never shows saved before th
   const user = userEvent.setup(); render(<TripProvider><TripEditor id="builder" mode="builder" /></TripProvider>);
   fireEvent.change(await screen.findByLabelText("Наценка, %"), { target: { value: "10" } });
   await user.click(screen.getByRole("button", { name: "6. Проверка" }));
-  await user.click(screen.getByRole("button", { name: "Завершить и открыть полный редактор" }));
+  await user.click(screen.getByRole("button", { name: "Клиентский вид" }));
   await user.click(screen.getByRole("button", { name: "5. Расходы и стоимость" }));
   fireEvent.change(screen.getByLabelText("Наценка, %"), { target: { value: "20" } });
   releases[0]({ ...document, ...save.mock.calls[0][1], version: 2 } as TripDocument);
@@ -135,7 +127,7 @@ test("finish waits for changes made while saving and never shows saved before th
   expect(save.mock.calls[1][1]).toMatchObject({ pricing_percent: "20", version: 2 });
   const update = save.mock.calls[1][1];
   releases[1]({ ...document, ...update, version: 3, calculation: calculateTrip(update) } as TripDocument);
-  await waitFor(() => expect(navigation.push).toHaveBeenCalledWith("/admin/trips/builder"));
+  await waitFor(() => expect(navigation.push).toHaveBeenCalledWith("/admin/trips/builder/preview"));
 });
 
 test("adding a trip expense retains the selected day when returning to the program", async () => {
@@ -157,9 +149,11 @@ test("transport stage excludes local travel, lodging stays map-free, and day tra
   const user = userEvent.setup(); render(<TripProvider><TripEditor id="builder" mode="builder" /></TripProvider>);
   await user.click(await screen.findByRole("button", { name: "Добавить дальний переезд" }));
   let panel = within(screen.getByRole("dialog"));
-  expect(within(panel.getByLabelText("Подвид")).queryByRole("option", { name: "Такси" })).not.toBeInTheDocument();
-  expect(within(panel.getByLabelText("Подвид")).queryByRole("option", { name: "Пеший переход" })).not.toBeInTheDocument();
+  await user.click(panel.getByRole("button", { name: "Изменить категорию" }));
+  expect(within(panel.getByLabelText("Подкатегория")).queryByRole("option", { name: "Такси" })).not.toBeInTheDocument();
+  expect(within(panel.getByLabelText("Подкатегория")).queryByRole("option", { name: "Пеший переход" })).not.toBeInTheDocument();
   expect(within(panel.getByLabelText("Тип события")).queryByRole("option", { name: "Проживание" })).not.toBeInTheDocument();
+  await user.click(panel.getByRole("button", { name: "Применить категорию" }));
   await user.click(panel.getByRole("button", { name: "Отмена" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   await user.click(screen.getByRole("button", { name: "3. Проживание" }));
@@ -176,8 +170,9 @@ test("transport stage excludes local travel, lodging stays map-free, and day tra
   await user.click(screen.getByRole("button", { name: "4. Программа по дням" }));
   await user.click(within(screen.getByLabelText("Добавить событие дня")).getByRole("button", { name: "Транспорт" }));
   panel = within(screen.getByRole("dialog"));
-  expect(within(panel.getByLabelText("Подвид")).getByRole("option", { name: "Такси" })).toBeInTheDocument();
-  expect(within(panel.getByLabelText("Подвид")).getByRole("option", { name: "Пеший переход" })).toBeInTheDocument();
+  await user.click(panel.getByRole("button", { name: "Изменить категорию" }));
+  expect(within(panel.getByLabelText("Подкатегория")).getByRole("option", { name: "Такси" })).toBeInTheDocument();
+  expect(within(panel.getByLabelText("Подкатегория")).getByRole("option", { name: "Пеший переход" })).toBeInTheDocument();
 });
 
 test("adding a flight opens its form inline beneath the stage row", async () => {
@@ -212,7 +207,6 @@ test("confirming deletion of a saved inline hotel removes it from the trip", asy
   render(<TripProvider><TripEditor id="builder" mode="builder" /></TripProvider>);
   const hotels = within(await screen.findByRole("region", { name: "Отели поездки" }));
   await user.click(hotels.getByRole("button", { name: "Редактировать Отель" }));
-  await user.click(hotels.getByLabelText("Дополнительные действия"));
   await user.click(hotels.getByRole("button", { name: "Удалить элемент" }));
   const confirm = screen.getByRole("dialog", { name: "Удалить элемент?" });
   await user.click(within(confirm).getByRole("button", { name: "Удалить элемент" }));

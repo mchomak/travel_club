@@ -72,6 +72,20 @@ def test_selected_change_conflict_and_restore(reimport_client, db):
     assert restore.json()["trip"]["internal_note"] == "manual note"
     assert db.get(Trip, saved["id"]).public_link_token == "fixture-public-token"
     assert client.post(path + "/reimport/apply", headers=HEADERS, json=apply).status_code == 409
+    versions = client.get(path + "/history").json()
+    assert [entry["trip_version"] for entry in versions] == [4, 3, 2, 1]
+    for snapshot in (exported["snapshot_id"], applied.json()["backup_snapshot_id"]):
+        assert client.post(f"{path}/history/{snapshot}/restore", headers=HEADERS,
+                           json={"expected_version": 4}).status_code == 404
+    assert client.post(path + "/reimport/restore", headers=HEADERS, json={
+        "snapshot_id": versions[1]["id"], "expected_version": 4,
+    }).status_code == 404
+    recovered = client.post(f"{path}/history/{versions[1]['id']}/restore", headers=HEADERS,
+                            json={"expected_version": 4})
+    assert recovered.status_code == 200, recovered.text
+    assert recovered.json()["internal_title"] == "AI title"
+    assert recovered.json()["version"] == 5
+    assert len(client.get(path + "/reimport/backups").json()) == 2
 
 
 def test_invalid_apply_is_atomic(reimport_client, db):
@@ -111,6 +125,7 @@ def test_failure_during_persist_rolls_back_backup_and_changes(reimport_client, d
     })
     assert response.status_code == 422
     assert client.get(path).json()["internal_title"] == saved["internal_title"]
+    assert [v["trip_version"] for v in client.get(path + "/history").json()] == [1]
     assert not db.scalars(select(TripRevisionSnapshot).where(
         TripRevisionSnapshot.kind == "backup")).all()
 

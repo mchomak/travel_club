@@ -67,6 +67,7 @@ test.each(["editor", "builder"] as const)("%s keeps a changed event exchange rat
   await user.type(screen.getByLabelText("Курс USD"), "90");
   const form = screen.getByRole("group", { name: "Сводка события" }).closest("form")!;
   await user.click(within(form).getByRole("button", { name: "Сохранить" }));
+  await waitFor(() => expect(form).not.toBeInTheDocument());
   await user.click(screen.getByRole("button", { name: "Сохранить" }));
   await waitFor(() => expect(save).toHaveBeenCalled());
   expect(save.mock.calls.at(-1)![1].rates).toContainEqual({ currency: "USD", rate: "90" });
@@ -123,7 +124,7 @@ test('day map immediately follows the calendar and changes date with its selecti
  expect(map.querySelector('time')).toHaveAttribute('datetime','2026-10-02');
 });
 
-test("editing a day from the full editor saves the draft before opening that day in the builder", async () => {
+test("editing a day from the full editor retains local edits while opening that day in the builder", async () => {
   const input = structuredClone(vectors.cases[0].input) as TripInput;
   input.days = [emptyDay("2026-10-01"), emptyDay("2026-10-02")];
   input.start_date = input.days[0].date; input.end_date = input.days[1].date; input.items = [];
@@ -134,31 +135,35 @@ test("editing a day from the full editor saves the draft before opening that day
   render(<TripProvider><TripEditor id="day-save-trip" initialStep={5} /></TripProvider>);
   fireEvent.change(await screen.findByLabelText("Наценка, %"), { target: { value: "15" } });
   await user.click(screen.getByRole("button", { name: "Изменить день в календаре" }));
+  expect(save).not.toHaveBeenCalled();
+  expect(location.pathname + location.search).toBe(`/admin/trips/day-save-trip/builder?step=4&day=${input.days[1].id}`);
+  await user.click(screen.getByRole("button", { name: "5. Расходы и стоимость" }));
+  expect(screen.getByLabelText("Наценка, %")).toHaveValue("15");
+  await user.click(screen.getByRole("button", { name: "Сохранить" }));
   await waitFor(() => expect(save).toHaveBeenCalledOnce());
-  await waitFor(() => expect(navigation.push).toHaveBeenCalledWith(`/admin/trips/day-save-trip/builder?step=4&day=${input.days[1].id}`));
   expect(save.mock.calls[0][1]).toMatchObject({ pricing_percent: "15" });
-  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
-test("failed day transition keeps the draft in the full editor and can be retried", async () => {
+test("an edit that failed to save survives an editor switch, undo, redo and retry", async () => {
   const input = structuredClone(vectors.cases[0].input) as TripInput;
-  input.days = [emptyDay("2026-10-01"), emptyDay("2026-10-02")];
-  input.start_date = input.days[0].date; input.end_date = input.days[1].date; input.items = [];
   const document = { ...input, id: "day-retry-trip", version: 1, created_at: "", updated_at: "", created_by: "user", calculation: calculateTrip(input) } as TripDocument;
   vi.spyOn(tripApi, "get").mockResolvedValue(document);
   const save = vi.spyOn(tripApi, "save").mockRejectedValueOnce(new Error("Сохранение дня не удалось"))
     .mockImplementation(async (_id, update) => ({ ...document, ...update, version: update.version + 1, calculation: calculateTrip(update) }) as TripDocument);
   const user = userEvent.setup();
-  render(<TripProvider><TripEditor id="day-retry-trip" initialStep={5} /></TripProvider>);
+  render(<TripProvider><TripEditor id="day-retry-trip" /></TripProvider>);
   fireEvent.change(await screen.findByLabelText("Наценка, %"), { target: { value: "19" } });
-  await user.click(screen.getByRole("button", { name: "Изменить день в календаре" }));
+  await user.click(screen.getByRole("button", { name: "Сохранить" }));
   expect(await screen.findByText("Сохранение дня не удалось")).toBeVisible();
-  expect(navigation.push).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Пошаговый конструктор" }));
+  await user.click(screen.getByRole("button", { name: "5. Расходы и стоимость" }));
+  await user.click(screen.getByRole("button", { name: "Отменить изменение" }));
+  expect(screen.getByLabelText("Наценка, %")).toHaveValue(input.pricing_percent);
+  await user.click(screen.getByRole("button", { name: "Повторить изменение" }));
   expect(screen.getByLabelText("Наценка, %")).toHaveValue("19");
-  await user.click(screen.getByRole("button", { name: "Изменить день в календаре" }));
-  await waitFor(() => expect(navigation.push).toHaveBeenCalledWith(`/admin/trips/day-retry-trip/builder?step=4&day=${input.days[1].id}`));
-  expect(save).toHaveBeenCalledTimes(2);
-  expect(save.mock.calls[1][1]).toMatchObject({ pricing_percent: "19" });
+  await user.click(screen.getByRole("button", { name: "Сохранить" }));
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+  expect(save.mock.calls[1][1]).toMatchObject({ pricing_percent: "19", version: 1 });
 });
 
 test('map creation persists a calendar taxi and its pending price opens the standard editor',async()=>{
@@ -214,7 +219,9 @@ test("extra expense buttons create an unscheduled per-person item and keep legac
   const panel = screen.getByRole("dialog");
   expect(within(panel).getByRole("combobox", { name: "Правило расчёта" })).toHaveValue("per_person");
   expect(within(panel).queryByRole("group", { name: "Время" })).not.toBeInTheDocument();
-  expect(within(panel).getByRole("combobox", { name: "Подвид" })).toHaveValue("sim");
+  await user.click(within(panel).getByRole("button", { name: "Изменить категорию" }));
+  expect(within(panel).getByRole("combobox", { name: "Подкатегория" })).toHaveValue("sim");
+  await user.click(within(panel).getByRole("button", { name: "Применить категорию" }));
   await user.clear(within(panel).getByLabelText("Цена за единицу"));
   await user.type(within(panel).getByLabelText("Цена за единицу"), "10");
   await user.click(within(panel).getByRole("button", { name: "Сохранить" }));
@@ -314,7 +321,7 @@ test("airport boundary persists through reopening, follows a moved flight, and d
   expect(buildCalendarEntries(persisted.days, persisted.items, persisted.days.map(day => day.date)).airportBlocks.find(block => block.airportKind === "before")).toMatchObject({ startMinute: 1290, endMinute: 1380 });
   view.unmount();
 
-  render(<TripProvider><TripEditor id="airport-trip-reopen" /></TripProvider>);
+  render(<TripProvider><TripEditor id={persisted.id} /></TripProvider>);
   await user.click(await screen.findByRole("button", { name: "Настроить приезд в аэропорт" }));
   expect(within(screen.getByRole("dialog")).getByLabelText("Время приезда")).toHaveValue("21:30");
   await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Отмена" }));

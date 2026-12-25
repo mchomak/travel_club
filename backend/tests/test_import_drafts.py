@@ -205,6 +205,8 @@ def test_soft_import_keeps_unknown_items_and_marks_estimate_incomplete(authentic
     )
     assert changed.status_code == 200
     assert changed.json()["trip_version"] == trip["version"] + 1
+    history = authenticated.get(f"/api/trips/{trip['id']}/history").json()
+    assert [row["trip_version"] for row in history] == [2, 1]
     assert changed.json()["resolved"][0]["path"] == entry["path"]
     assert json.loads(changed.json()["source"]) == source
     if len(saved["unapplied"]) == 1:

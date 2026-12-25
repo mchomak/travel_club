@@ -1,4 +1,5 @@
-﻿import { apiRequest } from "./api";
+﻿import { tripHeaders } from "./trips";
+import { apiRequest } from "./api";
 import type { TripDocument } from "./contracts";
 
 export type ReimportIssue = { id: string; message: string; path?: string; severity?: string };
@@ -10,8 +11,7 @@ type Proposal = { snapshot_id: string; proposed: Record<string, unknown> };
 const endpoint = (tripId: string, action: string) => `/trips/${encodeURIComponent(tripId)}/reimport/${action}`;
 export const reimportApi = {
   backups: (tripId: string) => apiRequest<{ id: string; trip_version: number; created_at: string }[]>(endpoint(tripId, "backups")),
-  preview: (tripId: string, data: Proposal) => apiRequest<ReimportPreview>(endpoint(tripId, "preview"), { method: "POST", body: JSON.stringify(data) }),
-  apply: (tripId: string, data: Proposal & { expected_version: number; selected_paths: string[]; confirm_date_removal: boolean }) => apiRequest<ReimportResult>(endpoint(tripId, "apply"), { method: "POST", body: JSON.stringify(data) }),
-  restore: (tripId: string, data: { snapshot_id: string; expected_version: number; confirm_date_removal: boolean }) => apiRequest<ReimportResult>(endpoint(tripId, "restore"), { method: "POST", body: JSON.stringify(data) }),
-  exportSnapshot: (tripId: string) => apiRequest<{ snapshot_id: string; version: number; trip: unknown }>(endpoint(tripId, "export"), { method: "POST" }),
+  preview: (tripId: string, data: Proposal, version: number, userId?: string) => apiRequest<ReimportPreview>(`${endpoint(tripId, "preview")}?expected_version=${version}`, { method: "POST", headers: tripHeaders(userId), body: JSON.stringify(data) }),
+  apply: (tripId: string, data: Proposal & { expected_version: number; selected_paths: string[]; confirm_date_removal: boolean }, userId?: string) => apiRequest<ReimportResult>(endpoint(tripId, "apply"), { method: "POST", headers: tripHeaders(userId), body: JSON.stringify(data) }),
+  restore: (tripId: string, data: { snapshot_id: string; expected_version: number; confirm_date_removal: boolean }, userId?: string) => apiRequest<ReimportResult>(endpoint(tripId, "restore"), { method: "POST", headers: tripHeaders(userId), body: JSON.stringify(data) }),
 };

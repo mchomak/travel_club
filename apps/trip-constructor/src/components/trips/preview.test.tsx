@@ -1,10 +1,17 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { tripApi } from "@/lib/trips";
+import type { TripDocument } from "@/lib/contracts";
 import { TripPreview } from "./preview";
 import { TripProvider } from "./ui";
 
+beforeEach(() => {
+  vi.spyOn(tripApi, "get").mockResolvedValue({ id: "example", version: 3 } as TripDocument);
+});
+
 afterEach(() => {
+  vi.restoreAllMocks();
   cleanup();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
@@ -16,11 +23,11 @@ function mockLinkApi(initiallyActive: boolean) {
   const replacement = "b".repeat(43);
   let current = token;
   const fetcher = vi.fn(async (url: string, options: RequestInit) => {
-    if (url === "/api/trips/example/public-link/rotate" && options.method === "POST") {
+    if (url === "/api/trips/example/public-link/rotate?expected_version=3" && options.method === "POST") {
       current = replacement;
       return Response.json({ token: current });
     }
-    if (url !== "/api/trips/example/public-link") return new Response(null, { status: 404 });
+    if (url !== `/api/trips/example/public-link${options.method ? "?expected_version=3" : ""}`) return new Response(null, { status: 404 });
     if (options.method === "POST") {
       active = true;
       return Response.json({ token: current });

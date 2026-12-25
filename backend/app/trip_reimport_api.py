@@ -8,12 +8,12 @@ from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import select
 
 from app.auth import Admin, Database
-from app.models import TripImportDraft, TripRevisionSnapshot
+from app.models import TripRevisionSnapshot
 from app.pricing import PricingError, calculate_trip
 from app.schemas import TripInput
 from app.trip_business_validation import validate_business_rules
 from app.trip_reimport import apply_reimport, preview_reimport
-from app.trips import get_trip, persist, read_input, reconcile_dates, validate_ownership
+from app.trips import get_trip, persist, prepare_edit, read_input
 
 router = APIRouter(prefix="/api/trips", tags=["trip reimport"])
 
@@ -54,12 +54,6 @@ def _get_snapshot(db, trip_id, snapshot_id, kind):
     return snapshot
 
 
-def _version(trip, expected):
-    if trip.version != expected:
-        raise HTTPException(409, {"code": "VERSION_CONFLICT", "message": "Поездка изменилась",
-                                  "details": {"current_version": trip.version}})
-
-
 def _validated(raw):
     try:
         return TripInput.model_validate(raw)
@@ -92,22 +86,17 @@ def _estimate(raw):
 
 def _prepare(db, trip, original, raw, confirmed):
     candidate = _validated(raw)
-    if candidate.status == "ready" and db.scalar(select(TripImportDraft.id).where(
-        TripImportDraft.trip_id == trip.id, TripImportDraft.unapplied != []
-    ).limit(1)):
-        raise HTTPException(422, "Сначала исправьте неприменённые данные импорта")
-    validate_ownership(db, trip.id, candidate)
     # Existing calendar invariant forbids removing days inside the date range.
     supplied = {day.id for day in candidate.days}
     if any(day.id not in supplied and candidate.start_date <= day.date <= candidate.end_date
            for day in original.days):
         raise HTTPException(422, "День внутри диапазона поездки нельзя удалить")
-    return reconcile_dates(candidate, original, confirmed)
+    return prepare_edit(db, trip, candidate, original, confirmed)
 
 
 @router.post("/{trip_id}/reimport/export")
-def export_snapshot(trip_id: UUID, user: Admin, db: Database):
-    trip = get_trip(db, trip_id, lock=True)
+def export_snapshot(trip_id: UUID, user: Admin, db: Database, expected_version: int | None = None):
+    trip = get_trip(db, trip_id, lock=True, expected_version=expected_version)
     data = read_input(trip).model_dump(mode="json")
     snapshot = _snapshot(db, trip, user, "export", data)
     result = {"snapshot_id": str(snapshot.id), "version": trip.version, "trip": data}
@@ -126,8 +115,11 @@ def list_backups(trip_id: UUID, user: Admin, db: Database):
 
 
 @router.post("/{trip_id}/reimport/preview")
-def preview(trip_id: UUID, payload: PreviewRequest, user: Admin, db: Database):
-    trip = get_trip(db, trip_id)
+def preview(
+    trip_id: UUID, payload: PreviewRequest, user: Admin, db: Database,
+    expected_version: int | None = None,
+):
+    trip = get_trip(db, trip_id, expected_version=expected_version)
     snapshot = _get_snapshot(db, trip_id, payload.snapshot_id, "export")
     current = read_input(trip).model_dump(mode="json")
     try:
@@ -146,8 +138,7 @@ def preview(trip_id: UUID, payload: PreviewRequest, user: Admin, db: Database):
 
 @router.post("/{trip_id}/reimport/apply")
 def apply(trip_id: UUID, payload: ApplyRequest, user: Admin, db: Database):
-    trip = get_trip(db, trip_id, lock=True)
-    _version(trip, payload.expected_version)
+    trip = get_trip(db, trip_id, lock=True, expected_version=payload.expected_version)
     snapshot = _get_snapshot(db, trip_id, payload.snapshot_id, "export")
     original = read_input(trip)
     current = original.model_dump(mode="json")
@@ -168,7 +159,7 @@ def apply(trip_id: UUID, payload: ApplyRequest, user: Admin, db: Database):
     backup = _snapshot(db, trip, user, "backup", current)
     backup_id = str(backup.id)
     try:
-        result = persist(db, trip, editable, increment_version=True)
+        result = persist(db, trip, editable, editor_id=user.id)
     except Exception:
         db.rollback()
         raise
@@ -177,8 +168,7 @@ def apply(trip_id: UUID, payload: ApplyRequest, user: Admin, db: Database):
 
 @router.post("/{trip_id}/reimport/restore")
 def restore(trip_id: UUID, payload: RestoreRequest, user: Admin, db: Database):
-    trip = get_trip(db, trip_id, lock=True)
-    _version(trip, payload.expected_version)
+    trip = get_trip(db, trip_id, lock=True, expected_version=payload.expected_version)
     snapshot = _get_snapshot(db, trip_id, payload.snapshot_id, "backup")
     original = read_input(trip)
     current = original.model_dump(mode="json")
@@ -186,7 +176,7 @@ def restore(trip_id: UUID, payload: RestoreRequest, user: Admin, db: Database):
     backup = _snapshot(db, trip, user, "backup", current)
     backup_id = str(backup.id)
     try:
-        result = persist(db, trip, editable, increment_version=True)
+        result = persist(db, trip, editable, editor_id=user.id)
     except Exception:
         db.rollback()
         raise

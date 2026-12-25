@@ -494,6 +494,19 @@ class TripUpdate(TripInput):
     version: int = Field(gt=0, strict=True)
 
 
+class TripRevisionInfo(DTO):
+    id: UUID
+    trip_version: int
+    created_at: datetime
+    created_by: UUID | None
+    author: str | None
+
+
+class TripRestoreRequest(DTO):
+    expected_version: int = Field(gt=0, strict=True)
+    confirm_date_removal: bool = Field(default=False, strict=True)
+
+
 class ItemCalculation(DTO):
     id: UUID
     original_amount: Money

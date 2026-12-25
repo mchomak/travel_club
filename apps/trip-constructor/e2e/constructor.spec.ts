@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { randomBytes } from "node:crypto";
+import { join } from "node:path";
 import type { TripDocument } from "../src/lib/contracts";
 import { newItem, newTrip } from "../src/lib/trip-ui";
 import { calculateTrip } from "../src/lib/pricing";
@@ -85,6 +86,11 @@ test("a client can read saved updates anonymously until their link is replaced o
     await reader.reload();
     await expect(reader.getByRole("heading", { name: updated })).toBeVisible();
 
+    await page.getByRole("button", { name: "Заменить ссылку" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Заменить", exact: true }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "Поездка изменилась. Вернитесь в редактор" })).toBeVisible();
+    await expect(address).toHaveValue(original);
+    await page.reload();
     await page.getByRole("button", { name: "Заменить ссылку" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Заменить", exact: true }).click();
     await expect(address).not.toHaveValue(original);
@@ -502,25 +508,127 @@ test("hotel date shrink can be cancelled or confirmed without losing other edits
   expect(persisted.items).toHaveLength(0);
 });
 
-test("version conflict reload uses one confirmation and fetches the latest saved trip", async ({ page }) => {
-  const trip = await fixtureTrip(page);
-  await page.goto(`/admin/trips/${trip.id}`);
-  await expect(page.getByRole("heading", { name: "Проверка сохранения", exact: true })).toBeVisible();
-  await updateFixture(page, { ...trip, internal_title: "Изменено в другой вкладке" });
-  await page.getByLabel("Наценка, %", { exact: true }).fill("10");
-  await expect(page.locator(".save-status")).toHaveText("Не удалось сохранить");
-  const reload = page.getByRole("button", { name: "Перечитать с сервера", exact: true });
-  await reload.click();
-  await page.getByRole("dialog").getByRole("button", { name: "Отмена", exact: true }).click();
-  await expect(page.getByLabel("Наценка, %", { exact: true })).toHaveValue("10");
-  const nativeDialogs: string[] = [];
-  page.on("dialog", async dialog => { nativeDialogs.push(dialog.type()); await dialog.accept(); });
-  await reload.click();
-  await page.getByRole("dialog").getByRole("button", { name: "Перечитать с сервера", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Изменено в другой вкладке", exact: true })).toBeVisible();
-  await saved(page);
-  await expect(page.getByLabel("Наценка, %", { exact: true })).toHaveValue(/^0(?:\.0+)?$/);
-  expect(nativeDialogs).toEqual([]);
+test.describe("durable drafts", () => {
+  test.use({ viewport: { width: 1180, height: 820 }, hasTouch: true });
+
+  async function capture(page: Page, state: "indicator" | "conflict") {
+    const dir = process.env.PLAYWRIGHT_DRAFT_SCREENSHOTS;
+    if (!dir) return;
+    for (const viewport of [{ width: 1180, height: 820 }, { width: 820, height: 1180 }]) {
+      await page.setViewportSize(viewport);
+      await page.screenshot({ path: join(dir, `${state}-${viewport.width}.png`), animations: "disabled" });
+    }
+  }
+
+  test("offline edits reconnect and restore an unapplied form separately", async ({ page, context }) => {
+    const trip = await fixtureTrip(page);
+    await page.goto(`/admin/trips/${trip.id}`);
+    const indicator = page.getByTestId("draft-status");
+    await expect(indicator).toContainText("На сервере");
+    await context.setOffline(true);
+    try {
+      await page.getByLabel("Наценка, %", { exact: true }).fill("11");
+      await page.getByRole("button", { name: "Пошаговый конструктор" }).click();
+      await page.getByRole("button", { name: "Детали и заметки дня" }).click();
+      const panel = page.getByRole("dialog");
+      await panel.getByLabel("Описание для клиента").fill("Утро у моря");
+      await panel.getByRole("button", { name: "Сохранить день" }).click();
+      await page.getByRole("button", { name: "5. Расходы и стоимость" }).click();
+      const percent = page.getByLabel("Наценка, %", { exact: true });
+      await expect(percent).toHaveValue("11");
+      await percent.fill("21");
+      await percent.fill("31");
+      await expect(indicator).toHaveText("На устройстве");
+      await indicator.scrollIntoViewIfNeeded();
+      await capture(page, "indicator");
+      await page.getByRole("button", { name: "Параметры", exact: true }).click();
+      await panel.getByLabel("Название поездки", { exact: true }).fill("Ещё не применено");
+      await expect(page.locator(".save-status")).toContainText("в форме");
+      await expect(indicator).toHaveText("На устройстве");
+    } finally { await context.setOffline(false); }
+    await expect(indicator).toContainText("На сервере", { timeout: 15000 });
+    const persisted = await (await page.request.get(`/api/trips/${trip.id}`)).json() as TripDocument;
+    expect(persisted.pricing_percent).toMatch(/^31(?:\.0+)?$/);
+    expect(persisted.days[0].client_note).toBe("Утро у моря");
+    expect(persisted.internal_title).toBe(trip.internal_title);
+    page.on("dialog", dialog => dialog.accept());
+    await page.reload();
+    await page.getByRole("button", { name: "Восстановить форму" }).click();
+    await expect(page.getByRole("dialog").getByLabel("Название поездки", { exact: true })).toHaveValue("Ещё не применено");
+    await page.getByRole("dialog").getByRole("button", { name: "Отмена" }).click();
+    await expect(indicator).toContainText("На устройстве");
+    await page.reload();
+    await expect(indicator).toContainText("На сервере");
+    await expect(page.getByRole("button", { name: "Восстановить форму" })).toHaveCount(0);
+  });
+
+  test("offline close before sending preserves C after a fresh authenticated entry", async ({ page, context }) => {
+    const trip = await fixtureTrip(page);
+    await page.goto(`/admin/trips/${trip.id}`);
+    await expect(page.getByTestId("draft-status")).toContainText("На сервере");
+    await context.setOffline(true);
+    try {
+      const percent = page.getByLabel("Наценка, %", { exact: true });
+      for (const value of ["10", "20", "30"]) await percent.fill(value);
+      await expect(page.getByTestId("draft-status")).toHaveText("На устройстве");
+      await page.close();
+    } finally { await context.setOffline(false); }
+    const reopened = await context.newPage();
+    expect((await (await reopened.request.get(`/api/trips/${trip.id}`)).json()).version).toBe(trip.version);
+    await context.clearCookies();
+    await reopened.goto(`/admin/trips/${trip.id}`);
+    await expect(reopened).toHaveURL(/\/admin\/login/);
+    await reopened.getByLabel("Логин", { exact: true }).fill(login);
+    await reopened.getByLabel("Пароль", { exact: true }).fill(password);
+    await reopened.getByRole("button", { name: "Войти в кабинет" }).click();
+    await expect(reopened.getByTestId("draft-status")).toContainText("На устройстве");
+    await expect(reopened.getByLabel("Наценка, %", { exact: true })).toHaveValue(/^30(?:\.0+)?$/);
+    await saved(reopened);
+    await reopened.reload();
+    await expect(reopened.getByLabel("Наценка, %", { exact: true })).toHaveValue(/^30(?:\.0+)?$/);
+    const persisted = await (await reopened.request.get(`/api/trips/${trip.id}`)).json() as TripDocument;
+    expect(persisted.pricing_percent).toMatch(/^30(?:\.0+)?$/);
+    expect(persisted.version).toBe(trip.version + 1);
+  });
+
+  test("version conflict keeps independent edits and allows choosing the local fare", async ({ page }) => {
+    const trip = await fixtureTrip(page);
+    const flight = { ...newItem("flight", trip.days[0], "RUB", trip.start_date), title: "Рейс", unit_price: "100", start_time: "10:00", end_time: "12:00" };
+    const response = await page.request.put(`/api/trips/${trip.id}`, { headers: apiHeaders, data: { ...tripInput(trip), version: trip.version, items: [flight] } });
+    expect(response.ok()).toBe(true);
+    const base = await response.json() as TripDocument;
+    await page.goto(`/admin/trips/${trip.id}`);
+    await page.getByRole("button", { name: /Открыть перелёт Рейс/ }).click();
+    const form = page.getByRole("dialog");
+    await form.locator("strong", { hasText: /^Стоимость$/ }).click();
+    await form.getByLabel("Цена билета").fill("150");
+    await updateFixture(page, { ...base, internal_title: "Другое окно", items: [{ ...base.items[0], unit_price: "200" }] });
+    await form.getByRole("button", { name: "Сохранить", exact: true }).click();
+    await page.getByRole("button", { name: "Разрешить конфликт" }).click();
+    const conflict = page.getByRole("dialog", { name: "Разрешить конфликт" });
+    await expect(conflict).toContainText("150");
+    await expect(conflict).toContainText("200");
+    await capture(page, "conflict");
+    await conflict.getByRole("button", { name: "Закрыть" }).click();
+    await page.getByRole("button", { name: "Разрешить конфликт" }).click();
+    await conflict.getByRole("button", { name: "Оставить мои изменения" }).click();
+    await saved(page);
+    await expect(page.getByRole("heading", { name: "Другое окно", exact: true })).toBeVisible();
+    const current = await (await page.request.get(`/api/trips/${trip.id}`)).json() as TripDocument;
+    expect(current.items[0].unit_price).toMatch(/^150(?:\.0+)?$/);
+    expect(current.internal_title).toBe("Другое окно");
+    await page.getByRole("button", { name: "История версий" }).click();
+    await page.getByRole("button", { name: `Восстановить версию ${current.version - 1}`, exact: true }).click();
+    await page.getByRole("button", { name: "Восстановить", exact: true }).click();
+    await expect(page.getByTestId("draft-status")).toContainText(`v${current.version + 1}`);
+    const restored = await (await page.request.get(`/api/trips/${trip.id}`)).json() as TripDocument;
+    expect(restored.items[0].unit_price).toMatch(/^200(?:\.0+)?$/);
+    await page.getByRole("button", { name: "Отменить изменение" }).click();
+    await saved(page);
+    const undone = await (await page.request.get(`/api/trips/${trip.id}`)).json() as TripDocument;
+    expect(undone.items[0].unit_price).toMatch(/^150(?:\.0+)?$/);
+    expect(undone.version).toBe(restored.version + 1);
+  });
 });
 
 test("failed save retains the draft and retry persists it", async ({ page }) => {
@@ -670,6 +778,7 @@ test("real constructor saves all seven formulas, reopens, and prints a safe clie
   await page.getByRole("button", { name: "Полный редактор", exact: true }).click();
   await expect(page).toHaveURL(`/admin/trips/${created.id}`);
   await expect(page.getByRole("heading", { name: "Проверка маршрута в Японии", exact: true })).toBeVisible();
+  await saved(page);
   const savedDays = await (await page.request.get(`/api/trips/${created.id}`)).json() as TripDocument;
   expect(savedDays.days.map(day => [day.country, day.city, day.place])).toEqual(expect.arrayContaining([["Япония", "Токио", ""], ["Италия", "Рим", "Центр"]]));
   await page.locator(".trip-calendar-day-heading").first().click();

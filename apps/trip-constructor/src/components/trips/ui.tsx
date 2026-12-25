@@ -3,10 +3,43 @@ import { Children, cloneElement, createContext, isValidElement, useCallback, use
 import * as Dialog from "@radix-ui/react-dialog";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { X, AlertCircle, LoaderCircle } from "lucide-react";
+import { subscribeDraftNotices } from "@/lib/draft-session";
 
-export function TripProvider({ children }: { children: ReactNode }) {
+const TripAccount = createContext<string | undefined>(undefined);
+export const useTripAccount = () => useContext(TripAccount);
+
+export function TripProvider({ children, userId }: { children: ReactNode; userId?: string }) {
   const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } }));
-  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  const [closed, setClosed] = useState(false);
+  useEffect(() => {
+    if (!userId) return;
+    subscribeDraftNotices();
+    const close = () => {
+      client.clear();
+      setClosed(true);
+      window.location.replace("/admin/login");
+    };
+    const cleared = (event: Event) => {
+      const detail = (event as CustomEvent<{ userId: string; tripId?: string }>).detail;
+      if (detail.userId !== userId) return;
+      if (detail.tripId) client.removeQueries({ queryKey: ["editor", userId, detail.tripId] });
+      else client.removeQueries({ queryKey: ["editor", userId] });
+      if (window.location.pathname.startsWith(`/admin/trips/${detail.tripId ?? ""}`)) window.location.reload();
+      else void client.invalidateQueries({ queryKey: ["recent", userId] });
+    };
+    const login = (event: Event) => {
+      if ((event as CustomEvent<{ userId: string }>).detail.userId !== userId) close();
+    };
+    window.addEventListener("constructor-drafts-login", login);
+    window.addEventListener("constructor-drafts-closed", close);
+    window.addEventListener("constructor-drafts-cleared", cleared);
+    return () => {
+      window.removeEventListener("constructor-drafts-login", login);
+      window.removeEventListener("constructor-drafts-closed", close);
+      window.removeEventListener("constructor-drafts-cleared", cleared);
+    };
+  }, [client, userId]);
+  return closed ? null : <TripAccount.Provider value={userId}><QueryClientProvider client={client}>{children}</QueryClientProvider></TripAccount.Provider>;
 }
 export const CompactFieldHints = createContext(false);
 export function Field({ label, hint, error, children, wide }: { label: string; hint?: string; error?: string; children: ReactNode; wide?: boolean }) {

@@ -15,7 +15,33 @@ The six stages are:
 5. Expenses and cost
 6. Review
 
-The `step` query parameter is an integer from 1 to 6; a missing or invalid value opens stage 2. Stage 4 also stores the selected day ID as `day`. For example, `/admin/trips/{id}/builder?step=4&day={day-id}` opens that day directly. Reloading or opening this URL restores its stage and day. The full editor's **Пошаговый конструктор** action targets stage 4. Stage and day switches keep the same draft session and update the URL. Leaving for the full editor or client preview waits for the pending save acknowledgement.
+The `step` query parameter is an integer from 1 to 6. A missing or invalid value opens stage 2. Stage 4 also stores the selected day ID as `day`. For example, `/admin/trips/{id}/builder?step=4&day={day-id}` opens that day directly. Reloading or opening this URL restores its stage and day. The full editor's **Пошаговый конструктор** action targets stage 4.
+
+Switching days, steps or views between the builder and full editor keeps the same draft session and updates the URL without waiting for a server save. Apply or cancel an open form or unfinished map selection first. Client preview reads the saved server version, so opening preview from the editor waits for synchronization.
+
+## Local drafts and recovery
+
+In an already open, signed-in editor, you can edit the itinerary and see a local estimate during a network outage. Creating trips, loading new maps or photos, sharing a link and reopening the app after closing it require connectivity. Sign back in with the same account on the same browser and device to recover locally recorded changes.
+
+- **На устройстве** confirms a local write. **На сервере** shows the confirmed PostgreSQL version. **Сохранить** requests synchronization immediately. If local storage fails, keep the page open and use **Повторить запись и синхронизацию**. Closing the page may lose changes that neither layer has accepted.
+- A form remains separate until applied. Use **Восстановить форму** to resume it or **Удалить форму** to discard only that form. Undo and redo operate on applied edits within the session, with up to 50 undo steps. Undoing a previously saved change creates a new edit.
+- **На этом устройстве** on the trip list shows the last ten opened trips plus pinned trips. **Показать все черновики** includes older entries. Logging out stops the queue and leaves local drafts available after authentication. Clearing one trip or all your local drafts requires confirmation and loses pending changes and forms across tabs. Server copies remain. Synchronize pending work before copying, exporting, archiving or deleting a trip.
+
+IndexedDB `constructor-drafts` schema 1 stores a confirmed base, editable document, local revision, pending operation and forms by UUID. Keys include origin, environment, user UUID, trip UUID and a tab branch. Tabs use Web Locks when available and the server always checks versions. The app retains older drafts without a time limit. Clearing browser data can remove them. Photo files, cookies and public link tokens stay outside the draft store.
+
+## Synchronization and server history
+
+The editor saves after a 1.4-second pause or about six seconds of continuous input. It sends one whole `TripUpdate` at a time and applies newer edits to the acknowledged document. Network and server failures trigger retries after 2, 5 and 10 seconds. The browser events `online`, `focus` and `pageshow` or a manual save can resume synchronization. Authentication or access failures stop sending. Fix a validation error before trying again.
+
+For a version conflict, the session compares the confirmed base, local edits and current server document by UUID. It keeps compatible changes. Use **Разрешить конфликт** to compare the remaining alternatives and choose which to keep. Closing the dialog keeps unresolved edits locally. The server revalidates the result and requires confirmation before removing populated days.
+
+The authenticated API uses `/api/trips/{id}` as its base. A request carrying `X-Trip-Account` receives HTTP 401 if the session cookie now belongs to another account.
+
+- `PUT /api/trips/{id}?operation_id={uuid}` records the normalized editable document with the accepted version in the same transaction. After an uncertain response, the session reads the trip and checks `GET /operations/{uuid}` before retrying. Receipts are private to the trip and editor. An identical retry of the current save returns the same document. A later version returns HTTP 409, with the original receipt still available.
+- `GET /history` lists versions newest first for authenticated admins. **История версий** restores a selected version after confirmation through `POST /history/{revisionId}/restore` with `expected_version` and, when required, `confirm_date_removal`. This creates a new version and recalculates costs. Restore the previous version to undo it. Rights and links are unchanged. Current public links still show live saved trip data, so restoring a trip can change what a link displays.
+- Export, reimport, copying, link changes and deletion check the requested `expected_version` under the trip lock. Existing reimport apply and restore requests send it in the body. Other actions accept a query parameter for compatibility with older clients.
+
+Internal Alembic migration `b92d84fd350e` follows `a84d72fc419e` and adds `trip_revisions`. Reimport exports and backups keep their separate snapshot types. The first edit of a pre-migration trip captures its previous state, with unknown author for versions above 1. History stores editable fields and photo IDs. Uploaded photos remain attached to the trip even after removal from a day. No timed cleanup runs. Deleting the trip also deletes its history and uploads.
 
 ## Flights and local time
 
@@ -31,9 +57,7 @@ The excursion editor uses the shared event shell, cost, links, notes, schedule, 
 
 Stage times are optional local clock times stored to the minute; stages have no date of their own. For a single-day program the editor and Trip Validator can identify schedule inconsistencies, while gaps can represent planned free time. For overnight or multi-day excursions, clock times alone cannot reliably establish stage dates or order, so those comparisons are omitted. The program does not automatically overwrite the event's schedule.
 
-## Saving, map, and pricing behavior
-
-Authentication, trip reads/writes, optimistic versions, and PostgreSQL persistence remain real. The builder and full editor share the same trip and stable item/day UUIDs. An error or version conflict keeps the local draft available; a save is shown as complete only after the server acknowledges that revision.
+## Map and pricing behavior
 
 The map derives route and stop displays from trip items and day boundaries. Automated browser tests stub map configuration, tiles, or route-provider responses only where a deterministic provider is needed; trip authentication, save requests, and database reads are not stubbed. Manual map points and linked places remain item/day data.
 

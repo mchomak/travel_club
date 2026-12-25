@@ -1,4 +1,5 @@
 "use client";
+import { useRecoveredForm, useRememberForm } from "./workspace/form-drafts";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import styles from "./flight-editor.module.css";
 import { CostSection, LinksFields, NotesSection, eventLinkDefinitions, validUrl } from "./event-editor-shared";
@@ -46,6 +47,7 @@ export function ItemForm({
   initial, trip, onSubmit, onCancel, onDelete, onDirtyChange, onTypeChange,
   requireTypeChoice = false, context = "default", flightHistory = [], useDialogHeading, playgroundCompact = false, onContextChange, clarificationNotes,
 }: ItemFormProps) {
+  const recovered = useRecoveredForm("item");
   const isNew = !trip.items.some(existing => existing.id === initial.id);
   const initialStartDate = trip.days.find(day => day.id === initial.day_id)?.date;
   const inferredEnd = isNew && initialStartDate && !hasUtcOffsets(initial) && !initial.end_day_id && initial.start_time && initial.end_time && initial.end_time < initial.start_time
@@ -71,29 +73,31 @@ export function ItemForm({
     check_in_time: isNew && initial.type === "hotel" ? "15:00" : initial.check_in_time,
     check_out_time: isNew && initial.type === "hotel" ? "11:00" : initial.check_out_time,
   };
-  const form = useForm<ItemInput>({ defaultValues: defaults });
+  const form = useForm<ItemInput>({ defaultValues: defaults, values: recovered?.item, resetOptions: { keepDefaultValues: true } });
   const { handleSubmit, setValue, setError: setFieldError, clearErrors, control, formState: { isDirty, dirtyFields, isSubmitting } } = form;
   const item = useWatch({ control }) as ItemInput;
   useEffect(() => { onContextChange?.(item.type, item.subtype); }, [item.type, item.subtype, onContextChange]);
   const utcCheck = useFlightUtcCheck(item, trip);
   const usesUtcOffsets = hasUtcOffsets(item);
-  const manualTitle = useRef(!initialAutomaticTitle || (!isNew && initial.type === "flight"));
+  const manualTitle = useRef(!!recovered || !initialAutomaticTitle || (!isNew && initial.type === "flight"));
   const flightOffsets = useRef<{ departure: number | null; arrival: number | null } | null>(null);
   const flightPricing = useRef<Pick<ItemInput, "calculation_mode" | "capacity"> | null>(null);
-  const chosenEndDay = useRef(false);
+  const chosenEndDay = useRef(!!recovered);
   const suggestedEndDay = useRef<string | null>(null);
   const timedSchedule = useRef({ start: defaults.start_time, end: defaults.end_time, endDayId: defaults.end_day_id });
   const restoreTimedSchedule = useRef(false);
   const [error, setError] = useState<unknown>(null);
   const submitting = useRef(false);
-  const [typeChosen, setTypeChosen] = useState(!requireTypeChoice || !isNew);
+  const [typeChosen, setTypeChosen] = useState(recovered?.typeChosen ?? (!requireTypeChoice || !isNew));
   const [editingCategory, setEditingCategory] = useState(playgroundCompact && requireTypeChoice && isNew);
   const [draftCategory, setDraftCategory] = useState<ItemType | "">(requireTypeChoice && isNew ? "" : eventCategory(initial.type));
   const [draftSubtype, setDraftSubtype] = useState<string>(displaySubtype(initial) ?? (subtypeOptions[eventCategory(initial.type)] ? "" : "none"));
   const [pendingType, setPendingType] = useState<ItemType | null>(null);
   const [initialRate] = useState(() => trip.rates.find(r => r.currency === initial.currency)?.rate ?? "");
-  const [rate, setRate] = useState(initialRate);
-  useEffect(() => { onDirtyChange?.(isDirty || rate !== initialRate); }, [isDirty, rate, initialRate, onDirtyChange]);
+  const [rate, setRate] = useState(recovered?.rate ?? initialRate);
+  const changed = isDirty || rate !== initialRate || !!recovered;
+  const confirmApply = useRememberForm(changed, { kind: "item", item, rate, typeChosen });
+  useEffect(() => { onDirtyChange?.(changed); }, [changed, onDirtyChange]);
   const selectedDay = trip.days.find(day => day.id === item.day_id);
   const startDate = selectedDay?.date;
   const currentRouteTitle = item.type === "flight" ? flightRouteTitle(item) : null;
@@ -269,7 +273,7 @@ export function ItemForm({
       calculateTrip({ ...trip, rates, items: [...trip.items.filter(existing => existing.id !== saved.id), saved] });
       const storedRate = trip.rates.find(entry => entry.currency === saved.currency)?.rate;
       const changedRate = foreign && rate && rate !== storedRate ? { currency: saved.currency, rate } : undefined;
-      await onSubmit(saved, changedRate);
+      if (confirmApply()) await onSubmit(saved, changedRate);
     } catch (e) { setError(e); }
   }
   async function submit(event: FormEvent<HTMLFormElement>) {

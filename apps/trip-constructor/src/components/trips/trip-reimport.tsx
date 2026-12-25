@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { ApiError } from "@/lib/api";
 import type { TripDocument } from "@/lib/contracts";
+import { useTripAccount } from "./ui";
 import { reimportApi, type ReimportChange, type ReimportIssue, type ReimportPreview } from "@/lib/trip-reimport";
 import { ErrorNotice } from "./ui";
 import styles from "./trip-reimport.module.css";
@@ -31,6 +32,7 @@ function issueDiff(before: ReimportIssue[], after: ReimportIssue[]) {
 }
 
 export function TripReimport({ tripId, currentVersion, onApplied }: { tripId: string; currentVersion: number; onApplied: (trip: TripDocument) => void }) {
+  const userId = useTripAccount();
   const [proposal, setProposal] = useState<Proposal | null>(null), [fileName, setFileName] = useState("");
   const [preview, setPreview] = useState<ReimportPreview | null>(null), [selected, setSelected] = useState<string[]>([]);
   const [backups, setBackups] = useState<{ id: string; trip_version: number; created_at: string }[]>([]);
@@ -49,7 +51,12 @@ export function TripReimport({ tripId, currentVersion, onApplied }: { tripId: st
   }, [tripId, backupRefresh]);
   async function compare(next: Proposal) {
     setBusy(true); setError(null); setPreview(null); setSelected([]); setConfirmation(null);
-    try { setPreview(await reimportApi.preview(tripId, next)); } catch (e) { setError(e); } finally { setBusy(false); }
+    try { setPreview(await reimportApi.preview(tripId, next, currentVersion, userId)); }
+    catch (e) {
+      setError(e instanceof ApiError && e.status === 409
+        ? new Error("Поездка изменилась. Перезагрузите страницу, проверьте актуальную версию и снова выберите файл.")
+        : e);
+    } finally { setBusy(false); }
   }
   async function upload(file: File) {
     setError(null); setPreview(null); setSelected([]); setProposal(null); setFileName(""); setConfirmation(null);
@@ -72,17 +79,17 @@ export function TripReimport({ tripId, currentVersion, onApplied }: { tripId: st
     if (!proposal || !preview || !selected.length) return;
     setBusy(true); setError(null); setConfirmation(null); setDateRemoval(null);
     try {
-      const result = await reimportApi.apply(tripId, { ...proposal, expected_version: preview.version, selected_paths: selected, confirm_date_removal: confirmDateRemoval });
+      const result = await reimportApi.apply(tripId, { ...proposal, expected_version: preview.version, selected_paths: selected, confirm_date_removal: confirmDateRemoval }, userId);
       setBackupRefresh(value => value + 1); setBackupId(""); setPreview(null); setSelected([]); onApplied(result.trip);
     } catch (e) {
       if (askDateRemoval(e, "apply")) return;
-      if (e instanceof ApiError && e.status === 409) { setPreview(null); setSelected([]); setError(new Error("Поездка изменилась или возник конфликт. Файл сохранён в форме: повторно сравните его перед применением.")); } else setError(e);
+      if (e instanceof ApiError && e.status === 409) { setPreview(null); setSelected([]); setError(new Error("Поездка изменилась или возник конфликт. Перезагрузите страницу, проверьте поездку и повторно сравните файл перед применением.")); } else setError(e);
     } finally { setBusy(false); }
   }
   async function restore(confirmDateRemoval = false) {
     if (!restoreRequest) return;
     setBusy(true); setError(null); setConfirmation(null); setDateRemoval(null);
-    try { const result = await reimportApi.restore(tripId, { snapshot_id: restoreRequest.id, expected_version: restoreRequest.version, confirm_date_removal: confirmDateRemoval }); setRestoreRequest(null); setBackupId(""); setBackupRefresh(value => value + 1); setPreview(null); setSelected([]); onApplied(result.trip); }
+    try { const result = await reimportApi.restore(tripId, { snapshot_id: restoreRequest.id, expected_version: restoreRequest.version, confirm_date_removal: confirmDateRemoval }, userId); setRestoreRequest(null); setBackupId(""); setBackupRefresh(value => value + 1); setPreview(null); setSelected([]); onApplied(result.trip); }
     catch (e) { if (askDateRemoval(e, "restore")) return; setError(e instanceof ApiError && e.status === 409 ? new Error("Поездка изменилась. Восстановление не выполнено; обновите поездку и проверьте её состояние.") : e); }
     finally { setBusy(false); }
   }

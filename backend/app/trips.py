@@ -15,7 +15,15 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import object_session
 
 from app.auth import Admin, Database
-from app.models import Trip, TripCurrencyRate, TripDay, TripImportDraft, TripItem, TripWorkEntry
+from app.models import (
+    Trip,
+    TripCurrencyRate,
+    TripDay,
+    TripImportDraft,
+    TripItem,
+    TripRevision,
+    TripWorkEntry,
+)
 from app.photo_storage import uploaded_photos
 from app.photo_uploads import MAX_UPLOAD, normalize_image
 from app.pricing import PricingError, calculate_trip
@@ -33,15 +41,24 @@ from app.schemas import (
     TripDocument,
     TripExchange,
     TripInput,
+    TripRestoreRequest,
+    TripRevisionInfo,
     TripSummary,
     TripUpdate,
 )
 from app.trip_business_validation import validate_business_rules
+from app.trip_history import (
+    find_operation,
+    list_revisions,
+    request_digest,
+    require_version,
+    revision,
+)
 
 router = APIRouter(prefix="/api/trips", tags=["trips"])
 
 
-def get_trip(db, trip_id: UUID, *, lock=False) -> Trip:
+def get_trip(db, trip_id: UUID, *, lock=False, expected_version: int | None = None) -> Trip:
     query = select(Trip).where(Trip.id == trip_id).execution_options(populate_existing=True)
     # Readers hold a shared parent lock until all lazy-loaded children are read.
     # Writers already lock this row before replacing any part of the aggregate.
@@ -49,6 +66,7 @@ def get_trip(db, trip_id: UUID, *, lock=False) -> Trip:
     trip = db.scalar(query)
     if trip is None:
         raise HTTPException(404, "Поездка не найдена")
+    require_version(trip.version, expected_version)
     return trip
 
 
@@ -74,8 +92,9 @@ def read_input(trip: Trip) -> TripInput:
     )
 
 
-def document(trip: Trip) -> TripDocument:
-    payload = read_input(trip)
+def document(trip: Trip, payload: TripInput | None = None) -> TripDocument:
+    if payload is None:
+        payload = read_input(trip)
     # Old saved documents could exceed the range because prior allocation put the
     # full item in its anchor day. Keep them readable until an admin repairs them.
     calculation = calculate_trip(payload, allow_legacy_overflow=True)
@@ -288,22 +307,38 @@ def save_work_entries(trip: Trip, payload: TripInput) -> None:
     trip.work_entries = entries
 
 
+def preserve_legacy_revision(db, trip: Trip):
+    # A trip created before history was enabled still needs an undo point. Only v1 has
+    # a known author. The caller holds the parent lock until both revisions are committed.
+    if db.scalar(select(TripRevision.id).where(
+        TripRevision.trip_id == trip.id, TripRevision.trip_version == trip.version,
+    )) is None:
+        author = trip.created_by if trip.version == 1 else None
+        db.add(revision(trip, read_input(trip), author))
+
+
 def persist(
-    db, trip: Trip, payload: TripInput, *, increment_version=False, commit=True
+    db, trip: Trip, payload: TripInput, *, editor_id: UUID | None = None, commit=True,
+    operation_id: UUID | None = None, digest: str | None = None,
 ) -> TripDocument:
     try:
-        return _persist(db, trip, payload, increment_version=increment_version, commit=commit)
+        _persist(db, trip, payload, increment_version=editor_id is not None)
+        saved = read_input(trip)
+        result = document(trip, saved)
+        db.add(revision(trip, saved, editor_id or trip.created_by, operation_id, digest))
+        if commit:
+            db.commit()
+        return result
     except IntegrityError:
         db.rollback()
         raise HTTPException(422, "Проверьте дни и элементы поездки") from None
 
 
-def _persist(
-    db, trip: Trip, payload: TripInput, *, increment_version=False, commit=True
-) -> TripDocument:
+def _persist(db, trip: Trip, payload: TripInput, *, increment_version: bool) -> None:
     validate_schedule(payload)
     calculation = calculate_trip(payload)
     if increment_version:
+        preserve_legacy_revision(db, trip)
         trip.version += 1
     for key in TripCreate.model_fields:
         setattr(trip, key, getattr(payload, key))
@@ -338,10 +373,6 @@ def _persist(
         db.add(TripCurrencyRate(trip_id=trip.id, **rate.model_dump()))
     db.flush()
     db.refresh(trip)
-    result = document(trip)
-    if commit:
-        db.commit()
-    return result
 
 
 @router.post("/calculate", response_model=Calculation)
@@ -436,8 +467,41 @@ def import_trip_document(payload: TripExchange, user, db, *, commit=True):
 
 
 @router.get("/{trip_id}", response_model=TripDocument)
-def retrieve_trip(trip_id: UUID, user: Admin, db: Database):
-    return document(get_trip(db, trip_id))
+def retrieve_trip(trip_id: UUID, user: Admin, db: Database, expected_version: int | None = None):
+    return document(get_trip(db, trip_id, expected_version=expected_version))
+
+
+@router.get("/{trip_id}/operations/{operation_id}")
+def operation_receipt(trip_id: UUID, operation_id: UUID, user: Admin, db: Database):
+    get_trip(db, trip_id)
+    saved = find_operation(db, trip_id, user.id, operation_id)
+    if saved is None:
+        raise HTTPException(404, "Сохранение не найдено")
+    return {"version": saved.trip_version, "trip": saved.data}
+
+
+@router.get("/{trip_id}/history", response_model=list[TripRevisionInfo])
+def trip_history(trip_id: UUID, user: Admin, db: Database):
+    get_trip(db, trip_id)
+    return list_revisions(db, trip_id)
+
+
+@router.post("/{trip_id}/history/{revision_id}/restore", response_model=TripDocument)
+def restore_revision(
+    trip_id: UUID, revision_id: UUID, payload: TripRestoreRequest, user: Admin, db: Database,
+):
+    trip = get_trip(db, trip_id, lock=True, expected_version=payload.expected_version)
+    data = db.scalar(select(TripRevision.data).where(
+        TripRevision.trip_id == trip_id, TripRevision.id == revision_id,
+    ))
+    if data is None:
+        raise HTTPException(404, "Версия поездки не найдена")
+    try:
+        candidate = TripInput.model_validate(data)
+    except ValidationError as error:
+        raise RequestValidationError(error.errors()) from None
+    editable = prepare_edit(db, trip, candidate, read_input(trip), payload.confirm_date_removal)
+    return persist(db, trip, editable, editor_id=user.id)
 
 
 @router.get("/{trip_id}/validation")
@@ -477,30 +541,43 @@ def update_trip(
     user: Admin,
     db: Database,
     confirm_date_removal: bool = False,
+    operation_id: UUID | None = None,
 ):
     trip = get_trip(db, trip_id, lock=True)
-    if payload.version != trip.version:
-        raise HTTPException(
-            409,
-            {
-                "code": "VERSION_CONFLICT",
-                "message": "Поездка изменена в другой вкладке. Перечитайте её",
-                "details": {"current_version": trip.version},
-            },
-        )
-    if payload.status == "ready" and db.scalar(select(TripImportDraft.id).where(
-        TripImportDraft.trip_id == trip.id, TripImportDraft.unapplied != []
-    ).limit(1)):
-        raise HTTPException(422, "Сначала исправьте неприменённые данные импорта")
+    digest = None
+    if operation_id is not None:
+        digest = request_digest(payload, confirm_date_removal)
+        previous = find_operation(db, trip_id, user.id, operation_id)
+        if previous is not None:
+            if previous.request_digest != digest:
+                raise HTTPException(409, {
+                    "code": "OPERATION_REUSED",
+                    "message": "Этот идентификатор сохранения уже использован",
+                })
+            # Never acknowledge a later editor's version as this operation. The original
+            # accepted base remains available through the receipt even after further edits.
+            require_version(trip.version, previous.trip_version)
+            return document(trip)
+    require_version(trip.version, payload.version)
     original = read_input(trip)
     preserve_omitted_fields(payload, original)
     try:
         editable = TripInput(**payload.model_dump(exclude={"version"}))
     except ValidationError as error:
         raise RequestValidationError(error.errors()) from None
-    validate_ownership(db, trip.id, editable)
-    editable = reconcile_dates(editable, original, confirm_date_removal)
-    return persist(db, trip, editable, increment_version=True)
+    editable = prepare_edit(db, trip, editable, original, confirm_date_removal)
+    return persist(db, trip, editable, editor_id=user.id, operation_id=operation_id, digest=digest)
+
+
+def prepare_edit(
+    db, trip: Trip, candidate: TripInput, original: TripInput, confirmed: bool,
+) -> TripInput:
+    if candidate.status == "ready" and db.scalar(select(TripImportDraft.id).where(
+        TripImportDraft.trip_id == trip.id, TripImportDraft.unapplied != []
+    ).limit(1)):
+        raise HTTPException(422, "Сначала исправьте неприменённые данные импорта")
+    validate_ownership(db, trip.id, candidate)
+    return reconcile_dates(candidate, original, confirmed)
 
 
 def preserve_omitted_fields(payload: TripUpdate, original: TripInput) -> None:
@@ -532,8 +609,8 @@ def preserve_omitted_fields(payload: TripUpdate, original: TripInput) -> None:
 
 
 @router.delete("/{trip_id}", status_code=204)
-def remove_trip(trip_id: UUID, user: Admin, db: Database):
-    trip = get_trip(db, trip_id, lock=True)
+def remove_trip(trip_id: UUID, user: Admin, db: Database, expected_version: int | None = None):
+    trip = get_trip(db, trip_id, lock=True, expected_version=expected_version)
     db.delete(trip)
     db.commit()
     return Response(status_code=204)
@@ -616,8 +693,8 @@ def remap_trip_ids(payload: TripInput) -> TripInput:
 
 
 @router.post("/{trip_id}/duplicate", response_model=TripDocument, status_code=201)
-def duplicate_trip(trip_id: UUID, user: Admin, db: Database):
-    original = get_trip(db, trip_id, lock=True)
+def duplicate_trip(trip_id: UUID, user: Admin, db: Database, expected_version: int | None = None):
+    original = get_trip(db, trip_id, lock=True, expected_version=expected_version)
     original_source = db.scalar(select(TripImportDraft).where(
         TripImportDraft.trip_id == trip_id, TripImportDraft.unapplied != []
     ).limit(1))
@@ -668,8 +745,8 @@ def duplicate_trip(trip_id: UUID, user: Admin, db: Database):
 
 
 @router.get("/{trip_id}/preview", response_model=ClientPreview)
-def preview_trip(trip_id: UUID, user: Admin, db: Database):
-    trip = get_trip(db, trip_id)
+def preview_trip(trip_id: UUID, user: Admin, db: Database, expected_version: int | None = None):
+    trip = get_trip(db, trip_id, expected_version=expected_version)
     payload = read_input(trip)
 
     def preview_items(day_id):

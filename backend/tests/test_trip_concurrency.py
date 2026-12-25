@@ -103,6 +103,20 @@ def test_simultaneous_puts_preserve_one_winner_with_independent_postgres_session
                 assert first.get(path).json() == winner
                 assert second.get(path).json() == winner
                 saved = winner
+            # Two transports may retry the same logical save before either sees a receipt.
+            operation = str(uuid4())
+            retry = path + "?operation_id=" + operation
+            change = {**editable(saved), "internal_note": "only once"}
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                attempts = [pool.submit(c.put, retry, headers=HEADERS, json=change)
+                            for c in (first, second)]
+                responses = [attempt.result(timeout=15) for attempt in attempts]
+            assert [response.status_code for response in responses] == [200, 200]
+            assert responses[0].json() == responses[1].json() == first.get(path).json()
+            assert first.get(path + "/operations/" + operation).json()["version"] == 5
+            assert [row["trip_version"] for row in second.get(path + "/history").json()] == [
+                5, 4, 3, 2, 1,
+            ]
     finally:
         with engine.begin() as connection:
             connection.execute(DropSchema(schema, cascade=True))

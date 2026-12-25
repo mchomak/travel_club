@@ -1,6 +1,7 @@
 "use client";
+import { useRecoveredForm, useRememberForm } from "./workspace/form-drafts";
 import { useEffect, useState } from "react";
-import { Controller, useForm } from "react-hook-form";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import type { Calculation, CurrencyRateInput, DayInput, TripInput } from "@/lib/contracts";
 import { calculateTrip } from "@/lib/pricing";
 import { currencies, formatMoney, itemLabels } from "@/lib/trip-ui";
@@ -8,10 +9,14 @@ import { ErrorNotice, Field } from "./ui";
 import { PhotoField } from "./photo-field";
 
 export function DayForm({ day, tripId, onSave, onCancel, onDirtyChange }: { day: DayInput; tripId?: string; onSave: (day: DayInput) => void; onCancel: () => void; onDirtyChange?: (dirty: boolean) => void }) {
+  const recovered = useRecoveredForm("day");
   const [uploading, setUploading] = useState(false);
-  const { register, control, handleSubmit, formState: { errors, isDirty } } = useForm<DayInput>({ defaultValues: day });
-  useEffect(() => { onDirtyChange?.(isDirty); }, [isDirty, onDirtyChange]);
-  return <form className="trip-form" onSubmit={handleSubmit(values => onSave({ ...values, status: values.status.trim() }))}><div className="form-grid"><Field label="Название дня" wide><input autoFocus maxLength={200} {...register("title")} placeholder="Например, знакомство с Киото" /></Field><Field label="Статус дня" error={errors.status?.message} hint="Можно оставить пустым или написать свой" wide><input list="day-statuses" maxLength={200} {...register("status", { maxLength: { value: 200, message: "Не больше 200 символов" } })} placeholder="Например, день вылета" /><datalist id="day-statuses"><option value="День вылета" /><option value="День прилёта" /><option value="Заселение" /><option value="Переезд" /><option value="Свободный день" /></datalist></Field><Field label="Страна"><input maxLength={120} {...register("country")} /></Field><Field label="Город"><input maxLength={120} {...register("city")} /></Field><Field label="Место" wide><input maxLength={200} {...register("place")} /></Field><Controller control={control} name="photo_id" render={({ field }) =>
+  const { register, control, handleSubmit, formState: { errors, isDirty } } = useForm<DayInput>({ defaultValues: recovered?.values ?? day });
+  const changed = isDirty || !!recovered;
+  const values = useWatch({ control }) as DayInput;
+  const confirmApply = useRememberForm(changed, { kind: "day", values });
+  useEffect(() => { onDirtyChange?.(changed); }, [changed, onDirtyChange]);
+  return <form className="trip-form" onSubmit={handleSubmit(values => { if (confirmApply()) onSave({ ...values, status: values.status.trim() }); })}><div className="form-grid"><Field label="Название дня" wide><input autoFocus maxLength={200} {...register("title")} placeholder="Например, знакомство с Киото" /></Field><Field label="Статус дня" error={errors.status?.message} hint="Можно оставить пустым или написать свой" wide><input list="day-statuses" maxLength={200} {...register("status", { maxLength: { value: 200, message: "Не больше 200 символов" } })} placeholder="Например, день вылета" /><datalist id="day-statuses"><option value="День вылета" /><option value="День прилёта" /><option value="Заселение" /><option value="Переезд" /><option value="Свободный день" /></datalist></Field><Field label="Страна"><input maxLength={120} {...register("country")} /></Field><Field label="Город"><input maxLength={120} {...register("city")} /></Field><Field label="Место" wide><input maxLength={200} {...register("place")} /></Field><Controller control={control} name="photo_id" render={({ field }) =>
       <PhotoField label="Фото дня" value={field.value} onChange={field.onChange} tripId={tripId} onBusyChange={setUploading} />} />
     <Field label="Описание для клиента" wide><textarea rows={3} maxLength={10000} {...register("client_note")} /></Field><Field label="Внутренняя заметка" hint="Видна только команде" wide><textarea rows={3} maxLength={10000} {...register("internal_note")} /></Field></div><div className="form-actions"><button type="button" className="secondary-button" onClick={onCancel} disabled={uploading}>Отмена</button><button className="primary-button" disabled={uploading}>Сохранить день</button></div></form>;
 }
@@ -19,10 +24,13 @@ export function RatesForm({ trip, onSave, onCancel, onDirtyChange }: { trip: Tri
   const codes = [...new Set([...trip.rates.map(r => r.currency), ...trip.items.map(i => i.currency)])].filter(c => c !== trip.base_currency);
   const requiredCodes = [...new Set(trip.items.map(item => item.currency))].filter(currency => currency !== trip.base_currency);
   const [initialRates] = useState(() => codes.map(currency => ({ currency, rate: trip.rates.find(r => r.currency === currency)?.rate ?? "" })));
-  const [rates, setRates] = useState(initialRates);
-  const [code, setCode] = useState(""), [error, setError] = useState<unknown>(null);
-  useEffect(() => { onDirtyChange?.(code !== "" || JSON.stringify(rates) !== JSON.stringify(initialRates)); }, [code, rates, initialRates, onDirtyChange]);
-  return <form className="trip-form" onSubmit={e => { e.preventDefault(); try { calculateTrip({ ...trip, items: [], rates }); const missing = requiredCodes.filter(currency => !rates.some(rate => rate.currency === currency)); if (missing.length) throw new Error(`Нужен курс ${missing.join(", ")}`); onSave(rates); } catch (err) { setError(err); } }}><p className="mb-6 text-muted">Введите стоимость одной единицы иностранной валюты в {trip.base_currency}. Например, 1 EUR = 96,20 RUB. Курс базовой валюты всегда 1.</p>
+  const recovered = useRecoveredForm("rates");
+  const [rates, setRates] = useState(recovered?.rates ?? initialRates);
+  const [code, setCode] = useState(recovered?.code ?? ""), [error, setError] = useState<unknown>(null);
+  const changed = !!recovered || code !== "" || JSON.stringify(rates) !== JSON.stringify(initialRates);
+  const confirmApply = useRememberForm(changed, { kind: "rates", rates, code });
+  useEffect(() => { onDirtyChange?.(changed); }, [changed, onDirtyChange]);
+  return <form className="trip-form" onSubmit={e => { e.preventDefault(); try { calculateTrip({ ...trip, items: [], rates }); const missing = requiredCodes.filter(currency => !rates.some(rate => rate.currency === currency)); if (missing.length) throw new Error(`Нужен курс ${missing.join(", ")}`); if (confirmApply()) onSave(rates); } catch (err) { setError(err); } }}><p className="mb-6 text-muted">Введите стоимость одной единицы иностранной валюты в {trip.base_currency}. Например, 1 EUR = 96,20 RUB. Курс базовой валюты всегда 1.</p>
     <div className="space-y-4">{rates.map((rate, i) => <div className="rate-row" key={rate.currency}><Field label={`1 ${rate.currency} в ${trip.base_currency}`}><input value={rate.rate} inputMode="decimal" required onChange={e => setRates(rates.map((r, j) => i === j ? { ...r, rate: e.target.value } : r))} /></Field><button type="button" className="subtle-button text-danger" aria-label={`Удалить курс ${rate.currency}`} onClick={() => setRates(rates.filter((_, j) => i !== j))}>Удалить</button></div>)}</div>
     <div className="rate-row mt-6"><Field label="Добавить валюту" hint="Три латинские буквы"><input list="rate-currencies" maxLength={3} value={code} onChange={e => setCode(e.target.value.toUpperCase())} placeholder="EUR" /><datalist id="rate-currencies">{currencies.map(c => <option key={c}>{c}</option>)}</datalist></Field><button type="button" className="secondary-button" disabled={!/^[A-Z]{3}$/.test(code) || code === trip.base_currency || rates.some(r => r.currency === code)} onClick={() => { setRates([...rates, { currency: code, rate: "" }]); setCode(""); }}>Добавить</button></div>{!!error && <ErrorNotice error={error} />}<div className="form-actions"><button type="button" className="secondary-button" onClick={onCancel}>Отмена</button><button className="primary-button">Применить курсы</button></div></form>;
 }

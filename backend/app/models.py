@@ -173,6 +173,31 @@ class TripStaticMap(Base):
     )
 
 
+class TripRevision(Base):
+    """Editable document at one committed version, optionally a PUT receipt."""
+
+    __tablename__ = "trip_revisions"
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    trip_id: Mapped[UUID] = mapped_column(ForeignKey("trips.id", ondelete="CASCADE"))
+    trip_version: Mapped[int]
+    created_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    data: Mapped[dict] = mapped_column(JSONB)
+    operation_id: Mapped[UUID | None]
+    request_digest: Mapped[str | None] = mapped_column(String(64))
+    __table_args__ = (
+        CheckConstraint("trip_version > 0", name="trip_revision_version"),
+        UniqueConstraint("trip_id", "trip_version", name="uq_trip_revision_version"),
+        CheckConstraint(
+            "(operation_id IS NULL AND request_digest IS NULL) OR "
+            "(operation_id IS NOT NULL AND request_digest IS NOT NULL AND created_by IS NOT NULL)",
+            name="trip_revision_receipt",
+        ),
+        Index("uq_trip_revision_operation", "trip_id", "created_by", "operation_id",
+              unique=True, postgresql_where=text("operation_id IS NOT NULL")),
+    )
+
+
 class TripRevisionSnapshot(Base):
     __tablename__ = "trip_revision_snapshots"
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)

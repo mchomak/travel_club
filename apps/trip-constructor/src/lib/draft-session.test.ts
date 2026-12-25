@@ -1,8 +1,13 @@
-import { expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
+import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
+import { ApiError } from "./api";
 import { vectors } from "../test-fixtures";
 import type { TripDocument, TripInput } from "./contracts";
 import { calculateTrip } from "./pricing";
-import { DraftSession } from "./draft-session";
+import { announceDraftLogin, closeDrafts, DraftSession, findDraft, openDraft, type SaveTrip } from "./draft-session";
+import { listDrafts, openStorage } from "./draft-storage";
+import { tripInput } from "./trips";
+import { emptyDay, newItem } from "./trip-ui";
 
 test("external reimport replaces only a clean draft and preserves unsaved edits", () => {
   const input = vectors.cases[0].input as TripInput;
@@ -49,4 +54,320 @@ test("an edit queued by the final acknowledgement cannot leave the session savin
   await session.save();
   expect(session.getSnapshot()).toMatchObject({ dirty: false, status: "saved", draft: { internal_title: "После ответа" } });
   expect(persist).toHaveBeenCalledTimes(2);
+});
+
+afterEach(() => {
+  closeDrafts();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+function fixture() {
+  const input = vectors.cases[0].input as TripInput;
+  return { ...input, id: "trip", version: 1, created_by: "user", created_at: "", updated_at: "",
+    calculation: calculateTrip(input), items: [] } as TripDocument;
+}
+
+function indexedDBForTest() {
+  vi.stubGlobal("indexedDB", new IDBFactory());
+  vi.stubGlobal("IDBKeyRange", IDBKeyRange);
+}
+
+test("A in flight, then B and C, persists only A and C and restores C from IndexedDB", async () => {
+  indexedDBForTest();
+  const doc = fixture();
+  const sent = Promise.withResolvers<void>();
+  const response = Promise.withResolvers<TripDocument>();
+  const persist = vi.fn<SaveTrip>()
+    .mockImplementationOnce(() => { sent.resolve(); return response.promise; })
+    .mockImplementationOnce(async (_, data) => ({ ...doc, internal_title: data.internal_title, version: 3 }));
+  const session = await openDraft("a", doc, persist);
+  session.change({ ...session.draft, internal_title: "A" });
+  const flush = session.save();
+  await sent.promise;
+  session.change({ ...session.draft, internal_title: "B" });
+  session.change({ ...session.draft, internal_title: "C" });
+  session.setForm("new", { title: "Not applied" });
+  session.setForm("other", { title: "Cancelled" });
+  session.removeForm("other");
+  response.resolve({ ...doc, internal_title: "A", version: 2, client_title: "Generated" });
+  await flush;
+  expect(persist).toHaveBeenCalledTimes(2);
+  expect(persist.mock.calls[1][1]).toMatchObject({ version: 2, internal_title: "C", client_title: "Generated" });
+  closeDrafts();
+  const stored = await openStorage("a", doc.id);
+  expect(stored.initial).toMatchObject({ document: { version: 3 }, draft: { internal_title: "C" }, dirty: false });
+  expect(stored.initial?.forms).toEqual({ new: { title: "Not applied" } });
+  stored.release();
+});
+
+test("checkpoint before PUT survives logout, isolates users and reconciles a committed timeout once", async () => {
+  indexedDBForTest();
+  const doc = fixture();
+  const saved = { ...doc, internal_title: "A", version: 2 };
+  const persist = vi.fn<SaveTrip>().mockRejectedValue(new ApiError(0, "NETWORK_ERROR", "Offline"));
+  const session = await openDraft("a", doc, persist);
+  session.change({ ...session.draft, internal_title: "A" });
+  await expect(session.save()).rejects.toThrow("Offline");
+  const operation = persist.mock.calls[0][3];
+  expect(operation).toBeTruthy();
+  closeDrafts();
+  const other = await openDraft("b", doc, persist);
+  expect(other.draft.internal_title).toBe(doc.internal_title);
+  closeDrafts();
+  const read = vi.fn().mockResolvedValueOnce(Response.json(saved))
+    .mockResolvedValueOnce(Response.json({ version: 2, trip: tripInput(saved) }));
+  vi.stubGlobal("fetch", read);
+  const reopened = await openDraft("a", saved, persist);
+  await reopened.save();
+  expect(read.mock.calls.map(([url]) => url)).toEqual(["/api/trips/trip", "/api/trips/trip/operations/" + operation]);
+  expect(read.mock.calls[0][1].headers["X-Trip-Account"]).toBe("a");
+  expect(persist).toHaveBeenCalledTimes(1);
+  expect(reopened.getSnapshot()).toMatchObject({ dirty: false, document: { version: 2 } });
+});
+
+test("quota failure retains applied edits and forms, explicit retry writes them", async () => {
+  const write = vi.fn().mockRejectedValue(new DOMException("Full", "QuotaExceededError"));
+  const session = new DraftSession(fixture(), vi.fn(), { storage: { write, release: vi.fn() } });
+  session.change({ ...session.draft, internal_title: "A" });
+  session.setForm("form", { text: "new" });
+  await expect(session.retryLocal()).rejects.toThrow("Full");
+  expect(session.getSnapshot()).toMatchObject({ localStatus: "error", dirty: true });
+  write.mockResolvedValue(undefined);
+  await session.retryLocal();
+  expect(session.getSnapshot().localStatus).toBe("saved");
+  expect(write.mock.calls.at(-1)?.[0]).toMatchObject({ draft: { internal_title: "A" }, forms: { form: { text: "new" } } });
+  session.stop();
+});
+
+test.each([401, 403, 404, 422])("HTTP %s blocks retries on focus and timers", async status => {
+  vi.useFakeTimers();
+  const save = vi.fn().mockRejectedValue(new ApiError(status, "REJECTED", "Rejected",
+    [{ field: "body.items.0.quantity", message: "Недопустимое значение" }]));
+  const session = new DraftSession(fixture(), save, { auto: true });
+  session.change({ ...session.draft, internal_title: "A" });
+  await vi.advanceTimersByTimeAsync(1500);
+  window.dispatchEvent(new Event("focus"));
+  window.dispatchEvent(new Event("online"));
+  await vi.advanceTimersByTimeAsync(60000);
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(session.getSnapshot().dirty).toBe(true);
+  if (status === 422) expect(session.getSnapshot().error?.message).toContain("items.0.quantity");
+  if (status === 401) {
+    await expect(session.save()).rejects.toThrow();
+    expect(save).toHaveBeenCalledTimes(1);
+  }
+  session.stop();
+});
+
+test("autosave debounces but bounds continuous edits and groups undo/redo across acknowledgements", async () => {
+  vi.useFakeTimers();
+  const doc = fixture();
+  const persist = vi.fn<SaveTrip>(async (_, data) => ({ ...doc, internal_title: data.internal_title, version: data.version + 1 }));
+  const session = new DraftSession(doc, persist, { auto: true });
+  for (let i = 0; i < 12; i++) {
+    session.change({ ...session.draft, internal_title: String(i) }, "typing");
+    await vi.advanceTimersByTimeAsync(500);
+  }
+  expect(persist).toHaveBeenCalledTimes(1);
+  expect(session.getSnapshot().dirty).toBe(false);
+  session.undo();
+  expect(session.draft.internal_title).toBe(doc.internal_title);
+  expect(session.getSnapshot()).toMatchObject({ dirty: true, canRedo: true });
+  session.redo();
+  expect(session.draft.internal_title).toBe("11");
+  session.undo();
+  session.change({ ...session.draft, internal_title: "New" });
+  expect(session.getSnapshot().canRedo).toBe(false);
+  session.stop();
+});
+
+test("conflict choices submit compatible edits on the fresh server version without date consent", async () => {
+  for (const choice of ["local", "server"] as const) {
+    const doc = fixture();
+    const remote = { ...doc, internal_title: "Theirs", client_note: "S", version: 2 };
+    const persist = vi.fn<SaveTrip>().mockRejectedValueOnce(new ApiError(409, "VERSION_CONFLICT", "Conflict"))
+      .mockResolvedValueOnce({ ...remote, version: 3 });
+    const session = new DraftSession(doc, persist, { get: async () => remote });
+    session.change({ ...session.draft, internal_title: "Mine", internal_note: "L" });
+    await expect(session.save(true)).rejects.toThrow();
+    expect(session.getSnapshot().status).toBe("conflict");
+    expect(session.draft.internal_title).toBe("Mine");
+    await session.resolve(choice);
+    expect(persist.mock.calls[1][1]).toMatchObject({
+      internal_title: choice === "local" ? "Mine" : "Theirs", client_note: "S", internal_note: "L", version: 2,
+    });
+    expect(persist.mock.calls[1][2]).toBe(false);
+    session.stop();
+  }
+});
+
+
+test("generated days and normalized values alone never cause another PUT or disappear on undo", async () => {
+  const doc = fixture();
+  const added = { ...doc.days[0], id: "generated", date: "2030-03-04" };
+  const saved = { ...doc, version: 2, days: [...doc.days, added], internal_title: "A", pricing_percent: "10.0000" };
+  const persist = vi.fn<SaveTrip>().mockResolvedValueOnce(saved);
+  const session = new DraftSession(doc, persist);
+  session.change({ ...session.draft, internal_title: " A " });
+  await session.save();
+  expect(persist).toHaveBeenCalledTimes(1);
+  expect(session.getSnapshot()).toMatchObject({ dirty: false, draft: { internal_title: "A" } });
+  session.undo();
+  expect(session.draft).toMatchObject({ internal_title: doc.internal_title, days: saved.days, pricing_percent: "10.0000" });
+});
+
+test("bounded retry pauses, then focus checks the server before replay of the exact pending operation", async () => {
+  vi.useFakeTimers();
+  const doc = fixture();
+  const persist = vi.fn<SaveTrip>().mockRejectedValue(new ApiError(503, "BUSY", "Offline"));
+  const get = vi.fn().mockResolvedValue(doc);
+  const session = new DraftSession(doc, persist, { auto: true, get, receipt: async () => null });
+  session.change({ ...session.draft, internal_title: "A" });
+  await vi.advanceTimersByTimeAsync(1399);
+  expect(persist).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(persist).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(60000);
+  expect(persist).toHaveBeenCalledTimes(4);
+  expect(get).toHaveBeenCalledTimes(3);
+  persist.mockResolvedValueOnce({ ...doc, version: 2, internal_title: "A" });
+  window.dispatchEvent(new Event("focus"));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(get).toHaveBeenCalledTimes(4);
+  expect(persist.mock.calls[4]).toEqual(persist.mock.calls[0]);
+  expect(session.getSnapshot().dirty).toBe(false);
+  session.stop();
+});
+
+test("a confirmed timeout followed by an unrelated server revision preserves later edits", async () => {
+  const doc = fixture();
+  const saved = { ...doc, internal_title: "A", version: 2 };
+  const remote = { ...saved, client_note: "S", version: 3 };
+  const persist = vi.fn<SaveTrip>().mockRejectedValueOnce(new ApiError(0, "NETWORK_ERROR", "Offline"))
+    .mockResolvedValueOnce({ ...remote, internal_title: "B", version: 4 });
+  const session = new DraftSession(doc, persist, {
+    get: async () => remote, receipt: async () => ({ version: 2, trip: tripInput(saved) }),
+  });
+  session.change({ ...session.draft, internal_title: "A" });
+  await expect(session.save()).rejects.toThrow("Offline");
+  session.change({ ...session.draft, internal_title: "B" });
+  await session.save();
+  expect(persist.mock.calls[1][1]).toMatchObject({ version: 3, internal_title: "B", client_note: "S" });
+  expect(persist.mock.calls[1][3]).not.toBe(persist.mock.calls[0][3]);
+});
+
+
+test("passive refetch clears stale undo, explicit history restore remains undoable", async () => {
+  indexedDBForTest();
+  const doc = fixture();
+  const restored = { ...doc, internal_title: "Restored", version: 2 };
+  const newer = { ...doc, internal_title: "Another editor", version: 3 };
+  const session = await openDraft("a", doc, vi.fn());
+  session.acceptExternal(restored);
+  expect(session.getSnapshot().canUndo).toBe(true);
+  const reopened = await openDraft("a", newer, vi.fn());
+  expect(reopened).toBe(session);
+  expect(reopened.getSnapshot()).toMatchObject({ canUndo: false, canRedo: false, dirty: false });
+  session.undo();
+  expect(session.draft.internal_title).toBe("Another editor");
+  session.acceptExternal({ ...restored, version: 4 });
+  session.undo();
+  expect(session.draft.internal_title).toBe("Another editor");
+  expect(session.getSnapshot().dirty).toBe(true);
+});
+
+
+test("opening a cached session updates recent trips without replacing a dirty draft", async () => {
+  indexedDBForTest();
+  const doc = fixture();
+  const now = vi.spyOn(Date, "now").mockReturnValue(100);
+  try {
+    const session = await openDraft("a", doc, vi.fn());
+    session.change({ ...session.draft, internal_title: "Edit" });
+    await openDraft("a", { ...doc, id: "another" }, vi.fn());
+    now.mockReturnValue(300);
+    expect(await openDraft("a", doc, vi.fn())).toBe(session);
+    expect(session.draft.internal_title).toBe("Edit");
+    expect((await listDrafts("a"))[0]).toMatchObject({ id: "trip", openedAt: 300 });
+  } finally { now.mockRestore(); }
+});
+
+
+test("login notices keep same-account tabs and stop other accounts before their next PUT", async () => {
+  indexedDBForTest();
+  const postMessage = vi.fn();
+  let deliver!: (message: { data: { login: string } }) => void;
+  vi.stubGlobal("BroadcastChannel", class {
+    postMessage = postMessage;
+    set onmessage(fn: typeof deliver) { deliver = fn; }
+    close() {}
+  });
+  const doc = fixture();
+  const persist = vi.fn<SaveTrip>();
+  const session = await openDraft("a", doc, persist);
+  session.change({ ...session.draft, internal_title: "A" });
+  announceDraftLogin("a");
+  expect(postMessage).toHaveBeenCalledWith({ login: "a" });
+  deliver({ data: { login: "a" } });
+  expect(findDraft("a", doc.id)).toBe(session);
+  const listener = vi.fn();
+  window.addEventListener("constructor-drafts-login", listener, { once: true });
+  deliver({ data: { login: "b" } });
+  expect(listener.mock.calls[0][0].detail).toEqual({ userId: "b" });
+  expect(findDraft("a", doc.id)).toBeUndefined();
+  await expect(session.save()).rejects.toThrow();
+  expect(persist).not.toHaveBeenCalled();
+});
+
+
+test("undo during confirmed date reduction restores the removed day and both linked events", async () => {
+  const base = fixture();
+  const first = emptyDay("2027-01-03"), last = emptyDay("2027-01-04");
+  const amounts = { original_amount: "0", rate_used: "1", normalized_amount: "0" };
+  const doc = { ...base, start_date: first.date, end_date: last.date, days: [first, last],
+    items: [{ ...newItem("meal", last, "RUB", last.date), ...amounts },
+      { ...newItem("train_bus", first, "RUB", first.date), end_day_id: last.id, ...amounts }] };
+  const response = Promise.withResolvers<TripDocument>();
+  const persist = vi.fn<SaveTrip>().mockReturnValueOnce(response.promise).mockResolvedValueOnce({ ...doc, version: 3 });
+  const session = new DraftSession(doc, persist);
+  session.change({ ...session.draft, end_date: first.date });
+  const saving = session.save(true);
+  session.undo();
+  response.resolve({ ...doc, version: 2, days: [first], items: [], end_date: first.date });
+  await saving;
+  expect(persist.mock.calls[1][1]).toMatchObject({ version: 2, end_date: last.date, days: [first, last],
+    items: [{ day_id: last.id }, { day_id: first.id, end_day_id: last.id }] });
+  expect(persist.mock.calls[1][2]).toBe(false);
+});
+
+
+test("no subscriber sees an edited field or a new form as durable before its own transaction completes", async () => {
+  const doc = fixture();
+  const writes: ReturnType<typeof Promise.withResolvers<void>>[] = [];
+  const session = new DraftSession(doc, vi.fn(), { storage: {
+    write() {
+      const result = Promise.withResolvers<void>();
+      writes.push(result);
+      return result.promise;
+    },
+    release: vi.fn(),
+  } });
+  writes[0].resolve();
+  await writes[0].promise;
+  const saved: string[] = [];
+  session.subscribe(() => {
+    const { localStatus, draft, forms } = session.getSnapshot();
+    if (localStatus === "saved") saved.push(draft.pricing_percent + " " + Object.keys(forms).length);
+  });
+  for (const pricing_percent of ["10", "20", "30"]) session.change({ ...session.draft, pricing_percent });
+  session.setForm("x", { title: "draft" });
+  for (const write of writes.slice(1, -1)) {
+    write.resolve();
+    await write.promise;
+  }
+  expect(saved).toEqual([]);
+  writes[4].resolve();
+  await writes[4].promise;
+  expect(saved).toEqual(["30 1"]);
 });
