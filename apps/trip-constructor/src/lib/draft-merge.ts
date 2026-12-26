@@ -1,4 +1,4 @@
-import type { ItemInput, TripInput } from "./contracts";
+import type { ItemInput, TripInput, TripUpdate } from "./contracts";
 
 export type Choice = "local" | "server";
 export interface DraftConflict { path: string; reason: string; local: unknown; server: unknown }
@@ -60,10 +60,11 @@ function combine(base: unknown, local: unknown, server: unknown, choice: Choice,
 // comparing fields. The user's day content still participates in the merge.
 function alignDays(local: TripInput, server: TripInput): TripInput {
   const persisted = new Map(server.days.map(day => [day.date, day.id]));
+  const stableIds = new Set(persisted.values());
   const aliases = new Map<string, string>();
   for (const day of local.days) {
     const id = persisted.get(day.date);
-    if (id && id !== day.id) aliases.set(day.id, id);
+    if (id && !stableIds.has(day.id)) aliases.set(day.id, id);
   }
   if (!aliases.size) return local;
   const remap = (id: string | null) => id && (aliases.get(id) ?? id);
@@ -77,8 +78,10 @@ function alignDays(local: TripInput, server: TripInput): TripInput {
 // The acknowledgement may normalize unchanged fields or generate whole days.
 // Only edits *after* the outgoing snapshot take precedence over that response.
 export function rebaseDraft(sent: TripInput, latest: TripInput, saved: TripInput): TripInput {
-  const input: TripInput & { version?: number } = { ...sent };
+  const input: TripInput & Partial<Pick<TripUpdate, "version" | "shift_program_days" | "validate_event_schedule">> = { ...sent };
   delete input.version;
+  delete input.shift_program_days;
+  delete input.validate_event_schedule;
   const edited = alignDays(latest, saved);
   const result = combine(alignDays(input, saved), edited, saved, "local", []) as TripInput;
   if (latest.start_date < saved.start_date || latest.end_date > saved.end_date) {

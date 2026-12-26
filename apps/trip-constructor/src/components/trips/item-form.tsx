@@ -37,6 +37,7 @@ type ItemFormProps = {
   onDirtyChange?: (dirty: boolean) => void;
   onTypeChange?: (type: ItemType) => void;
   requireTypeChoice?: boolean;
+  requireSchedule?: boolean;
   useDialogHeading?: boolean;
   playgroundCompact?: boolean;
   clarificationNotes?: string[];
@@ -45,7 +46,7 @@ type ItemFormProps = {
 
 export function ItemForm({
   initial, trip, onSubmit, onCancel, onDelete, onDirtyChange, onTypeChange,
-  requireTypeChoice = false, context = "default", flightHistory = [], useDialogHeading, playgroundCompact = false, onContextChange, clarificationNotes,
+  requireTypeChoice = false, requireSchedule = false, context = "default", flightHistory = [], useDialogHeading, playgroundCompact = false, onContextChange, clarificationNotes,
 }: ItemFormProps) {
   const recovered = useRecoveredForm("item");
   const isNew = !trip.items.some(existing => existing.id === initial.id);
@@ -85,6 +86,7 @@ export function ItemForm({
   const chosenEndDay = useRef(!!recovered);
   const suggestedEndDay = useRef<string | null>(null);
   const timedSchedule = useRef({ start: defaults.start_time, end: defaults.end_time, endDayId: defaults.end_day_id });
+  const hotelSchedule = useRef({ checkIn: defaults.check_in, checkOut: defaults.check_out, checkInTime: defaults.check_in_time, checkOutTime: defaults.check_out_time });
   const restoreTimedSchedule = useRef(false);
   const [error, setError] = useState<unknown>(null);
   const submitting = useRef(false);
@@ -169,16 +171,22 @@ export function ItemForm({
     }
     if (type === "hotel") {
       const date = trip.days.find(day => day.id === item.day_id)?.date ?? trip.start_date;
-      if (item.type !== "hotel") timedSchedule.current = { start: item.start_time, end: item.end_time, endDayId: item.end_day_id };
+      if (item.type !== "hotel") {
+        timedSchedule.current = { start: item.start_time, end: item.end_time, endDayId: item.end_day_id };
+        const hotel = hotelSchedule.current;
+        setValue("check_in", hotel.checkIn ?? date, { shouldDirty: true });
+        setValue("check_out", hotel.checkOut ?? nextDate(date), { shouldDirty: true });
+        setValue("check_in_time", hotel.checkInTime ?? "15:00", { shouldDirty: true });
+        setValue("check_out_time", hotel.checkOutTime ?? "11:00", { shouldDirty: true });
+      }
       setValue("start_time", null, { shouldDirty: true });
       setValue("end_time", null, { shouldDirty: true });
       setValue("end_day_id", null, { shouldDirty: true });
-      setValue("check_in", date, { shouldDirty: true });
-      setValue("check_out", nextDate(date), { shouldDirty: true });
-      setValue("check_in_time", "15:00", { shouldDirty: true });
-      setValue("check_out_time", "11:00", { shouldDirty: true });
     } else {
-      if (item.type === "hotel") restoreTimedSchedule.current = true;
+      if (item.type === "hotel") {
+        hotelSchedule.current = { checkIn: item.check_in, checkOut: item.check_out, checkInTime: item.check_in_time, checkOutTime: item.check_out_time };
+        restoreTimedSchedule.current = true;
+      }
       setValue("check_in", null, { shouldDirty: true });
       setValue("check_out", null, { shouldDirty: true });
       setValue("check_in_time", null, { shouldDirty: true });
@@ -196,6 +204,21 @@ export function ItemForm({
     setError(null);
     clearErrors(["end_day_id", "end_time", "check_out", "external_url", "map_url", "booking_url", "airport_before_minutes", "airport_after_minutes", "departure_utc_offset_minutes", "arrival_utc_offset_minutes"]);
     const departureOffset = values.departure_utc_offset_minutes, arrivalOffset = values.arrival_utc_offset_minutes;
+    const scheduleFields = ["day_id", "end_day_id", "start_time", "end_time", "check_in", "check_out", "check_in_time", "check_out_time", "departure_utc_offset_minutes", "arrival_utc_offset_minutes"] as const;
+    const scheduleWasEdited = isNew || dirtyFields.type || scheduleFields.some(field => dirtyFields[field]);
+    const generalExpense = values.day_id == null && (values.type === "other" || values.type === "insurance");
+    if (requireSchedule && scheduleWasEdited && !generalExpense) {
+      if (values.type === "hotel") {
+        if (!values.check_in) { setFieldError("check_in", { message: "Укажите дату заезда" }); return; }
+        if (!values.check_out) { setFieldError("check_out", { message: "Укажите дату выезда" }); return; }
+        if (!values.check_in_time) { setFieldError("check_in_time", { message: "Укажите время заезда" }); return; }
+        if (!values.check_out_time) { setFieldError("check_out_time", { message: "Укажите время выезда" }); return; }
+      } else {
+        if (!values.day_id) { setFieldError("day_id", { message: "Выберите день маршрута" }); return; }
+        if (!values.start_time) { setFieldError("start_time", { message: `Укажите время: ${labels.start.toLowerCase()}` }); return; }
+        if (!values.end_time) { setFieldError("end_time", { message: `Укажите время: ${labels.end.toLowerCase()}` }); return; }
+      }
+    }
     if (values.type !== "hotel" && (departureOffset == null) !== (arrivalOffset == null)) {
       setFieldError("arrival_utc_offset_minutes", { message: "Укажите оба смещения UTC на даты отправления и прибытия" });
       return;
@@ -252,18 +275,20 @@ export function ItemForm({
       const cleaned = Object.fromEntries(Object.entries(stage).filter(([, value]) => value !== undefined)) as typeof stage;
       if (stage.map_url === undefined && original?.map_url === null) cleaned.map_url = null;
       return cleaned;
-    }) : values.stages;
+    }) : requireSchedule && values.type === "hotel" && dirtyFields.type ? [] : values.stages;
     if (values.type === "hotel" && values.check_in && values.check_out && (values.check_in < trip.start_date || values.check_out > nextDate(trip.end_date))) {
       setFieldError("check_out", { message: "Даты проживания должны быть в пределах поездки" });
       return;
     }
-    const normalized = { ...values, stages, unit_price: values.price_pending && !values.unit_price ? '0' : values.unit_price, included:values.price_pending ? false : values.included, external_url: values.external_url || null, map_url: values.map_url || null, booking_url: values.booking_url || null,
+    const normalized = { ...values, ...(generalExpense ? { day_id: null, end_day_id: null, start_time: null, end_time: null, departure_utc_offset_minutes: null, arrival_utc_offset_minutes: null } : {}), stages, unit_price: values.unit_price === '' ? '0' : values.unit_price, included:values.price_pending ? false : values.included, external_url: values.external_url || null, map_url: values.map_url || null, booking_url: values.booking_url || null,
       duration_days: values.type === "hotel" && values.calculation_mode === "per_person_per_day" ? nights : values.duration_days };
     // Optional legacy fields may be absent, and native inputs can normalize stored strings.
     // Apply only edited fields to a persisted item so opening the form is lossless.
     const saved = isNew ? normalized : {
       ...initial,
       ...Object.fromEntries(Object.entries(normalized).filter(([key]) => dirtyFields[key as keyof ItemInput])),
+      ...(generalExpense ? { day_id: null, end_day_id: null, start_time: null, end_time: null, departure_utc_offset_minutes: null, arrival_utc_offset_minutes: null } : {}),
+      ...(dirtyFields.type ? { stages } : {}),
     };
     if (values.type === "hotel" && (isNew || dirtyFields.check_in || dirtyFields.check_out || dirtyFields.calculation_mode)) {
       if (values.calculation_mode === "per_person_per_day") saved.duration_days = nights;

@@ -8,6 +8,11 @@
 .boundary p {color:var(--color-muted);margin:8px 0}
 .canvasWrap {position:relative;min-width:0;isolation:isolate}
 .canvas {height:560px;min-height:560px;flex-shrink:0;width:100%;border-radius:10px;background:var(--color-surface);z-index:0}
+.section[data-map-first] {margin-top:0;padding:12px}
+.section[data-map-first] .canvas {height:clamp(260px, 43svh, 510px);min-height:0}
+.section[data-map-first] .canvasWrap {margin-bottom:16px}
+.tileStatus {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:0 0 8px;padding:8px 12px;border-radius:8px;background:var(--color-surface)}
+.tileStatus button {min-height:44px}
 .pin {display:grid;place-items:center;box-sizing:border-box;line-height:1;padding:0;text-align:center;background:var(--color-accent);color:white;border:2px solid white;border-radius:50%;font-weight:700;box-shadow:0 1px 5px #0005}
 .notice {background:var(--color-surface);padding:16px;border-radius:8px;margin:12px 0}
 .stops {list-style:decimal;padding-left:24px;margin:16px 0}

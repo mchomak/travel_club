@@ -53,7 +53,7 @@ def test_soft_import_preserves_valid_work_and_reports_unapplied_work():
     }
 
 
-def test_invalid_items_are_reported_and_never_given_confirmed_zero():
+def test_invalid_items_are_reported_and_missing_prices_default_to_zero():
     raw = base() | {
         "items": [
             item(type="alien"),
@@ -69,10 +69,11 @@ def test_invalid_items_are_reported_and_never_given_confirmed_zero():
         ]
     }
     result = build_soft_candidate(raw)
-    assert len(result["trip"].items) == 1
-    assert result["trip"].items[0].price_pending
+    assert len(result["trip"].items) == 2
+    assert all(item.unit_price == 0 for item in result["trip"].items)
+    assert [item.price_pending for item in result["trip"].items] == [False, True]
     assert {entry["path"] for entry in result["unapplied"]} >= {
-        f"/trip/items/{i}" for i in range(5)
+        f"/trip/items/{i}" for i in (0, 1, 3, 4)
     }
     assert any(entry["path"] == "/trip/items/4/extra" for entry in result["unapplied"])
 

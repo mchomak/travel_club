@@ -1,0 +1,31 @@
+.page {
+  color: #172f50;
+  max-width: 1344px;
+  margin-inline: auto;
+}
+
+.page :global(.page-heading) {
+  padding: 22px 26px;
+  background: #e9f0e8;
+  border: 1px solid #d5e0d5;
+  border-radius: 17px;
+}
+
+.page :global(.trip-row) {
+  margin-top: 8px;
+  padding: 20px;
+  background: #fffdf8;
+  border: 1px solid #dfdfd8;
+  border-radius: 10px;
+}
+
+.page :global(.trip-row-actions) button { min-height: 44px; }
+.page :global(.trip-row-finance small) { color: #59645f; }
+.page :global(.paper-panel) { background: #fffdf8; }
+
+@media (max-width: 640px) {
+  .page :global(.page-heading) { padding: 18px; }
+  .page :global(.trip-row) { padding: 16px; }
+  .page :global(.trip-row-actions) { flex-wrap: wrap; }
+  .page :global(.trip-form) { padding: 16px; }
+}

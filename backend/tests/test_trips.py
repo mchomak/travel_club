@@ -54,6 +54,51 @@ def editable(document):
     return payload
 
 
+def test_explicit_program_shift_preserves_ids_local_hours_and_cost(authenticated):
+    trip = create_trip(authenticated, start_date="2028-02-27", end_date="2028-03-01")
+    path = f"/api/trips/{trip['id']}"
+    payload = editable(trip)
+    days = trip["days"]
+    stay_id, event_id = str(uuid4()), str(uuid4())
+    payload["items"] = [
+        {
+            "id": stay_id, "day_id": days[0]["id"], "type": "hotel",
+            "calculation_mode": "hotel", "title": "Отель", "currency": "RUB", "unit_price": "100",
+            "capacity": 2, "check_in": "2028-02-27", "check_out": "2028-03-01",
+            "check_in_time": "15:00", "check_out_time": "11:00",
+        },
+        {
+            "id": event_id, "day_id": days[0]["id"], "end_day_id": days[1]["id"],
+            "type": "other", "calculation_mode": "fixed", "title": "Ночное событие",
+            "currency": "RUB", "unit_price": "25", "start_time": "23:30", "end_time": "01:00",
+        },
+    ]
+    saved_response = authenticated.put(path, json=payload, headers=HEADERS)
+    assert saved_response.status_code == 200, saved_response.text
+    saved = saved_response.json()
+    shifted = editable(saved)
+    shifted["start_date"], shifted["end_date"] = "2028-12-30", "2029-01-02"
+    expected_dates = ["2028-12-30", "2028-12-31", "2029-01-01", "2029-01-02"]
+    for day, new_date in zip(shifted["days"], expected_dates, strict=True):
+        day["date"] = new_date
+    stay = next(item for item in shifted["items"] if item["id"] == stay_id)
+    stay["check_in"], stay["check_out"] = "2028-12-30", "2029-01-02"
+    assert authenticated.put(path, json=shifted, headers=HEADERS).status_code == 422
+    shifted["shift_program_days"] = 307
+    response = authenticated.put(path, json=shifted, headers=HEADERS)
+    assert response.status_code == 200, response.text
+    loaded = authenticated.get(path).json()
+    assert [day["id"] for day in loaded["days"]] == [day["id"] for day in days]
+    assert [day["date"] for day in loaded["days"]] == expected_dates
+    items = {item["id"]: item for item in loaded["items"]}
+    assert items[event_id]["end_day_id"] == days[1]["id"]
+    assert items[event_id]["end_time"] == "01:00:00"
+    assert items[stay_id]["check_in"] == "2028-12-30"
+    assert items[stay_id]["check_out"] == "2029-01-02"
+    assert loaded["calculation"]["cost_total"] == saved["calculation"]["cost_total"]
+    assert authenticated.put(path, json=shifted, headers=HEADERS).status_code == 409
+
+
 def test_flight_and_auto_transfer_roundtrip_duplicate_and_preview(authenticated):
     trip = create_trip(authenticated)
     path = f"/api/trips/{trip['id']}"
@@ -454,7 +499,8 @@ def test_end_day_outside_trip_range_is_rejected_by_save_and_calculate(authentica
     assert "день окончания" in calculation.json()["message"]
 
 
-def test_shortening_trip_confirms_removal_of_end_day_and_crossing_hotel(authenticated):
+@pytest.mark.parametrize(("mode", "cost"), [("hotel", "420.00"), ("per_person_per_day", "1620.00")])
+def test_shortening_trip_confirms_removal_of_end_day_and_crossing_hotel(authenticated, mode, cost):
     client = authenticated
     trip = create_trip(client)
     path = f"/api/trips/{trip['id']}"
@@ -465,12 +511,12 @@ def test_shortening_trip_confirms_removal_of_end_day_and_crossing_hotel(authenti
          "calculation_mode": "fixed", "title": "Рейс", "currency": "RUB",
          "unit_price": "120", "start_time": "23:00", "end_time": "02:00"},
         {"id": str(uuid4()), "day_id": trip["days"][1]["id"],
-         "type": "hotel", "calculation_mode": "hotel", "title": "Отель",
+         "type": "hotel", "calculation_mode": mode, "title": "Отель", "duration_days": 3,
          "currency": "RUB", "unit_price": "100", "capacity": 5,
          "check_in": "2026-10-02", "check_out": "2026-10-05"},
     ]
     saved = client.put(path, headers=HEADERS, json=payload).json()
-    assert saved["calculation"]["cost_total"] == "420.00"
+    assert saved["calculation"]["cost_total"] == cost
     shorter = editable(saved)
     shorter["end_date"] = "2026-10-03"
     refused = client.put(path, headers=HEADERS, json=shorter)
@@ -781,6 +827,8 @@ def test_persisted_recalculation_people_rates_dates_modes_and_order(authenticate
         {
             "id": person_id,
             "day_id": saved["days"][0]["id"],
+            "start_time": "08:00",
+            "end_time": "10:00",
             "position": 1,
             "title": "Билеты",
             "type": "flight",
@@ -801,6 +849,8 @@ def test_persisted_recalculation_people_rates_dates_modes_and_order(authenticate
             "capacity": 2,
             "check_in": "2026-10-01",
             "check_out": "2026-10-05",
+            "check_in_time": "15:00",
+            "check_out_time": "11:00",
         },
         {
             "id": fixed_id,
@@ -859,6 +909,37 @@ def test_persisted_recalculation_people_rates_dates_modes_and_order(authenticate
     saved = save("20.30")
     assert saved["calculation"]["client_price"] == "25.38"
     assert saved["calculation"]["profit"] == "5.08"
+
+
+def test_new_schedule_event_requires_both_times_on_update(authenticated):
+    client = authenticated
+    trip = create_trip(client)
+    payload = editable(trip)
+    payload["items"] = [{
+        "id": str(uuid4()), "day_id": trip["days"][0]["id"], "type": "activity",
+        "title": "Activity", "calculation_mode": "fixed", "currency": "RUB", "unit_price": "10",
+    }]
+    payload["validate_event_schedule"] = True
+    response = client.put(f"/api/trips/{trip['id']}", headers=HEADERS, json=payload)
+    assert response.status_code == 422
+    assert "укажите дату и время начала и завершения расписания" in response.text
+
+
+def test_legacy_update_without_schedule_marker_keeps_incomplete_event_editable(authenticated):
+    client = authenticated
+    trip = create_trip(client)
+    payload = editable(trip)
+    payload["items"] = [{
+        "id": str(uuid4()), "day_id": trip["days"][0]["id"], "type": "excursion",
+        "title": "Excursion", "calculation_mode": "fixed", "currency": "RUB", "unit_price": "10",
+    }]
+    response = client.put(f"/api/trips/{trip['id']}", headers=HEADERS, json=payload)
+    assert response.status_code == 200, response.text
+    issue = next(
+        issue for issue in client.get(f"/api/trips/{trip['id']}/validation").json()["issues"]
+        if issue["code"] == "missing_required_schedule"
+    )
+    assert issue["affects_publication"] is True
 
 
 def test_invalid_hotel_dates_fx_and_subgroup_never_change_saved_trip(authenticated):
@@ -965,3 +1046,18 @@ def test_event_stages_roundtrip_and_cost(authenticated):
     copied = authenticated.post(path + "/duplicate", headers=HEADERS).json()
     assert copied["items"][0]["stages"] == stages
     assert authenticated.get(path + "/preview").json()["days"][0]["items"][0]["stages"] == stages
+
+
+def test_new_item_empty_price_roundtrips_and_invalid_price_is_rejected(authenticated):
+    trip = create_trip(authenticated)
+    path = f"/api/trips/{trip['id']}"
+    payload = editable(trip)
+    payload["items"] = [{"type": "other", "title": "Free", "calculation_mode": "fixed",
+                         "currency": "RUB", "unit_price": ""}]
+    response = authenticated.put(path, headers=HEADERS, json=payload)
+    assert response.status_code == 200, response.text
+    assert authenticated.get(path).json()["items"][0]["unit_price"] == "0.00"
+    saved = editable(response.json())
+    for value in ("invalid", "-1"):
+        saved["items"][0]["unit_price"] = value
+        assert authenticated.put(path, headers=HEADERS, json=saved).status_code == 422

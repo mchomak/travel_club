@@ -64,7 +64,11 @@ export interface TripInput extends TripCreate {
   days: DayInput[]; items: ItemInput[]; rates: CurrencyRateInput[];
   notes?: TripNote[]; tasks?: TripTask[]; contacts?: TripContact[];
 }
-export interface TripUpdate extends TripInput { version: number }
+export interface TripUpdate extends TripInput {
+  version: number;
+  shift_program_days?: number;
+  validate_event_schedule?: boolean;
+}
 export interface ItemCalculation { id: UUID; original_amount: DecimalString; rate_used: DecimalString; normalized_amount: DecimalString }
 export interface DayCalculation { day_id: UUID; date: string; groups: Record<Category, DecimalString>; total: DecimalString }
 export interface Calculation {

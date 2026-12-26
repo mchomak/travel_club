@@ -1,0 +1,15 @@
+﻿.view { display: grid; gap: 1rem; }
+.header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.header h2 { margin: 0; font-size: 1.4rem; font-weight: 700; }
+.header label { display: flex; align-items: center; gap: .5rem; }
+.header select { min-height: 44px; max-width: 100%; }
+.layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(220px, 1fr); gap: 1rem; align-items: start; }
+.list { list-style: none; padding: 0; margin: 0; display: grid; gap: .5rem; }
+.places { display: grid; gap: .5rem; min-width: 0; }
+.item, .selection { display: flex; gap: .75rem; align-items: start; padding: .8rem; border: 1px solid #dce5de; border-radius: .75rem; background: var(--color-paper); overflow-wrap: anywhere; }
+.item[data-selected="true"], .selection { background: var(--soft-green); border-color: #b8cabb; }
+.item button { min-height: 44px; }
+.item p, .selection p { margin: .25rem 0; }
+.number { flex: 0 0 2rem; height: 2rem; display: grid; place-items: center; border-radius: 50%; background: #e4eee7; }
+.selection { flex-direction: column; gap: .25rem; }
+@media (max-width: 820px) { .layout { grid-template-columns: 1fr; } }

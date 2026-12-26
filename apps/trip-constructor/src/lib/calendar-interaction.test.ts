@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { moveEvent, moveHotel, selectionRange } from "./calendar-interaction";
+import { moveEvent, moveHotel, resizeEvent, selectionRange } from "./calendar-interaction";
 
 const days = ["2026-10-01", "2026-10-02", "2026-10-03"].map((date, index) => ({ id: `day-${index}`, date }));
 
@@ -9,6 +9,15 @@ test("selection snaps to quarter hours and a tap creates one hour", () => {
   expect(selectionRange(1438, 1438, false)).toEqual({ start: "22:45", end: "23:45" });
   expect(selectionRange(1438, 1438, true)).toEqual({ start: "23:45", end: "23:59" });
   expect(selectionRange(23 * 60 + 30, 1438, true)).toEqual({ start: "23:30", end: "23:59" });
+});
+
+test("duration resize snaps to 15 minutes, enforces a minimum and supports midnight", () => {
+  const item = { start_time: "23:00", end_time: "23:30" };
+  expect(resizeEvent(item, 23 * 60 + 52)).toEqual({ start: "23:00", end: "23:45", crossesMidnight: false });
+  expect(resizeEvent(item, 23 * 60 + 7)).toEqual({ start: "23:00", end: "23:15", crossesMidnight: false });
+  expect(resizeEvent(item, 1440)).toEqual({ start: "23:00", end: "00:00", crossesMidnight: true });
+  expect(resizeEvent({ start_time: "23:50:30", end_time: "23:59" }, 1430))
+    .toEqual({ start: "23:50:30", end: "00:00", crossesMidnight: true });
 });
 
 test("moving an overnight event preserves duration and rejects a trip overrun", () => {

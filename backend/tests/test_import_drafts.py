@@ -213,18 +213,35 @@ def test_soft_import_keeps_unknown_items_and_marks_estimate_incomplete(authentic
         assert authenticated.get(f"/api/trips/{trip['id']}").json()["unapplied_import_id"] is None
 
 
-def test_import_without_price_stays_unapplied_not_confirmed_zero(authenticated):  # noqa: F811
+def test_import_without_price_defaults_to_zero(authenticated):  # noqa: F811
     source = {"format": "travel-club-trip", "version": 1, "trip": {
         "internal_title": "No price", "start_date": "2027-04-01", "end_date": "2027-04-01",
         "participants": 2, "base_currency": "RUB", "items": [
             {"type": "other", "title": "Unknown price", "calculation_mode": "fixed",
              "currency": "RUB"}]}}
     strict = authenticated.post("/api/trips/import", headers=HEADERS, json=source)
-    assert strict.status_code == 422
+    assert strict.status_code == 201
+    assert strict.json()["items"][0]["unit_price"] == "0.00"
     draft = authenticated.post("/api/import-drafts", headers=HEADERS, json=source).json()
     result = authenticated.post(
         f"/api/import-drafts/{draft['id']}/apply?version=1", headers=HEADERS
     )
     assert result.status_code == 200
-    assert result.json()["items"] == []
-    assert result.json()["unapplied_import_id"] == draft["id"]
+    assert result.json()["items"][0]["unit_price"] == "0.00"
+    assert result.json()["unapplied_import_id"] is None
+
+
+def test_soft_import_retains_item_with_omitted_price(authenticated):  # noqa: F811
+    source = {"format": "travel-club-trip", "version": 1, "trip": {
+        "internal_title": "Partial", "start_date": "2027-04-01", "end_date": "2027-04-01",
+        "participants": 2, "base_currency": "RUB", "unknown_field": "unapplied",
+        "items": [{"type": "other", "title": "No price", "calculation_mode": "fixed",
+                   "currency": "RUB"}]}}
+    draft = authenticated.post("/api/import-drafts", headers=HEADERS, json=source).json()
+    response = authenticated.post(
+        f"/api/import-drafts/{draft['id']}/apply?version=1", headers=HEADERS
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["items"][0]["unit_price"] == "0.00"
+    saved = authenticated.get(f"/api/import-drafts/{draft['id']}").json()
+    assert any(row["path"] == "/trip/items/0/unit_price" for row in saved["normalized"])

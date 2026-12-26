@@ -1,5 +1,6 @@
 ﻿"""Authenticated, revision-checked reimport of an existing trip."""
 
+from copy import deepcopy
 from typing import Any
 from uuid import UUID
 
@@ -126,13 +127,21 @@ def preview(
         changes = preview_reimport(snapshot.data, current, payload.proposed)
     except ValueError:
         raise HTTPException(422, "Неоднозначные идентификаторы в документе") from None
+    proposed = deepcopy(payload.proposed)
+    current_items = {item["id"]: item for item in current.get("items", [])}
+    if isinstance(proposed.get("items"), list):
+        for item in proposed["items"]:
+            if isinstance(item, dict) and "unit_price" not in item:
+                existing = current_items.get(str(UUID(item["id"])))
+                if existing is not None:
+                    item["unit_price"] = existing["unit_price"]
     return {
         "version": trip.version,
         "changes": changes,
         "validation_before": _business(current),
-        "validation_after": _business(payload.proposed),
+        "validation_after": _business(proposed),
         "estimate_before": _estimate(current),
-        "estimate_after": _estimate(payload.proposed),
+        "estimate_after": _estimate(proposed),
     }
 
 

@@ -10,10 +10,9 @@ import { database } from "./test-database";
 
 const login = `t04-${randomBytes(8).toString("hex")}`;
 const password = randomBytes(32).toString("base64url");
-const project = path.resolve(import.meta.dirname, "../../..");
 const headers = { "X-Requested-With": "TravelClub" };
 const ownedTrips: string[] = [];
-const qa = process.env.PLAYWRIGHT_QA_DIR ?? path.join(project, "test-results/trip-builder");
+const qa = process.env.PLAYWRIGHT_QA_DIR;
 
 test.beforeAll(() => {
   database(
@@ -46,13 +45,15 @@ async function createTrip(page: Page, title: string) {
   await page.getByLabel("Участники", { exact: true }).fill("5");
   await page.getByLabel("Базовая валюта", { exact: true }).fill("CNY");
   await page.getByRole("button", { name: "Создать поездку", exact: true }).click();
-  await expect(page).toHaveURL(/\/admin\/trips\/[0-9a-f-]+\/builder\?step=2(?:&|$)/);
-  const id = page.url().match(/\/trips\/([0-9a-f-]+)\/builder/)?.[1];
+  await expect(page).toHaveURL(/\/admin\/trips\/[0-9a-f-]+\?workspace=v2&section=calendar$/);
+  const id = new URL(page.url()).pathname.split("/").at(-1);
   expect(id).toBeTruthy();
   ownedTrips.push(id!);
   const response = await page.request.get(`/api/trips/${id}`);
   expect(response.ok()).toBe(true);
-  return await response.json() as TripDocument;
+  const trip = await response.json() as TripDocument;
+  await page.goto(`/admin/trips/${trip.id}/builder?step=2`);
+  return trip;
 }
 
 function place(name: string, latitude: number, longitude: number) {
@@ -218,7 +219,7 @@ test("builder round-trips an eight-day itinerary through UI, API and PostgreSQL"
   await gardenMarker.click({ timeout: 8000 });
   const gardenRow = firstDay.locator("li").filter({ hasText: "Сад у дворца" });
   await expect(gardenRow.getByRole("button").first()).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByRole("region", { name: "Маршрут дня", exact: true }).locator("li[aria-current='true']")).toContainText("Сад у дворца");
+  await expect(gardenMarker).toHaveAttribute("aria-pressed", "true");
 
   await firstDay.getByRole("button", { name: "Редактировать Чайная церемония — общая сетка", exact: true }).click();
   itemDialog = page.getByRole("dialog");
@@ -266,8 +267,10 @@ test("builder round-trips an eight-day itinerary through UI, API and PostgreSQL"
   expect(dbRows.items.find(item => item.title === "Чайная церемония — список дня")).toMatchObject({ original_amount: "500.00", rate_used: "1.00000000", normalized_amount: "500.00" });
   expect(dbRows.items.find(item => item.title === "Перелёт Пекин — Токио")).toMatchObject({ departure_utc_offset_minutes: 480, arrival_utc_offset_minutes: 540 });
 
-  await mkdir(qa, { recursive: true });
-  await page.screenshot({ path: path.join(qa, "desktop.png"), fullPage: true, mask: [page.locator("header > div > span")], maskColor: "#e8ede7" });
+  if (qa) {
+    await mkdir(qa, { recursive: true });
+    await page.screenshot({ path: path.join(qa, "desktop.png"), fullPage: true, mask: [page.locator("header > div > span")], maskColor: "#e8ede7" });
+  }
   const columnLayout = page.getByRole("region", { name: "Программа дня", exact: true }).locator("..");
   const desktopColumns = await columnLayout.evaluate(element => getComputedStyle(element).gridTemplateColumns.split(" ").filter(Boolean).length);
   expect(desktopColumns).toBe(3);
@@ -276,7 +279,7 @@ test("builder round-trips an eight-day itinerary through UI, API and PostgreSQL"
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.getByRole("button", { name: /День 2/ }).click();
   await expect(page.getByRole("region", { name: "Программа дня", exact: true })).toContainText("Чайная церемония — список дня");
-  await page.screenshot({ path: path.join(qa, "tablet.png"), fullPage: true, mask: [page.locator("header > div > span")], maskColor: "#e8ede7" });
+  if (qa) await page.screenshot({ path: path.join(qa, "tablet.png"), fullPage: true, mask: [page.locator("header > div > span")], maskColor: "#e8ede7" });
 
   await page.getByRole("navigation", { name: "Этапы поездки" }).getByRole("button", { name: /Проверка/ }).click();
   await page.getByRole("button", { name: "Завершить и открыть полный редактор", exact: true }).click();
@@ -286,8 +289,10 @@ test("builder round-trips an eight-day itinerary through UI, API and PostgreSQL"
   const fullCalendar = page.getByRole("region", { name: "Календарь поездки", exact: true });
   await fullCalendar.getByRole("button", { name: /^Изменить день/ }).nth(3).click();
   await expect(page).toHaveURL(new RegExp(`/admin/trips/${created.id}/builder\\?step=4&day=${seeded.days[3].id}$`));
-  const savedAfterDayTransition = await (await page.request.get(`/api/trips/${created.id}`)).json() as TripDocument;
-  expect(savedAfterDayTransition.pricing_percent).toBe("12.0000");
+  await expect.poll(async () => {
+    const response = await page.request.get(`/api/trips/${created.id}`);
+    return response.ok() ? (await response.json() as TripDocument).pricing_percent : "";
+  }, { timeout: 15000 }).toBe("12.0000");
   await expect(page.getByRole("region", { name: "Календарь поездки", exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: "Календарь выбранного дня", exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: "Программа дня", exact: true })).toBeVisible();
@@ -492,29 +497,42 @@ test("editing saved flight and hotel dates updates calendar, day programs, API a
   expect(rows.items.find(item => item.id === originalHotel.id)).toMatchObject({ day_id: trip.days[5].id, check_in: "2026-11-06", check_out: "2026-11-08" });
 });
 
-test("a version conflict keeps the local draft until an explicit reload", async ({ page }) => {
+test("a version conflict keeps the local day until a choice and merges an independent server day", async ({ page }) => {
   test.setTimeout(60000);
   page.setDefaultTimeout(10000);
   await signIn(page);
   const trip = await createTrip(page, "Черновик при конфликте версии");
   const externalInput = tripInput(trip);
+  externalInput.days[0].city = "Серверный город";
   externalInput.days[1].city = "Другая вкладка";
-  const externalSave = await page.request.put("/api/trips/" + trip.id, { headers, data: { ...externalInput, version: trip.version } });
-  expect(externalSave.ok(), await externalSave.text()).toBe(true);
-
   await page.getByRole("navigation", { name: "Этапы поездки" }).getByRole("button", { name: /Программа по дням/ }).click();
   await page.getByRole("button", { name: "Детали и заметки дня", exact: true }).click();
   const dayDialog = page.getByRole("dialog");
   await dayDialog.getByLabel("Город", { exact: true }).fill("Локальный черновик");
+  let externalStatus = 0;
+  await page.route(url => url.pathname === `/api/trips/${trip.id}`, async request => {
+    if (!externalStatus && request.request().method() === "PUT") {
+      const result = await page.request.put(`/api/trips/${trip.id}`, {
+        headers, data: { ...externalInput, version: trip.version },
+      });
+      externalStatus = result.status();
+    }
+    await request.continue();
+  });
   await dayDialog.getByRole("button", { name: "Сохранить день", exact: true }).click();
-  await expect(page.locator(".save-status")).toHaveText("Не удалось сохранить", { timeout: 15000 });
+  await expect.poll(() => externalStatus).toBe(200);
+  await expect(page.locator(".save-status")).toHaveText("Конфликт версий", { timeout: 15000 });
   await expect(page.getByRole("region", { name: "Программа дня", exact: true })).toContainText("Локальный черновик");
-  await page.getByRole("button", { name: "Перечитать с сервера", exact: true }).click();
+  const resolve = page.getByRole("button", { name: "Разрешить конфликт", exact: true });
+  await resolve.click();
   const confirm = page.getByRole("dialog");
-  await expect(confirm).toContainText("Открыть последнюю версию?");
-  await confirm.getByRole("button", { name: "Отмена", exact: true }).click();
+  await expect(confirm).toContainText("Серверный город");
+  await confirm.getByRole("button", { name: "Закрыть", exact: true }).click();
   await expect(page.getByRole("region", { name: "Программа дня", exact: true })).toContainText("Локальный черновик");
+  await resolve.click();
+  await confirm.getByRole("button", { name: "Оставить мои изменения", exact: true }).click();
+  await saved(page);
   const server = await (await page.request.get("/api/trips/" + trip.id)).json() as TripDocument;
-  expect(server.days[0].city).toBe("");
+  expect(server.days[0].city).toBe("Локальный черновик");
   expect(server.days[1].city).toBe("Другая вкладка");
 });

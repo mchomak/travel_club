@@ -1,0 +1,95 @@
+﻿.top { display:flex; align-items:center; gap:20px; padding:16px 0; border-bottom:1px solid #dfe3e1; color:#203b3a; }
+.back { display:flex; align-items:center; gap:6px; flex:none; font-size:14px; font-weight:600; }
+.title { min-width:0; flex:1; display:flex; flex-direction:column; gap:3px; }
+.title button { text-align:left; font-size:19px; line-height:1.2; font-weight:700; overflow-wrap:anywhere; }
+.title span { color:#71807d; font-size:13px; }
+.top:is([data-trip-workspace="map"], [data-trip-workspace="notes"]) .title span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.actions { display:flex; align-items:center; flex-wrap:wrap; justify-content:flex-end; gap:8px; }
+.actions span { font-size:12px; color:#4d786a; }
+.actions button { display:flex; align-items:center; justify-content:center; gap:6px; min-height:44px; padding:0 12px; border:1px solid #d9e3df; border-radius:9px; font-size:13px; font-weight:600; background:#fff; }
+.actions button:disabled { opacity:.5; }
+.nav, .days { display:flex; gap:6px; min-width:0; overflow-x:auto; overscroll-behavior-x:contain; padding:14px 0; scrollbar-width:thin; scrollbar-color:#789a8b transparent; }
+/* The scroll shadows appear only when more tabs remain in that direction,
+   including on touch devices where the scrollbar itself is often hidden. */
+.nav { background:
+  linear-gradient(to right, #fff 30%, transparent) left center / 32px 100% local no-repeat,
+  linear-gradient(to left, #fff 30%, transparent) right center / 32px 100% local no-repeat,
+  linear-gradient(to right, rgb(32 59 58 / .25), transparent) left center / 18px 100% scroll no-repeat,
+  linear-gradient(to left, rgb(32 59 58 / .25), transparent) right center / 18px 100% scroll no-repeat;
+  background-color:#fff;
+}
+.nav button, .days button { flex:none; display:flex; align-items:center; justify-content:center; gap:8px; min-height:44px; padding:0 13px; border-radius:9px; font-size:14px; color:#60736e; }
+.nav button[aria-pressed="true"], .days button[aria-pressed="true"] { background:#e2eee8; color:#245d4b; font-weight:700; }
+.content { min-width:0; }
+.calendarWorkspace :global(.trip-calendar) {
+  background:#f6f8f6 !important;
+  color:#203b3a !important;
+  border:1px solid #dfe8e3;
+}
+.calendarWorkspace :global(.trip-calendar-dates) > div {
+  background:#fff !important;
+  border-color:#dfe8e3 !important;
+}
+.calendarWorkspace :global(.trip-calendar-dates) { background:#fff; }
+.calendarWorkspace :global(.trip-calendar-day-heading) {
+  min-height:44px;
+  background:#fff !important;
+  border-color:#dfe8e3 !important;
+}
+.calendarWorkspace :global(.trip-calendar-day-heading)[aria-current="date"] {
+  background:#e2eee8 !important;
+}
+.calendarWorkspace :global(.trip-calendar-day-heading) strong,
+.calendarWorkspace :global(.trip-calendar-day-heading) small,
+.calendarWorkspace :global(.trip-calendar-navigation) strong {
+  color:#203b3a;
+}
+.calendarWorkspace :global(.trip-calendar-day-edit) {
+  background:#f2f7f3 !important;
+  border-color:#dfe8e3 !important;
+}
+.calendarWorkspace :global(.trip-calendar-hours) { color:#52625d !important; }
+.calendarWorkspace :global(.trip-calendar-day) {
+  background-color:#fff !important;
+  border-color:#dfe8e3 !important;
+}
+.calendarWorkspace :global(.trip-calendar-scroll) { border-color:#dfe8e3; scrollbar-color:#8da499 #f4f7f4; }
+.calendarWorkspace :global(.trip-calendar-hint) { color:#52625d !important; }
+.calendarWorkspace :global(.trip-calendar-navigation) button {
+  min-height:44px;
+  color:#203b3a;
+  background:#fff;
+  border-color:#b9c9be;
+}
+.panel { padding:24px; border:1px solid #dfe8e3; border-radius:14px; background:white; }
+.panel h2, .sectionHeading h2 { font-size:20px; font-weight:700; }
+.panel p { margin:12px 0; white-space:pre-wrap; }
+.sectionHeading { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:12px 0; }
+@media (max-width: 800px) { .top { align-items:flex-start; flex-wrap:wrap; gap:10px; } .title { flex:1 1 60%; } .actions { width:100%; justify-content:flex-start; } }
+
+:global(.admin-shell > div:has([data-trip-workspace]) > header) { display:none; }
+
+/* Keep the settings actions reachable while scrolling the long form. The
+   viewport-relative bottom follows the visible area when the keyboard opens. */
+:global(.modal-panel):has(:global(.trip-form)) :global(.trip-form .form-actions) {
+  position:sticky;
+  bottom:0;
+  z-index:1;
+  margin-inline:-24px;
+  margin-bottom:-24px;
+  padding:16px 24px max(16px, env(safe-area-inset-bottom));
+  background:var(--color-paper);
+  box-shadow:0 -5px 14px rgb(22 37 29 / .08);
+}
+@media (max-width: 640px) {
+  :global(.modal-panel):has(:global(.trip-form)) :global(.trip-form .form-actions) {
+    margin-inline:-20px;
+    margin-bottom:-20px;
+    padding-inline:20px;
+  }
+}

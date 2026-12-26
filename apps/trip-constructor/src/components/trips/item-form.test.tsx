@@ -11,6 +11,40 @@ import { ValidationIssueContext } from './trip-validation-panel';
 
 afterEach(cleanup);
 
+test("v2 excursion creation requires an explicit day and both schedule times", async () => {
+  const day = emptyDay("2026-10-01");
+  const item = newItem("excursion", day, "RUB", day.date);
+  const trip = { ...newTrip(), start_date: day.date, end_date: day.date, days: [day], items: [], rates: [] };
+  const onSubmit = vi.fn();
+  render(<ItemForm initial={item} trip={trip} requireSchedule onSubmit={onSubmit} onCancel={() => {}} />);
+
+  await userEvent.click(screen.getByRole("button", { name: /Сохранить/ }));
+  expect(onSubmit).not.toHaveBeenCalled();
+  expect(screen.getByText("Укажите время: начало")).toBeVisible();
+});
+
+test("v2 price-only edits preserve incomplete legacy schedules", async () => {
+  const day = emptyDay("2026-10-01");
+  const item = { ...newItem("activity", day, "RUB", day.date), start_time: null, end_time: null };
+  const trip = { ...newTrip(), start_date: day.date, end_date: day.date, days: [day], items: [item], rates: [] };
+  const onSubmit = vi.fn();
+  render(<ItemForm initial={item} trip={trip} requireSchedule onSubmit={onSubmit} onCancel={() => {}} />);
+
+  await userEvent.clear(screen.getByLabelText("Цена на человека"));
+  await userEvent.type(screen.getByLabelText("Цена на человека"), "125");
+  await userEvent.click(screen.getByRole("button", { name: /Сохранить/ }));
+  expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ unit_price: "125", start_time: null, end_time: null }), undefined);
+});
+
+test("v2 general expenses do not require a schedule", async () => {
+  const item = newItem("other", null, "RUB", "2026-10-01");
+  const trip = { ...newTrip(), days: [], items: [item], rates: [] };
+  const onSubmit = vi.fn();
+  render(<ItemForm initial={item} trip={trip} requireSchedule onSubmit={onSubmit} onCancel={() => {}} />);
+  await userEvent.click(screen.getByRole("button", { name: /Сохранить/ }));
+  expect(onSubmit).toHaveBeenCalledOnce();
+});
+
 test('saving an imported pending flight preserves its stored unit price and hidden fields', async () => {
   const day = emptyDay('2026-10-01');
   const item = {
@@ -88,9 +122,10 @@ test('untouched new names are numbered and a pending taxi requires an explicit p
  await user.click(screen.getByRole('button',{name:/Сохранить (элемент|перелёт)/}));
  expect(onSubmit).toHaveBeenLastCalledWith(expect.objectContaining({price_pending:true,included:false,unit_price:'0',title:'Такси 5'}),undefined);
  await user.type(screen.getByLabelText('Цена машины'),'0');
- expect(screen.queryByText('Стоимость не указана')).not.toBeInTheDocument();
+ expect(screen.getByText('Стоимость не указана')).toBeVisible();
+ await user.selectOptions(screen.getByLabelText('Статус стоимости'),'known');
  await user.click(screen.getByRole('button',{name:/Сохранить (элемент|перелёт)/}));
- expect(onSubmit).toHaveBeenLastCalledWith(expect.objectContaining({price_pending:false,included:true,unit_price:'0'}),undefined);
+ expect(onSubmit).toHaveBeenLastCalledWith(expect.objectContaining({price_pending:false,included:false,unit_price:'0'}),undefined);
  view.unmount();
 });
 
@@ -869,7 +904,7 @@ test('entering a price after marking a known flight price pending saves the ente
  await user.clear(screen.getByLabelText('Цена билета'));
  await user.type(screen.getByLabelText('Цена билета'),'250');
  await user.click(screen.getByRole('button',{name:/Сохранить (элемент|перелёт)/}));
- expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({unit_price:'250',price_pending:false,included:true}),undefined);
+ expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({unit_price:'250',price_pending:true,included:false}),undefined);
 });
 
 test.each([true, false])('toggling unknown price off restores the previous inclusion state (%s)', async (included) => {
@@ -918,7 +953,7 @@ test('entering a price after marking an excluded flight pending keeps it exclude
  await user.clear(screen.getByLabelText('Цена билета'));
  await user.type(screen.getByLabelText('Цена билета'),'250');
  await user.click(screen.getByRole('button',{name:/Сохранить (элемент|перелёт)/}));
- expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({unit_price:'250',price_pending:false,included:false}),undefined);
+ expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({unit_price:'250',price_pending:true,included:false}),undefined);
 });
 
 test('editing a resolved pending price does not undo a manual exclusion', async () => {
@@ -929,7 +964,8 @@ test('editing a resolved pending price does not undo a manual exclusion', async 
  await user.click(screen.getByText('Стоимость', {selector:'summary span'}));
  const price=screen.getByLabelText('Цена билета');
  await user.type(price,'100');
- await user.click(screen.getByLabelText('Учитывать в стоимости поездки'));
+ await user.selectOptions(screen.getByLabelText('Статус стоимости'),'known');
+ expect(screen.getByLabelText('Учитывать в стоимости поездки')).not.toBeChecked();
  await user.type(price,'0');
  await user.click(screen.getByRole('button',{name:/Сохранить (элемент|перелёт)/}));
  expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({unit_price:'1000',price_pending:false,included:false}),undefined);

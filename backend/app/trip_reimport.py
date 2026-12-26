@@ -94,6 +94,10 @@ def _changes(base, current, proposed):
     def walk(old, now, new, parts=()):
         if _same(old, new) or _same(now, new):
             return
+        # A missing price in a partial reimport does not request a price change.
+        if (len(parts) == 3 and parts[0] == "items" and parts[-1] == "unit_price"
+                and new is _MISSING):
+            return
         if all(isinstance(x, dict) for x in (old, now, new)):
             for key in dict.fromkeys((*old, *now, *new)):
                 walk(old.get(key, _MISSING), now.get(key, _MISSING),

@@ -147,7 +147,7 @@ def _calculate(trip: TripInput, *, allow_legacy_overflow: bool = False) -> Calcu
                 normalized_amount=amount,
             )
         )
-        if not item.included:
+        if not item.included or item.price_pending:
             continue
         cost = money(cost + amount)
         by_type[item.type] += amount

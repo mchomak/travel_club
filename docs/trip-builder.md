@@ -2,9 +2,15 @@
 
 The private Trip Constructor is an independent Next.js app at `apps/trip-constructor/`. It stores each trip as one aggregate through the authenticated FastAPI API and shared PostgreSQL database. This app owns `/home`, `/admin/**`, its route components, design tokens, and styles.
 
+## Installing on iPad
+
+Open the shared origin in Safari, sign in, and open `/admin/trips`. In the Share menu choose **Add to Home Screen** and then **Add**. The resulting icon opens the Constructor in its own window, starting at the trip list. Installation does not grant access: the normal admin sign-in and server authorization still apply.
+
+The app does not cache private pages or API responses in a service worker. After closing the app, an internet connection is needed to start it and sign in. Local drafts can be recovered after signing in on the same browser and device, subject to browser storage availability. Safari may isolate storage between the browser and installed apps or between separate installations; do not assume they share drafts. Installation and physical-device behavior should be checked on the actual iPad.
+
 ## Starting and resuming a trip
 
-Create a trip at `/admin/trips/new` with its title, dates, participant count, and base currency. The basic form can expand **Дополнительные параметры** for its client title, pricing mode, and notes. After saving, it opens stage 2 at `/admin/trips/{id}/builder?step=2`.
+Create a trip at `/admin/trips/new` with its title, dates, participant count, and base currency. The basic form can expand **Дополнительные параметры** for its client title, pricing mode, and notes. Saving opens the v2 calendar. The existing step-by-step builder is still available at `/admin/trips/{id}/builder?step=2`.
 
 The six stages are:
 
@@ -18,6 +24,14 @@ The six stages are:
 The `step` query parameter is an integer from 1 to 6. A missing or invalid value opens stage 2. Stage 4 also stores the selected day ID as `day`. For example, `/admin/trips/{id}/builder?step=4&day={day-id}` opens that day directly. Reloading or opening this URL restores its stage and day. The full editor's **Пошаговый конструктор** action targets stage 4.
 
 Switching days, steps or views between the builder and full editor keeps the same draft session and updates the URL without waiting for a server save. Apply or cancel an open form or unfinished map selection first. Client preview reads the saved server version, so opening preview from the editor waits for synchronization.
+
+## Calendar and day in v2
+
+Open an existing trip with `?workspace=v2`. The calendar shows one day, three days, a week or the whole trip. Use **Перейти к дате** to move to a date. On touch screens, scroll with a normal swipe and hold an event before dragging it. Use the event form to change complex travel schedules and check time-zone offsets.
+
+**День** shows events, stays, start and end points and relevant warnings. Overlapping events remain editable. A gap between events is a suggestion until **Добавить свободное время** is selected and the event form is applied.
+
+**Даты поездки** has two actions. **Изменить диапазон** keeps calendar dates and lists the days and events affected before applying a reduction. **Перенести программу** shifts the whole itinerary by the same number of calendar days, with its IDs, local times and number of nights preserved. Review time-zone offsets and calculated routes after a move. Use **Отменить изменение** in the workspace to undo an applied move.
 
 ## Local drafts and recovery
 

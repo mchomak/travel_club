@@ -7,17 +7,19 @@ import { ArrowUpRight, Archive, Copy, Download, Map, Plus, Trash2, Upload } from
 import { ApiError } from "@/lib/api";
 import type { TripSummary } from "@/lib/contracts";
 import { tripApi, tripInput } from "@/lib/trips";
-import { deleteSyncedDrafts } from "@/lib/draft-storage";
+import { deleteSyncedDrafts, listDrafts } from "@/lib/draft-storage";
 import { findDraft } from "@/lib/draft-session";
 import { RecentDrafts, requireSynced } from "./workspace/recent-drafts";
 import { serializeTripExport } from "@/lib/trip-export";
 import { formatDate, formatMoney, statusLabels } from "@/lib/trip-ui";
 import { Confirm, ErrorNotice, Loading, useTripAccount } from "./ui";
 import { ImportDrafts } from "./import-drafts";
+import styles from "./trip-entry.module.css";
 
 export function TripList() {
   const user = useTripAccount();
   const query = useQuery({ queryKey: ["trips"], queryFn: tripApi.list });
+  const localDrafts = useQuery({ queryKey: ["recent", user], queryFn: () => listDrafts(user!), enabled: !!user, networkMode: "always", refetchOnWindowFocus: true });
   const client = useQueryClient(), router = useRouter();
   const [filter, setFilter] = useState("active");
   const fileInput = useRef<HTMLInputElement>(null);
@@ -33,7 +35,7 @@ export function TripList() {
       try { rawSource = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()); data = JSON.parse(rawSource); parsed = true; } catch { throw new Error("Не удалось прочитать JSON в кодировке UTF-8. Проверьте файл."); }
       const result = await tripApi.import(data);
       await client.invalidateQueries({ queryKey: ["trips"] });
-      router.push(`/admin/trips/${result.id}`);
+      router.push(`/admin/trips/${result.id}?workspace=v2`);
     } catch (e) {
       if (e instanceof ApiError && e.status === 422 && parsed) setPendingSource({ value: rawSource });
       if (e instanceof ApiError && Array.isArray(e.details)) {
@@ -63,7 +65,7 @@ export function TripList() {
       await requireSynced(user, trip.id);
       if (kind === "copy") {
         const copy = await tripApi.duplicate(trip.id, trip.version, user);
-        router.push(`/admin/trips/${copy.id}`);
+        router.push(`/admin/trips/${copy.id}?workspace=v2`);
       } else if (kind === "archive") {
         const document = await tripApi.get(trip.id, user);
         const updated = await tripApi.save(trip.id, { ...tripInput(document), status: "archived", version: trip.version }, false, crypto.randomUUID(), user);
@@ -79,11 +81,12 @@ export function TripList() {
       await client.invalidateQueries({ queryKey: ["trips"] });
     } catch (e) { setError(e); } finally { setBusy(null); }
   }
+  const pendingTrips = new Set(localDrafts.data?.filter(draft => draft.pending).map(draft => draft.id));
   const trips = query.data?.filter(t => filter === "all" || (filter === "archived" ? t.status === "archived" : t.status !== "archived"));
-  return <><div className="page-heading"><div><h1>Поездки</h1><p>От первой идеи до готового маршрута</p></div><div className="flex flex-wrap gap-2"><input ref={fileInput} type="file" accept=".json,application/json" hidden onChange={event => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) void importFile(file); }} /><button className="secondary-button" disabled={!!busy} onClick={() => fileInput.current?.click()}><Upload size={18} aria-hidden />Импорт JSON</button><Link href="/admin/trips/new" className="primary-button"><Plus size={18} aria-hidden />Создать поездку</Link></div></div>
+  return <div className={styles.page}><div className="page-heading"><div><h1>Поездки</h1><p>От первой идеи до готового маршрута</p></div><div className="flex flex-wrap gap-2"><input ref={fileInput} type="file" accept=".json,application/json" hidden onChange={event => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) void importFile(file); }} /><button className="secondary-button" disabled={!!busy} onClick={() => fileInput.current?.click()}><Upload size={18} aria-hidden />Импорт JSON</button><Link href="/admin/trips/new" className="primary-button"><Plus size={18} aria-hidden />Создать поездку</Link></div></div>
     {user && <RecentDrafts user={user} />}
     {!!error && <ErrorNotice error={error} />}{query.isPending ? <Loading>Загружаем поездки…</Loading> : query.isError ? <ErrorNotice error={query.error} retry={() => { void query.refetch(); }} /> : <>
       <div className="list-toolbar"><div className="segmented" aria-label="Фильтр поездок">{[["active", "В работе"], ["archived", "Архив"], ["all", "Все"]].map(([key, label]) => <button key={key} aria-pressed={filter === key} onClick={() => setFilter(key)}>{label}</button>)}</div><span className="text-sm text-muted">Поездок: {trips?.length ?? 0}</span></div>
-      {!trips?.length ? <section className="empty-state"><Map size={36} className="text-accent" aria-hidden /><h2>{filter === "archived" ? "В архиве пока пусто" : "Начните с маршрута"}</h2><p>{filter === "archived" ? "Архивируйте завершённые поездки, чтобы сохранить историю." : "Выберите даты и число участников. Мы подготовим дни поездки, а вы наполните их событиями."}</p>{filter !== "archived" && <Link href="/admin/trips/new" className="primary-button">Создать первую поездку</Link>}</section> : <div className="trip-list">{trips.map(trip => <article key={trip.id} className="trip-row"><div className="trip-row-main"><div className="flex items-center gap-3"><span className={`status-badge status-${trip.status}`}>{statusLabels[trip.status]}</span><span className="text-xs text-muted">Изменено {new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short" }).format(new Date(trip.updated_at))}</span></div><Link href={`/admin/trips/${trip.id}`} className="trip-title">{trip.internal_title}<ArrowUpRight size={20} aria-hidden /></Link><p className="text-muted">{[...trip.countries, ...trip.cities].filter(Boolean).join(", ") || "Маршрут ещё не заполнен"}</p><p className="mt-3 text-sm">{formatDate(trip.start_date)} — {formatDate(trip.end_date)} · {trip.participants} участников</p></div><div className="trip-row-finance">{trip.estimate_incomplete && <span role="status">Смета неполная: цены уточняются</span>}<span>Себестоимость</span><strong>{formatMoney(trip.cost_total, trip.base_currency)}</strong><span>Цена для клиента</span><b>{formatMoney(trip.client_price, trip.base_currency)}</b></div><div className="trip-row-actions"><button className="subtle-button" onClick={() => { void exportTrip(trip); }} disabled={!!busy}><Download size={16} aria-hidden />Экспорт JSON</button><button className="subtle-button" onClick={() => { void action(trip, "copy"); }} disabled={busy === trip.id}><Copy size={16} aria-hidden />Копировать</button>{trip.status !== "archived" && <button className="subtle-button" onClick={() => { void action(trip, "archive"); }} disabled={busy === trip.id}><Archive size={16} aria-hidden />В архив</button>}<button className="subtle-button text-danger" onClick={() => setRemove(trip)} disabled={busy === trip.id}><Trash2 size={16} aria-hidden />Удалить</button></div></article>)}</div>}
-    </>}<ImportDrafts pendingSource={pendingSource} onDismissPending={() => setPendingSource(undefined)} />{remove && <Confirm title="Удалить поездку?" action="Удалить поездку" onClose={() => setRemove(null)} onConfirm={() => { void action(remove, "delete"); }} busy={!!busy}>«{remove.internal_title}» и все её элементы будут удалены без возможности восстановления.{!!error && <ErrorNotice error={error} />}</Confirm>}</>;
+      {!trips?.length ? <section className="empty-state"><Map size={36} className="text-accent" aria-hidden /><h2>{filter === "archived" ? "В архиве пока пусто" : "Начните с маршрута"}</h2><p>{filter === "archived" ? "Архивируйте завершённые поездки, чтобы сохранить историю." : "Выберите даты и число участников. Мы подготовим дни поездки, а вы наполните их событиями."}</p>{filter !== "archived" && <Link href="/admin/trips/new" className="primary-button">Создать первую поездку</Link>}</section> : <div className="trip-list">{trips.map(trip => <article key={trip.id} className="trip-row"><div className="trip-row-main"><div className="flex items-center gap-3"><span className={`status-badge status-${trip.status}`}>{statusLabels[trip.status]}</span><span className="text-xs text-muted">Изменено {new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short" }).format(new Date(trip.updated_at))}</span></div><Link href={`/admin/trips/${trip.id}?workspace=v2`} className="trip-title">{trip.internal_title}<ArrowUpRight size={20} aria-hidden /></Link><p className="text-muted">{[...trip.countries, ...trip.cities].filter(Boolean).join(", ") || "Маршрут ещё не заполнен"}</p><p className="mt-3 text-sm">{formatDate(trip.start_date)} — {formatDate(trip.end_date)} · {trip.participants} участников</p></div><div className="trip-row-finance">{pendingTrips.has(trip.id) ? <span role="status">Есть локальные изменения. Откройте поездку, чтобы увидеть актуальный расчёт.</span> : user && localDrafts.isError ? <span role="status">Не удалось проверить изменения на устройстве.</span> : user && !localDrafts.isSuccess ? <span role="status">Проверяем изменения на устройстве</span> : <><small>Последний расчёт сервера</small>{trip.estimate_incomplete && <span role="status">Смета неполная: цены уточняются</span>}<span>Себестоимость</span><strong>{formatMoney(trip.cost_total, trip.base_currency)}</strong><span>Цена для клиента</span><b>{formatMoney(trip.client_price, trip.base_currency)}</b></>}</div><div className="trip-row-actions"><button className="subtle-button" onClick={() => { void exportTrip(trip); }} disabled={!!busy}><Download size={16} aria-hidden />Экспорт JSON</button><button className="subtle-button" onClick={() => { void action(trip, "copy"); }} disabled={busy === trip.id}><Copy size={16} aria-hidden />Копировать</button>{trip.status !== "archived" && <button className="subtle-button" onClick={() => { void action(trip, "archive"); }} disabled={busy === trip.id}><Archive size={16} aria-hidden />В архив</button>}<button className="subtle-button text-danger" onClick={() => setRemove(trip)} disabled={busy === trip.id}><Trash2 size={16} aria-hidden />Удалить</button></div></article>)}</div>}
+    </>}<ImportDrafts pendingSource={pendingSource} onDismissPending={() => setPendingSource(undefined)} />{remove && <Confirm title="Удалить поездку?" action="Удалить поездку" onClose={() => setRemove(null)} onConfirm={() => { void action(remove, "delete"); }} busy={!!busy}>«{remove.internal_title}» и все её элементы будут удалены без возможности восстановления.{!!error && <ErrorNotice error={error} />}</Confirm>}</div>;
 }

@@ -8,6 +8,54 @@ import { emptyDay, newItem, newTrip } from "@/lib/trip-ui";
 
 afterEach(cleanup);
 
+test("workspace calendar saves the selected scale separately for each preference key", async () => {
+  const days = Array.from({ length: 8 }, (_, index) => emptyDay(`2026-10-0${index + 1}`));
+  const user = userEvent.setup();
+  const firstKey = "calendar-test:user-a:trip-a", secondKey = "calendar-test:user-b:trip-a";
+  localStorage.removeItem(firstKey); localStorage.removeItem(secondKey);
+  const props = { days, items: [], onOpenItem: vi.fn() };
+  const first = render(<TripCalendar {...props} preferenceKey={firstKey} />);
+  await user.selectOptions(screen.getByRole("combobox", { name: "Масштаб календаря" }), "1");
+  expect(first.container.querySelectorAll(".trip-calendar-day")).toHaveLength(1);
+  await user.selectOptions(screen.getByRole("combobox", { name: "Масштаб календаря" }), "7");
+  expect(first.container.querySelectorAll(".trip-calendar-day")).toHaveLength(7);
+  expect(first.container.querySelector(".trip-calendar-scroll")).toHaveStyle({ overflowX: "auto" });
+  await user.selectOptions(screen.getByRole("combobox", { name: "Масштаб календаря" }), "3");
+  expect(first.container.querySelectorAll(".trip-calendar-day")).toHaveLength(3);
+  first.unmount();
+  const second = render(<TripCalendar {...props} preferenceKey={secondKey} />);
+  expect(screen.getByRole("combobox", { name: "Масштаб календаря" })).toHaveValue("auto");
+  second.unmount();
+  const restored = render(<TripCalendar {...props} preferenceKey={firstKey} />);
+  expect(screen.getByRole("combobox", { name: "Масштаб календаря" })).toHaveValue("3");
+  expect(restored.container.querySelectorAll(".trip-calendar-day")).toHaveLength(3);
+  localStorage.removeItem(firstKey); localStorage.removeItem(secondKey);
+});
+
+test("whole-trip scale shows compact partial weeks and date jump keeps the selected day in view", async () => {
+  const days = Array.from({ length: 9 }, (_, index) => emptyDay(`2026-10-${String(index + 1).padStart(2, "0")}`));
+  const select = vi.fn();
+  const user = userEvent.setup();
+  const key = "calendar-test:whole-trip";
+  localStorage.removeItem(key);
+  render(<TripCalendar days={days} items={[]} onOpenItem={vi.fn()} onSelectDate={select} selectedDayId={days[2].id} preferenceKey={key} />);
+
+  await user.selectOptions(screen.getByRole("combobox", { name: "Масштаб календаря" }), "trip");
+  expect(screen.getByRole("region", { name: "Обзор поездки" })).toBeVisible();
+  expect(screen.getAllByRole("region", { name: /Неделя/ })).toHaveLength(2);
+  expect(screen.getAllByRole("button", { name: /окт/ })).toHaveLength(9);
+  expect(screen.getByRole("button", { name: /3 окт/ })).toHaveAttribute("aria-current", "date");
+
+  await user.click(screen.getByRole("button", { name: /9 окт/ }));
+  expect(select).toHaveBeenCalledWith(days[8].id);
+  expect(screen.getByRole("button", { name: /3 окт/ })).toHaveAttribute("aria-current", "date");
+
+  fireEvent.change(screen.getByLabelText("Перейти к дате"), { target: { value: days[4].date } });
+  expect(select).toHaveBeenLastCalledWith(days[4].id);
+  expect(localStorage.getItem(key)).toBe("trip");
+  localStorage.removeItem(key);
+});
+
 test("calendar pages follow available width without losing selection or touch editing", async () => {
   let resize: ResizeObserverCallback = () => {};
   class Observer {
@@ -169,6 +217,46 @@ test("ordinary touch on an event keeps scrolling available and drag requires sel
   fireEvent.pointerMove(button, { pointerId: 11, pointerType: "touch", clientX: 100, clientY: 100 + 10 * 96 });
   fireEvent.pointerUp(button, { pointerId: 11, pointerType: "touch", clientX: 100, clientY: 100 + 10 * 96 });
   expect(move).toHaveBeenCalledWith("event", "day-0", "10:00", "11:00", null);
+});
+
+test("touch hold activates a move preview while early movement cancels the gesture", () => {
+  const day = { id: "day-0", date: "2026-10-01" } as DayInput;
+  const item = { id: "held", day_id: day.id, end_day_id: null, type: "activity", title: "Пауза", start_time: "09:00", end_time: "10:00" } as ItemInput;
+  const move = vi.fn();
+  vi.useFakeTimers();
+  try {
+    render(<TripCalendar days={[day]} items={[item]} onOpenItem={vi.fn()} onMoveItem={move} />);
+    positionDays();
+    const button = screen.getByRole("button", { name: /Открыть занятие Пауза/ });
+    fireEvent.pointerDown(button, { pointerId: 31, pointerType: "touch", button: 0, clientX: 100, clientY: 100 + 9 * 96 });
+    act(() => { vi.advanceTimersByTime(400); });
+    fireEvent.pointerMove(button, { pointerId: 31, pointerType: "touch", clientX: 100, clientY: 100 + 10 * 96 });
+    expect(screen.getByRole("status", { name: /Новое положение/ })).toBeVisible();
+    fireEvent.pointerUp(button, { pointerId: 31, pointerType: "touch", clientX: 100, clientY: 100 + 10 * 96 });
+    expect(move).toHaveBeenCalledWith("held", "day-0", "10:00", "11:00", null);
+
+    fireEvent.pointerDown(button, { pointerId: 32, pointerType: "touch", button: 0, clientX: 100, clientY: 100 + 9 * 96 });
+    fireEvent.pointerMove(button, { pointerId: 32, pointerType: "touch", clientX: 100, clientY: 100 + 10 * 96 });
+    act(() => { vi.advanceTimersByTime(500); });
+    fireEvent.pointerUp(button, { pointerId: 32, pointerType: "touch", clientX: 100, clientY: 100 + 10 * 96 });
+    expect(move).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("simple event duration grip resizes in 15 minute steps through onMoveItem", () => {
+  const day = { id: "day-0", date: "2026-10-01" } as DayInput;
+  const item = { id: "resize", day_id: day.id, end_day_id: null, type: "activity", title: "Встреча", start_time: "09:00", end_time: "10:00" } as ItemInput;
+  const move = vi.fn();
+  render(<TripCalendar days={[day]} items={[item]} onOpenItem={vi.fn()} onMoveItem={move} />);
+  positionDays();
+  const grip = document.querySelector<HTMLElement>('button.trip-calendar-event span[class*="resizeGrip"]')!;
+  fireEvent.pointerDown(grip, { pointerId: 41, pointerType: "mouse", button: 0, clientX: 100, clientY: 100 + 10 * 96 });
+  fireEvent.pointerMove(grip, { pointerId: 41, pointerType: "mouse", clientX: 100, clientY: 100 + 11 * 96 + 10 });
+  expect(screen.getByRole("status", { name: "Новое окончание 11:00" })).toBeVisible();
+  fireEvent.pointerUp(grip, { pointerId: 41, pointerType: "mouse", clientX: 100, clientY: 100 + 11 * 96 + 10 });
+  expect(move).toHaveBeenCalledWith("resize", "day-0", "09:00", "11:00", null);
 });
 
 test("dragging the continuation of an overnight event can move its start past midnight", () => {

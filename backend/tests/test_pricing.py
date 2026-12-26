@@ -151,3 +151,52 @@ def test_multi_day_cost_cannot_extend_beyond_trip_even_when_excluded():
     value["items"][0]["included"] = False
     with pytest.raises(PricingError, match="Малая аренда.*число дней.*пределы поездки"):
         calculate_trip(TripInput.model_validate(value))
+
+
+def test_empty_price_and_pending_estimate():
+    item = {"type": "other", "title": "Item", "calculation_mode": "fixed",
+            "currency": "RUB"}
+    assert ItemInput.model_validate(item).unit_price == Decimal(0)
+    assert ItemInput.model_validate({**item, "unit_price": ""}).unit_price == Decimal(0)
+    for value in ("invalid", "-1"):
+        with pytest.raises(ValidationError):
+            ItemInput.model_validate({**item, "unit_price": value})
+    trip = TripInput.model_validate({
+        "internal_title": "Trip", "start_date": "2026-10-01", "end_date": "2026-10-01",
+        "participants": 1, "days": [{"date": "2026-10-01"}],
+        "items": [{**item, "unit_price": "100", "price_pending": True, "included": False}],
+    })
+    assert calculate_trip(trip).cost_total == Decimal("0.00")
+
+
+def test_pending_price_defensively_excluded_even_if_included():
+    trip = TripInput.model_validate({
+        "internal_title": "Trip", "start_date": "2026-10-01", "end_date": "2026-10-01",
+        "participants": 1, "days": [{"date": "2026-10-01"}],
+        "items": [{"type": "other", "title": "Item", "calculation_mode": "fixed",
+                   "currency": "RUB", "unit_price": "100", "included": False,
+                   "price_pending": True}],
+    })
+    trip.items[0] = trip.items[0].model_copy(update={"included": True})
+    assert calculate_trip(trip).cost_total == Decimal("0.00")
+
+
+def test_budget_reference_examples():
+    base = {"internal_title": "Trip", "start_date": "2026-10-01", "end_date": "2026-10-03",
+            "participants": 4, "days": [{"date": f"2026-10-0{day}"} for day in (1, 2, 3)]}
+    vehicle = {"type": "transfer", "title": "Car", "calculation_mode": "capacity",
+               "currency": "RUB", "unit_price": "100", "capacity": 4}
+    for people, expected in ((4, "100.00"), (5, "200.00")):
+        trip = TripInput.model_validate({**base, "participants": people, "items": [vehicle]})
+        assert calculate_trip(trip).cost_total == Decimal(expected)
+    hotel = {"type": "hotel", "title": "Hotel", "calculation_mode": "hotel",
+             "currency": "RUB", "unit_price": "100", "capacity": 2,
+             "check_in": "2026-10-01", "check_out": "2026-10-04"}
+    trip = TripInput.model_validate({**base, "participants": 5, "items": [hotel]})
+    assert calculate_trip(trip).cost_total == Decimal("900.00")
+    fixed = {"type": "other", "title": "Cost", "calculation_mode": "fixed",
+             "currency": "RUB", "unit_price": "1000"}
+    for mode, expected in (("markup", "1200.00"), ("target_margin", "1250.00")):
+        trip = TripInput.model_validate({**base, "items": [fixed], "pricing_mode": mode,
+                                        "pricing_percent": "20"})
+        assert calculate_trip(trip).client_price == Decimal(expected)

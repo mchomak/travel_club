@@ -73,13 +73,6 @@ def validate_trip_document(raw: object) -> dict[str, Any]:
             issue("error", "schema_" + error["type"], _path(loc), message)
         return result()
 
-    for index, item in enumerate(exchange.trip.items):
-        if "unit_price" not in item.model_fields_set and not item.price_pending:
-            issue("error", "missing_price", f"/trip/items/{index}/unit_price",
-                  "Укажите цену или отметьте, что она уточняется.")
-    if issues:
-        return result()
-
     checked.append("photos")
     if exchange.trip.cover_photo_id and exchange.trip.cover_photo_id.startswith("upload-"):
         issue("error", "invalid_cover_photo", "/trip/cover_photo_id",

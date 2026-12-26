@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { Pencil } from "lucide-react";
+import styles from "./trip-calendar.module.css";
 import type { Calculation, DayInput, EventStage, ItemInput, ItemType } from "@/lib/contracts";
 import { buildCalendarEntries, type AirportKind } from "@/lib/calendar";
-import { minuteOfTime, moveEvent, moveHotel, selectionRange, timeOfMinute } from "@/lib/calendar-interaction";
+import { minuteOfTime, moveEvent, moveHotel, resizeEvent, selectionRange, timeOfMinute } from "@/lib/calendar-interaction";
 
 const HOUR_HEIGHT = 96;
 const cardTop = (minute: number, hourHeight: number) => minute / 60 * hourHeight;
@@ -47,6 +48,18 @@ const colors: Record<ItemType, { background: string; border: string }> = {
 function pageSizeForWidth(width: number, compact: boolean): number {
   return Math.max(1, Math.min(7, Math.floor((width - 48) / (compact ? 100 : 180))));
 }
+type CalendarScale = "auto" | "1" | "3" | "7" | "trip";
+function readScale(key?: string): CalendarScale {
+  if (!key) return "auto";
+  try {
+    const stored = localStorage.getItem(key);
+    return stored === "1" || stored === "3" || stored === "7" || stored === "trip" ? stored : "auto";
+  } catch { return "auto"; }
+}
+function subscribeScale(update: () => void) {
+  window.addEventListener("storage", update);
+  return () => window.removeEventListener("storage", update);
+}
 const timeOf = timeOfMinute;
 function dateLabel(date: string): string {
   return new Date(`${date}T12:00:00Z`).toLocaleDateString("ru-RU", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" });
@@ -69,6 +82,8 @@ export interface TripCalendarProps {
   title?: string;
   accessibleLabel?: string;
   compact?: boolean;
+  /** Optional account-and-trip-specific local preference key, only for the workspace calendar. */
+  preferenceKey?: string;
   renderNavigation?: (controls: {
     previous?: () => void; next?: () => void;
   }) => ReactNode;
@@ -76,7 +91,7 @@ export interface TripCalendarProps {
   onSelectItem?: (itemId: string) => void;
 }
 
-type Gesture = { kind: "create" | "event" | "hotel"; pointerId: number; pointerType: string; startX: number; startY: number; dayId: string; anchorMinute: number; currentMinute: number; targetDayId: string; dragged: boolean; itemId?: string; segmentDate?: string; anchorDayIndex?: number };
+type Gesture = { kind: "create" | "event" | "hotel" | "resize"; pointerId: number; pointerType: string; startX: number; startY: number; dayId: string; anchorMinute: number; currentMinute: number; targetDayId: string; dragged: boolean; active: boolean; itemId?: string; segmentDate?: string; anchorDayIndex?: number; captureTarget?: HTMLElement };
 
 function eventCount(count: number): string { return `${count} ${count % 10 === 1 && count % 100 !== 11 ? "событие" : [2, 3, 4].includes(count % 10) && ![12, 13, 14].includes(count % 100) ? "события" : "событий"}`; }
 
@@ -153,22 +168,59 @@ function StageCardContent({ title, time, stages, descriptionId, startMinute, hou
 }
 
 /** Responsive calendar with local wall-clock positioning and date-only hotel spans. */
-export function TripCalendar({ days, items, calculation, baseCurrency, onOpenItem, onOpenAirport, onCreateRange, onMoveItem, onMoveHotel, onEditDay, onSelectDate, selectedDayId, visibleDayId, title, accessibleLabel = "Календарь поездки", compact = false, renderNavigation, selectedItemId, onSelectItem }: TripCalendarProps) {
+export function TripCalendar({ days, items, calculation, baseCurrency, onOpenItem, onOpenAirport, onCreateRange, onMoveItem, onMoveHotel, onEditDay, onSelectDate, selectedDayId, visibleDayId, title, accessibleLabel = "Календарь поездки", compact = false, preferenceKey, renderNavigation, selectedItemId, onSelectItem }: TripCalendarProps) {
   const calendarId = useId();
-  const hourHeight = compact ? 64 : HOUR_HEIGHT;
+  const hourHeight = compact ? 64 : preferenceKey ? 72 : HOUR_HEIGHT;
   const orderedDays = useMemo(() => [...days].sort((a, b) => a.date.localeCompare(b.date)), [days]);
-  const [pageSize, setPageSize] = useState(7);
+  const [responsivePageSize, setPageSize] = useState(7);
+  const storedScale = useSyncExternalStore(subscribeScale, () => readScale(preferenceKey), () => "auto" as const);
+  const [scaleOverride, setScaleOverride] = useState<{ key: string; value: CalendarScale } | null>(null);
+  const scale = scaleOverride && scaleOverride.key === preferenceKey ? scaleOverride.value : storedScale;
   const [pageStart, setPageStart] = useState(0);
   const [touchSelect, setTouchSelect] = useState(false);
   const [gesture, setGesture] = useState<Gesture | null>(null);
   const gestureRef = useRef<Gesture | null>(null);
+  const holdTimer = useRef<number | null>(null);
+  const clearGesture = useCallback(() => { if (holdTimer.current !== null) window.clearTimeout(holdTimer.current); holdTimer.current = null; gestureRef.current = null; setGesture(null); }, []);
+  useEffect(() => {
+    const cancel = () => clearGesture();
+    const visibility = () => { if (document.visibilityState !== "visible") cancel(); };
+    window.addEventListener("blur", cancel);
+    document.addEventListener("visibilitychange", visibility);
+    return () => { window.removeEventListener("blur", cancel); document.removeEventListener("visibilitychange", visibility); if (holdTimer.current !== null) window.clearTimeout(holdTimer.current); };
+  }, [clearGesture]);
   const surfaceRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const scrollPosition = useRef<{ top: number; left: number } | null>(null);
   const suppressClick = useRef<string | null>(null);
+  useEffect(() => {
+    const surface = surfaceRef.current;
+    if (!surface) return;
+    const holdMove = (event: TouchEvent) => {
+      const current = gestureRef.current;
+      const touch = event.touches[0];
+      if (current?.pointerType === "touch" && current.active && touch && Math.hypot(touch.clientX - current.startX, touch.clientY - current.startY) >= 7) {
+        current.dragged = true;
+        event.preventDefault();
+      }
+    };
+    surface.addEventListener("touchmove", holdMove, { passive: false });
+    return () => surface.removeEventListener("touchmove", holdMove);
+  }, [visibleDayId, scale]);
+  const pageSize = preferenceKey && scale !== "auto" && scale !== "trip" ? Number(scale) : responsivePageSize;
   useEffect(() => {
     const element = scrollRef.current;
     if (!element) return;
-    const update = (width: number) => { if (width > 0) setPageSize(pageSizeForWidth(width, compact)); };
+    let restored = false;
+    const update = (width: number) => {
+      if (width <= 0) return;
+      setPageSize(pageSizeForWidth(width, compact));
+      if (preferenceKey && !restored) {
+        restored = true;
+        element.scrollTop = scrollPosition.current?.top ?? hourHeight * 8;
+        element.scrollLeft = scrollPosition.current?.left ?? 0;
+      }
+    };
     update(element.clientWidth);
     if (typeof ResizeObserver !== "undefined") {
       const observer = new ResizeObserver(entries => { if (entries[0]) update(entries[0].contentRect.width); });
@@ -178,9 +230,9 @@ export function TripCalendar({ days, items, calculation, baseCurrency, onOpenIte
     const resize = () => update(element.clientWidth);
     window.addEventListener("resize", resize);
     return () => window.removeEventListener("resize", resize);
-  }, [compact, orderedDays.length, visibleDayId]);
+  }, [compact, hourHeight, orderedDays.length, preferenceKey, scale, visibleDayId]);
   const safeStart = Math.min(pageStart, Math.max(0, orderedDays.length - 1));
-  const visibleDays = visibleDayId ? orderedDays.filter(day => day.id === visibleDayId) : orderedDays.slice(safeStart, safeStart + pageSize);
+  const visibleDays = visibleDayId ? orderedDays.filter(day => day.id === visibleDayId) : scale === "trip" && preferenceKey ? orderedDays : orderedDays.slice(safeStart, safeStart + pageSize);
   const entries = useMemo(() => buildCalendarEntries(orderedDays, items, visibleDays.map(day => day.date)), [orderedDays, items, visibleDays]);
   const visualEntries = useMemo(() => visualLanes([...entries.events, ...entries.airportBlocks], hourHeight), [entries, hourHeight]);
   const gridStyle: CSSProperties = { display: "grid", gridTemplateColumns: `48px repeat(${visibleDays.length}, minmax(0, 1fr))` };
@@ -218,33 +270,55 @@ export function TripCalendar({ days, items, calculation, baseCurrency, onOpenIte
     const startDay = orderedDays[targetIndex];
     return startDay ? moveEvent(item, orderedDays, startDay.id, rawMinute - dayShift * 1440) : null;
   };
-  const begin = (event: ReactPointerEvent<HTMLElement>, initial: Omit<Gesture, "pointerId" | "pointerType" | "startX" | "startY" | "currentMinute" | "targetDayId" | "dragged">) => {
-    if (event.button !== 0 || (event.pointerType === "touch" && initial.kind !== "create" && !touchSelect)) return;
-    const next: Gesture = { ...initial, pointerId: event.pointerId, pointerType: event.pointerType, startX: event.clientX, startY: event.clientY, currentMinute: initial.anchorMinute, targetDayId: initial.dayId, dragged: false };
+  const begin = (event: ReactPointerEvent<HTMLElement>, initial: Omit<Gesture, "pointerId" | "pointerType" | "startX" | "startY" | "currentMinute" | "targetDayId" | "dragged" | "active" | "captureTarget">) => {
+    if (event.button !== 0) return;
+    if (preferenceKey && initial.kind === "event") {
+      const item = initial.itemId ? itemById.get(initial.itemId) : undefined;
+      const simple = item && ["activity", "rental", "meal", "other"].includes(item.type) && !item.end_day_id && !(item.stages?.length) && item.departure_utc_offset_minutes == null && item.arrival_utc_offset_minutes == null;
+      if (!simple) return;
+    }
+    const next: Gesture = { ...initial, pointerId: event.pointerId, pointerType: event.pointerType, startX: event.clientX, startY: event.clientY, currentMinute: initial.anchorMinute, targetDayId: initial.dayId, dragged: false, active: event.pointerType !== "touch" || touchSelect, captureTarget: event.currentTarget };
     gestureRef.current = next;
-    setGesture(next);
-    if (event.currentTarget.setPointerCapture) event.currentTarget.setPointerCapture(event.pointerId);
+    if (next.active) {
+      setGesture(next);
+      if (event.currentTarget.setPointerCapture) event.currentTarget.setPointerCapture(event.pointerId);
+    } else {
+      holdTimer.current = window.setTimeout(() => {
+        const current = gestureRef.current;
+        if (!current || current.pointerId !== next.pointerId) return;
+        const active = { ...current, active: true, dragged: false };
+        gestureRef.current = active; setGesture(active);
+        if (active.captureTarget?.setPointerCapture) active.captureTarget.setPointerCapture(active.pointerId);
+      }, 400);
+    }
   };
   const updateGesture = (event: ReactPointerEvent<HTMLElement>) => {
     const current = gestureRef.current;
     if (!current || current.pointerId !== event.pointerId) return;
-    const dragged = current.dragged || Math.hypot(event.clientX - current.startX, event.clientY - current.startY) >= 5;
-    if (current.kind === "create" && current.pointerType === "touch" && !touchSelect && dragged) {
-      gestureRef.current = null; setGesture(null); return;
+    const moved = Math.hypot(event.clientX - current.startX, event.clientY - current.startY) >= 7;
+    if (current.pointerType === "touch" && !current.active) {
+      if (moved) clearGesture();
+      return;
     }
+    const dragged = current.dragged || moved;
     const targetDay = dayAt(event.clientX) ?? orderedDays.find(day => day.id === current.targetDayId);
     const next = { ...current, dragged, targetDayId: targetDay?.id ?? current.targetDayId, currentMinute: minuteAt(targetDay?.id ?? current.dayId, event.clientY) };
     gestureRef.current = next; setGesture(next);
-    if (dragged && (current.pointerType !== "touch" || touchSelect || current.kind !== "create")) event.preventDefault();
+    if (dragged) event.preventDefault();
   };
   const finishGesture = (event: ReactPointerEvent<HTMLElement>) => {
     if (!gestureRef.current || gestureRef.current.pointerId !== event.pointerId) return;
     updateGesture(event);
     const current = gestureRef.current;
+    if (holdTimer.current !== null) window.clearTimeout(holdTimer.current); holdTimer.current = null;
     gestureRef.current = null; setGesture(null);
     if (!current) return;
+    if (current.pointerType === "touch" && current.active && current.itemId) {
+      suppressClick.current = current.itemId;
+      window.setTimeout(() => { suppressClick.current = null; }, 0);
+    }
     if (current.kind === "create") {
-      if (current.pointerType === "touch" && !touchSelect && current.dragged) return;
+      if (current.pointerType === "touch" && !current.active && current.dragged) return;
       const range = selectionRange(current.anchorMinute, current.currentMinute, current.dragged);
       onCreateRange?.(current.dayId, range.start, range.end);
     } else if (current.dragged && current.itemId) {
@@ -252,7 +326,14 @@ export function TripCalendar({ days, items, calculation, baseCurrency, onOpenIte
       window.setTimeout(() => { suppressClick.current = null; }, 0);
       if (!dayAt(event.clientX)) return;
       const item = itemById.get(current.itemId);
-      if (item && current.kind === "event") {
+      if (item && current.kind === "resize") {
+        const result = resizeEvent(item, current.currentMinute);
+        if (result) {
+          const dayIndex = orderedDays.findIndex(day => day.id === item.day_id);
+          const endDay = result.crossesMidnight ? orderedDays[dayIndex + 1]?.id ?? null : null;
+          if (!result.crossesMidnight || endDay) onMoveItem?.(item.id, item.day_id!, result.start, result.end, endDay);
+        }
+      } else if (item && current.kind === "event") {
         const result = eventMove(item, current);
         if (result) onMoveItem?.(item.id, result.dayId, result.start, result.end, result.endDayId);
       } else if (item && current.kind === "hotel") {
@@ -271,6 +352,7 @@ export function TripCalendar({ days, items, calculation, baseCurrency, onOpenIte
   };
   const movingItem = gesture?.dragged && gesture.itemId ? itemById.get(gesture.itemId) : undefined;
   const eventPreview = movingItem && gesture?.kind === "event" ? eventMove(movingItem, gesture) : null;
+  const resizePreview = movingItem && gesture?.kind === "resize" ? resizeEvent(movingItem, gesture.currentMinute) : null;
   const previewSegments = new Map<string, { start: number; end: number }>();
   if (eventPreview) {
     const first = orderedDays.findIndex(day => day.id === eventPreview.dayId);
@@ -288,22 +370,66 @@ export function TripCalendar({ days, items, calculation, baseCurrency, onOpenIte
     return shifted ? moveHotel(movingItem, orderedDays, shifted.id) : null;
   })() : null;
 
-  const gridLine = compact ? "#e4e6e2" : "#395064";
+  const gridLine = compact || preferenceKey ? "#e4e6e2" : "#395064";
   if (!visibleDays.length) return <section className="trip-calendar trip-calendar-empty" aria-label={accessibleLabel}><p>Добавьте даты поездки, чтобы увидеть календарь.</p></section>;
 
   return <section className="trip-calendar" aria-label={accessibleLabel} style={{ color: "#edf4f8", background: "#142333", borderRadius: 16, padding: 16 }}>
     {title && <h2>{title}</h2>}
-    {renderNavigation ? renderNavigation({
+    {preferenceKey && !visibleDayId && <div className={styles.controls}><label className={styles.scale}>
+      Масштаб календаря
+      <select value={scale} onChange={event => {
+        const next = event.target.value as CalendarScale;
+        setScaleOverride({ key: preferenceKey, value: next });
+        try { localStorage.setItem(preferenceKey, next); } catch { /* Display preference is optional. */ }
+        const selectedIndex = orderedDays.findIndex(day => day.id === selectedDayId);
+        const nextSize = next === "auto" || next === "trip" ? responsivePageSize : Number(next);
+        if (selectedIndex >= 0 && (selectedIndex < safeStart || selectedIndex >= safeStart + nextSize)) setPageStart(selectedIndex);
+      }} style={{ color: "#142333", background: "#fff", minHeight: 44, borderRadius: 6, padding: "0 8px" }}>
+        <option value="auto">Автоматически</option><option value="1">1 день</option><option value="3">3 дня</option><option value="7">Неделя</option><option value="trip">Вся поездка</option>
+      </select>
+    </label>
+    <label className={styles.dateJump}>
+      Перейти к дате
+      <input aria-label="Перейти к дате" type="date" min={orderedDays[0].date} max={orderedDays[orderedDays.length - 1].date} value={orderedDays.find(day => day.id === selectedDayId)?.date ?? ""} onChange={event => {
+        const index = orderedDays.findIndex(day => day.date === event.target.value);
+        if (index < 0) return;
+        setPageStart(index);
+        onSelectDate?.(orderedDays[index].id);
+      }} />
+    </label></div>}
+    {scale !== "trip" && (renderNavigation ? renderNavigation({
       previous: visibleDayId || safeStart === 0 ? undefined : () => setPageStart(Math.max(0, safeStart - pageSize)),
       next: visibleDayId || safeStart + pageSize >= orderedDays.length ? undefined : () => setPageStart(safeStart + pageSize),
-    }) : <div className="trip-calendar-navigation" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 16 }}>
+    }) : <div className="trip-calendar-navigation" style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 16 }}>
       <button type="button" className="trip-calendar-prev" disabled={!!visibleDayId || safeStart === 0} onClick={() => setPageStart(Math.max(0, safeStart - pageSize))} aria-label="Предыдущие дни">← Назад</button>
       <strong>Дни {orderedDays.findIndex(day => day.id === visibleDays[0].id) + 1}–{orderedDays.findIndex(day => day.id === visibleDays[visibleDays.length - 1].id) + 1} из {orderedDays.length} · {dateLabel(visibleDays[0].date)} — {dateLabel(visibleDays[visibleDays.length - 1].date)}</strong>
       <button type="button" className="trip-calendar-next" disabled={!!visibleDayId || safeStart + pageSize >= orderedDays.length} onClick={() => setPageStart(safeStart + pageSize)} aria-label="Следующие дни">Вперёд →</button>
       {(onCreateRange || onMoveItem || onMoveHotel) && <button type="button" aria-pressed={touchSelect} onClick={() => setTouchSelect(value => !value)}>{compact ? "Правка касанием" : touchSelect ? "Редактирование касанием включено" : "Выбирать и переносить касанием"}</button>}
-    </div>}
-    <div ref={scrollRef} className="trip-calendar-scroll" style={{ overflowX: "hidden", overflowY: "auto", maxHeight: "90vh", minHeight: 740 }}>
-      <div ref={surfaceRef} className="trip-calendar-surface" onPointerMove={updateGesture} onPointerUp={finishGesture} onPointerCancel={() => { gestureRef.current = null; setGesture(null); }}>
+    </div>)}
+    {preferenceKey && scale === "trip" && !visibleDayId ? <section className={styles.overview} aria-label="Обзор поездки">
+      {Array.from({ length: Math.ceil(orderedDays.length / 7) }, (_, weekIndex) => {
+        const week = orderedDays.slice(weekIndex * 7, weekIndex * 7 + 7);
+        return <section className={styles.week} key={week[0].id} aria-label={`Неделя ${weekIndex + 1}`}>
+          <h3>Неделя {weekIndex + 1}<span>{dateLabel(week[0].date)} — {dateLabel(week[week.length - 1].date)}</span></h3>
+          <div className={styles.days}>
+            {week.map(day => {
+              const dayItems = items.filter(item => item.day_id === day.id || item.end_day_id === day.id || (item.type === "hotel" && !!item.check_in && !!item.check_out && day.date >= item.check_in && day.date < item.check_out));
+              const summary = summaries.find(value => value.dayId === day.id);
+              return <button className={styles.day} type="button" key={day.id} aria-current={selectedDayId === day.id ? "date" : undefined} onClick={() => { setPageStart(orderedDays.findIndex(value => value.id === day.id)); onSelectDate?.(day.id); }}>
+                <strong>{dateLabel(day.date)}</strong>{day.city && <small>{day.city}</small>}{day.status && <small>{day.status}</small>}
+                <span>{eventCount(summary?.count ?? dayItems.length)}</span>
+                <ul>{dayItems.slice(0, 4).map(item => <li key={item.id}>{item.title}</li>)}</ul>
+                {dayItems.length > 4 && <small>+{dayItems.length - 4} ещё</small>}
+              </button>;
+            })}
+          </div>
+        </section>;
+      })}
+    </section> : <div ref={scrollRef} className="trip-calendar-scroll" onScroll={event => {
+      if (preferenceKey) scrollPosition.current = { top: event.currentTarget.scrollTop, left: event.currentTarget.scrollLeft };
+    }} style={{ overflowX: preferenceKey && scale !== "auto" ? "auto" : "hidden", overflowY: "auto",
+      maxHeight: preferenceKey ? "min(68dvh, 640px)" : "90vh", minHeight: preferenceKey ? 0 : 740 }}>
+      <div ref={surfaceRef} className="trip-calendar-surface" style={preferenceKey && scale !== "auto" ? { minWidth: 48 + visibleDays.length * 132 } : undefined} onPointerMove={updateGesture} onPointerUp={finishGesture} onPointerCancel={clearGesture} onLostPointerCapture={clearGesture}>
         <div className="trip-calendar-header">
         <div className="trip-calendar-dates" style={gridStyle}>
           <span aria-hidden="true" />
@@ -359,13 +485,17 @@ export function TripCalendar({ days, items, calculation, baseCurrency, onOpenIte
               const firstTime = preciseStageMinute(allStages[0]?.start_time ?? null);
               const parentTime = preciseStageMinute(sourceItem?.start_time ?? null);
               const stages = firstTime != null && firstTime === parentTime ? allStages.slice(1) : allStages;
+              const canResize = !!onMoveItem && ["activity", "rental", "meal", "other"].includes(event.itemType) && !allStages.length && !event.endpoint && !!sourceItem && !sourceItem.end_day_id && minuteOfTime(sourceItem.start_time) !== null && minuteOfTime(sourceItem.end_time) !== null;
+              const holdReady = gesture?.active && !gesture.dragged && gesture.itemId === event.itemId;
               const descriptionId = `stage-description-${calendarId}-${event.itemId}-${event.date}-${event.endpoint ?? "interval"}`;
               const displayTime = event.endpoint ? `${event.endpoint === "departure" ? "Отправление" : "Прибытие"} ${timeOf(event.startMinute)}` : `${timeOf(event.startMinute)} — ${timeOf(event.endMinute)}`;
               return <button type="button" key={`${event.itemId}-${event.date}-${event.endpoint ?? "interval"}`} className={`trip-calendar-event trip-calendar-${event.itemType} trip-calendar-${priority(event.itemType)}`} onPointerDown={pointer => {
                 pointer.stopPropagation();
                 begin(pointer, { kind: "event", dayId: day.id, anchorMinute: minuteAt(day.id, pointer.clientY), itemId: event.itemId, segmentDate: event.date });
-              }} aria-describedby={stages.length ? descriptionId : undefined} aria-pressed={selectedItemId == null ? undefined : selectedItemId === event.itemId} onClick={() => open(event.itemId)} aria-label={`Открыть ${labels[event.itemType].toLowerCase()} ${event.title}, ${event.date}, ${displayTime}`} title={`${event.title}, ${event.date}, ${displayTime}`} style={{ position: "absolute", top: cardTop(event.startMinute, hourHeight), height: cardHeight(event.startMinute, event.endMinute, hourHeight), left: `calc(${event.lane / event.laneCount * 100}% + 2px)`, width: `calc(${100 / event.laneCount}% - 4px)`, zIndex: 1, overflow: "hidden", padding: "0 4px", textAlign: "left", color: "#fff", background: color.background, border: 0, boxShadow: `inset 0 0 0 1px ${color.border}`, outline: selectedItemId === event.itemId ? "2px solid #f7d179" : undefined, outlineOffset: -2, borderRadius: 5, fontSize: 11, touchAction: touchSelect ? "none" : "auto", opacity: gesture?.kind === "event" && gesture.itemId === event.itemId && gesture.dragged ? .55 : 1 }}>
+              }} aria-describedby={stages.length ? descriptionId : undefined} aria-pressed={selectedItemId == null ? undefined : selectedItemId === event.itemId} onClick={() => open(event.itemId)} aria-label={`Открыть ${labels[event.itemType].toLowerCase()} ${event.title}, ${event.date}, ${displayTime}`} title={`${event.title}, ${event.date}, ${displayTime}`} style={{ position: "absolute", top: cardTop(event.startMinute, hourHeight), height: gesture?.kind === "resize" && gesture.itemId === event.itemId ? cardHeight(event.startMinute, gesture.currentMinute, hourHeight) : cardHeight(event.startMinute, event.endMinute, hourHeight), left: `calc(${event.lane / event.laneCount * 100}% + 2px)`, width: `calc(${100 / event.laneCount}% - 4px)`, zIndex: 1, overflow: "hidden", padding: "0 4px", textAlign: "left", color: "#fff", background: color.background, border: 0, boxShadow: `inset 0 0 0 1px ${color.border}`, outline: selectedItemId === event.itemId ? "2px solid #f7d179" : undefined, outlineOffset: -2, borderRadius: 5, fontSize: 11, touchAction: touchSelect ? "none" : "auto", opacity: gesture?.itemId === event.itemId && gesture.dragged ? .55 : 1 }}>
                 {stages.length > 0 ? <StageCardContent title={event.title} time={displayTime} stages={stages} descriptionId={descriptionId} startMinute={event.startMinute} hourHeight={hourHeight} /> : cardHeight(event.startMinute, event.endMinute, hourHeight) < 32 ? <strong>{event.title} · {displayTime}</strong> : <><strong>{event.title}</strong><span style={{ display: "block" }}>{displayTime} · {labels[event.itemType]}</span></>}
+                {holdReady && <span role="status" className={styles.holdReady}>Готово к переносу</span>}
+                {canResize && <><span aria-hidden="true" className={styles.resizeGrip} onPointerDown={pointer => { pointer.stopPropagation(); begin(pointer, { kind: "resize", dayId: day.id, anchorMinute: minuteAt(day.id, pointer.clientY), itemId: event.itemId, segmentDate: event.date }); }} /><span role="status" aria-label={resizePreview ? `Новое окончание ${resizePreview.end}` : undefined} className={styles.resizePreview}>{gesture?.kind === "resize" && gesture.itemId === event.itemId && resizePreview ? `${resizePreview.start}-${resizePreview.end}` : null}</span></>}
               </button>;
             })}
             {visualEntries.filter(block => block.kind === "airport" && block.date === day.date).map(block => {
@@ -381,7 +511,12 @@ export function TripCalendar({ days, items, calculation, baseCurrency, onOpenIte
           </div>)}
         </div>
       </div>
-    </div>
-    {!entries.events.length && !entries.airportBlocks.length && !entries.hotelBars.length && !entries.markers.length && <p className="trip-calendar-hint" style={{ marginTop: 12, color: "#b6cad9" }}>В эти дни пока нет событий со временем. Добавьте первое событие ниже.</p>}
+    </div>}
+    {!entries.events.length && !entries.airportBlocks.length && !entries.hotelBars.length && !entries.markers.length &&
+      <p className="trip-calendar-hint" style={{ marginTop: 12, color: "#b6cad9" }}>
+        {preferenceKey && scale === "trip" ? "В эти дни пока нет событий со временем."
+          : preferenceKey && onCreateRange ? "Выберите свободный интервал в сетке, чтобы добавить событие."
+            : "В эти дни пока нет событий со временем. Добавьте первое событие ниже."}
+      </p>}
   </section>;
 }

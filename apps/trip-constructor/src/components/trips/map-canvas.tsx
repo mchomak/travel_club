@@ -57,7 +57,7 @@ export function MapCanvas({ mapsKey, nodes, geometries = [], onPick, selectedIte
         attribution: '<a href="https://www.geoapify.com/">Geoapify</a> | © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors | <a href="https://openmaptiles.org/">OpenMapTiles</a>',
       });
       tiles.on("tileloadstart", (event: import("leaflet").TileEvent) => event.tile.setAttribute("referrerpolicy", "strict-origin-when-cross-origin"));
-      tiles.on("tileerror", () => { if (!cancelled) setError("Подложка недоступна. Проверьте соединение и повторите. Места и текстовый маршрут сохранены."); });
+      tiles.on("tileerror", () => { if (!cancelled) setError("Подложка недоступна. Точки и текст маршрута доступны. Если ошибка повторяется, проверьте доступ браузерного ключа Geoapify к тайлам."); });
       tiles.addTo(map);
       const layers = L.layerGroup().addTo(map);
       const markers: { marker: import("leaflet").Marker; itemId?: string }[] = [];
@@ -136,7 +136,7 @@ export function MapCanvas({ mapsKey, nodes, geometries = [], onPick, selectedIte
   }, [mapsKey, attempt]);
 
   return <div className={styles.canvasWrap}>
+    {error && <div role="status" className={styles.tileStatus}><span>{error}</span><button type="button" className="text-link" onClick={() => { if (runtime.current) runtime.current.retry(); else setAttempt(value => value + 1); }}>Повторить загрузку карты</button></div>}
     <div className={styles.canvas} ref={host} aria-label={label} />
-    {error && <p role="status">{error} <button type="button" className="text-link" onClick={() => { if (runtime.current) runtime.current.retry(); else setAttempt(value => value + 1); }}>Повторить загрузку карты</button></p>}
   </div>;
 }

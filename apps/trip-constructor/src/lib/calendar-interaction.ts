@@ -18,6 +18,16 @@ export function timeOfMinute(minute: number): string {
 }
 export function snapMinute(minute: number): number { return Math.max(0, Math.min(DAY - QUARTER, Math.floor(minute / QUARTER) * QUARTER)); }
 
+/** Resize a simple event from its end, preserving the start and allowing midnight as 24:00. */
+export function resizeEvent(item: Pick<ItemInput, "start_time" | "end_time">, endMinute: number): { start: string; end: string; crossesMidnight: boolean } | null {
+  const startTime = item.start_time;
+  const start = minuteOfTime(startTime), currentEnd = minuteOfTime(item.end_time);
+  if (startTime === null || start === null || currentEnd === null || !Number.isFinite(endMinute)) return null;
+  const firstEnd = (Math.floor(start / QUARTER) + 1) * QUARTER;
+  const snapped = Math.max(firstEnd, Math.min(DAY, Math.round(endMinute / QUARTER) * QUARTER));
+  return { start: startTime, end: snapped === DAY ? "00:00" : timeOfMinute(snapped), crossesMidnight: snapped === DAY };
+}
+
 /** A stationary pointer selects an hour; a drag selects the covered quarter-hour cells. */
 export function selectionRange(anchor: number, current: number, dragged: boolean): { start: string; end: string } {
   const first = snapMinute(anchor);

@@ -82,6 +82,30 @@ def test_hotel_does_not_collide_and_touching_intervals_are_allowed():
     assert "schedule_overlap" in {x["code"] for x in validate_business_rules(trip([hotel, a, b]))}
 
 
+def test_missing_required_schedule_is_a_publication_warning_but_expenses_are_exempt():
+    incomplete = item("22222222-2222-4222-8222-222222222222")
+    expense = item(
+        "33333333-3333-4333-8333-333333333333", type="other", day_id=None,
+    )
+    issues = validate_business_rules(trip([incomplete, expense]))
+    missing = [issue for issue in issues if issue["code"] == "missing_required_schedule"]
+    assert len(missing) == 1
+    assert missing[0]["item_id"] == incomplete["id"]
+    assert missing[0]["affects_publication"] is True
+
+
+def test_hotel_schedule_warning_uses_checkin_and_checkout_times():
+    hotel = item(
+        "22222222-2222-4222-8222-222222222222", type="hotel",
+        check_in="2027-04-01", check_out="2027-04-02",
+    )
+    issue = next(
+        issue for issue in validate_business_rules(trip([hotel]))
+        if issue["code"] == "missing_required_schedule"
+    )
+    assert issue["path"].endswith("/check_in_time")
+
+
 def test_timezone_offsets_prevent_false_collision():
     a = item(
         "22222222-2222-4222-8222-222222222222",

@@ -6,6 +6,7 @@ export type FormDraft = (
   | { kind: "settings"; values: TripCreate }
   | { kind: "day"; values: DayInput }
   | { kind: "rates"; rates: CurrencyRateInput[]; code: string }
+  | { kind: "dates"; values: { mode: "range" | "shift"; start: string; end: string } }
   | { kind: "airport"; itemId: string; boundary: AirportKind; date: string; time: string }
   | { kind: "item"; item: ItemInput; rate: string; typeChosen: boolean }
 ) & { baseline?: Record<string, unknown> };
@@ -14,6 +15,7 @@ export function formLabel(form: FormDraft) {
   switch (form.kind) {
     case "settings": return "Параметры поездки";
     case "rates": return "Валюты и курсы";
+    case "dates": return "Даты поездки";
     case "day": return `День · ${form.values.date}`;
     case "airport": return "Время в аэропорту";
     case "item": return form.item.title || "Новое событие";
@@ -40,6 +42,7 @@ function basis(trip: TripInput, form: FormDraft): Record<string, unknown> {
     case "settings": return Object.fromEntries(Object.keys(form.values).map(key => [key, trip[key as keyof TripCreate]]));
     case "day": return { ...trip.days.find(day => day.id === form.values.id) };
     case "rates": return { base_currency, rates };
+    case "dates": return { start_date, end_date };
     case "airport": return { ...trip.items.find(item => item.id === form.itemId) };
     case "item": return {
       start_date, end_date, participants, base_currency, rates,

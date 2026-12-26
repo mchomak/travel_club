@@ -172,6 +172,59 @@ def validate_schedule(payload: TripInput) -> None:
             raise PricingError(f"«{item.title}»: окончание должно быть позже начала")
 
 
+def validate_explicit_schedules(payload: TripInput, original: TripInput | None = None) -> None:
+    """Require complete schedules for new or schedule-edited events only."""
+    previous = {item.id: item for item in original.items} if original else {}
+    schedule_fields = (
+        "type", "day_id", "end_day_id", "start_time", "end_time",
+        "check_in", "check_out", "check_in_time", "check_out_time",
+        "departure_utc_offset_minutes", "arrival_utc_offset_minutes",
+    )
+    for item in payload.items:
+        if item.day_id is None and item.type in {"other", "insurance"}:
+            continue
+        old = previous.get(item.id)
+        if old is not None and all(
+            getattr(old, field) == getattr(item, field) for field in schedule_fields
+        ):
+            continue
+        fields = (
+            ("check_in", "check_out", "check_in_time", "check_out_time")
+            if item.type == "hotel" else ("day_id", "start_time", "end_time")
+        )
+        complete = all(getattr(item, field) is not None for field in fields)
+        if not complete:
+            raise PricingError(
+                f"«{item.title}»: укажите дату и время начала и завершения расписания"
+            )
+
+
+def shifted_program(original: TripInput, candidate: TripInput, offset: int) -> TripInput:
+    if not offset:
+        raise PricingError("Укажите другую дату начала программы")
+    delta = timedelta(days=offset)
+    try:
+        days = [day.model_copy(update={"date": day.date + delta}) for day in original.days]
+        items = [
+            item.model_copy(update={
+                "check_in": item.check_in + delta if item.check_in else None,
+                "check_out": item.check_out + delta if item.check_out else None,
+            })
+            for item in original.items
+        ]
+        shifted_dates = {day.id: day.date for day in days}
+        if not any(day.date == shifted_dates.get(day.id) for day in candidate.days):
+            raise PricingError("Даты дней не соответствуют переносу программы")
+        return original.model_copy(update={
+            "start_date": original.start_date + delta,
+            "end_date": original.end_date + delta,
+            "days": days,
+            "items": items,
+        })
+    except OverflowError:
+        raise PricingError("Дата переноса вне допустимого диапазона") from None
+
+
 def reconcile_dates(payload: TripInput, original: TripInput, confirmed: bool) -> TripInput:
     day_ids = [day.id for day in payload.days]
     day_dates = [day.date for day in payload.days]
@@ -216,7 +269,8 @@ def reconcile_dates(payload: TripInput, original: TripInput, confirmed: bool) ->
         )
     }
     for item in [*original.items, *payload.items]:
-        if item.calculation_mode == "hotel" and item.check_in and item.check_out:
+        uses_stay_dates = item.type == "hotel" or item.calculation_mode == "hotel"
+        if uses_stay_dates and item.check_in and item.check_out:
             populated.update(
                 day.date
                 for day in removed.values()
@@ -242,7 +296,7 @@ def reconcile_dates(payload: TripInput, original: TripInput, confirmed: bool) ->
                     if item.day_id not in removed
                     and item.end_day_id not in removed
                     and not (
-                        item.calculation_mode == "hotel"
+                        (item.type == "hotel" or item.calculation_mode == "hotel")
                         and item.check_in and item.check_out
                         and any(
                             item.check_in <= day.date < item.check_out
@@ -427,9 +481,6 @@ def import_trip(payload: TripExchange, user: Admin, db: Database):
 
 
 def import_trip_document(payload: TripExchange, user, db, *, commit=True):
-    if any("unit_price" not in item.model_fields_set and not item.price_pending
-           for item in payload.trip.items):
-        raise PricingError("Укажите стоимость или отметьте, что цена уточняется")
     if payload.trip.cover_photo_id and payload.trip.cover_photo_id.startswith("upload-"):
         raise PricingError("Загруженные фотографии можно использовать только для дней")
     ids = {
@@ -562,10 +613,18 @@ def update_trip(
     original = read_input(trip)
     preserve_omitted_fields(payload, original)
     try:
-        editable = TripInput(**payload.model_dump(exclude={"version"}))
+        editable = TripInput(**payload.model_dump(
+            exclude={"version", "shift_program_days", "validate_event_schedule"}
+        ))
     except ValidationError as error:
         raise RequestValidationError(error.errors()) from None
-    editable = prepare_edit(db, trip, editable, original, confirm_date_removal)
+    reference = (
+        shifted_program(original, editable, payload.shift_program_days)
+        if payload.shift_program_days is not None else original
+    )
+    editable = prepare_edit(db, trip, editable, reference, confirm_date_removal)
+    if payload.validate_event_schedule:
+        validate_explicit_schedules(editable, reference)
     return persist(db, trip, editable, editor_id=user.id, operation_id=operation_id, digest=digest)
 
 

@@ -168,11 +168,6 @@ def build_soft_candidate(raw: dict) -> dict:
             report(path, "invalid_item")
             reject_errors(exc, ("items", index))
             continue
-        if "unit_price" not in value and not (
-            value.get("price_pending") is True and value.get("included") is False
-        ):
-            report(path, "missing_price")
-            continue
         if (
             item.id in item_duplicates
             or any(stage.id in stage_duplicates for stage in item.stages)
@@ -198,7 +193,7 @@ def build_soft_candidate(raw: dict) -> dict:
             continue
         items.append(item)
         if "unit_price" not in value:
-            normalized.append({"path": f"{path}/unit_price", "code": "pending_price_placeholder"})
+            normalized.append({"path": f"{path}/unit_price", "code": "empty_price_zero"})
     candidate = candidate.model_copy(update={"items": items})
     try:
         validate_schedule(candidate)

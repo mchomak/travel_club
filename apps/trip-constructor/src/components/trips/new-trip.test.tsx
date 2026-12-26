@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NewTrip } from "./new-trip";
 import { tripApi } from "@/lib/trips";
@@ -39,7 +39,7 @@ test("creates a trip with an explicitly chosen cover photo", async () => {
     cover_photo_id: "tropical-coast",
   })));
 });
-test("basic creation hides advanced fields, always creates a draft and resumes at transport", async () => {
+test("basic creation hides advanced fields, always creates a draft and opens the calendar", async () => {
   const create = vi.spyOn(tripApi, "create").mockResolvedValue({ id: "created" } as TripDocument);
   const user = userEvent.setup(); render(<NewTrip />);
   expect(screen.queryByLabelText("Статус")).not.toBeInTheDocument();
@@ -48,5 +48,18 @@ test("basic creation hides advanced fields, always creates a draft and resumes a
   await user.click(screen.getByRole("button", { name: "Создать поездку" }));
   await waitFor(() => expect(create).toHaveBeenCalledOnce());
   expect(create.mock.calls[0][0]).toMatchObject({ status: "draft", internal_title: "Япония" });
-  expect(navigation.replace).toHaveBeenCalledWith("/admin/trips/created/builder?step=2");
+  expect(navigation.replace).toHaveBeenCalledWith("/admin/trips/created?workspace=v2&section=calendar");
+});
+
+test("does not create two trips when the form is submitted twice while the request is pending", async () => {
+  let resolve!: (document: TripDocument) => void;
+  const create = vi.spyOn(tripApi, "create").mockImplementation(() => new Promise<TripDocument>(done => { resolve = done; }));
+  const user = userEvent.setup(); render(<NewTrip />);
+  await user.type(screen.getByLabelText("Название поездки"), "Япония");
+  const form = screen.getByRole("button", { name: "Создать поездку" }).closest("form")!;
+  fireEvent.submit(form);
+  fireEvent.submit(form);
+  await waitFor(() => expect(create).toHaveBeenCalledOnce());
+  resolve({ id: "created" } as TripDocument);
+  await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/admin/trips/created?workspace=v2&section=calendar"));
 });

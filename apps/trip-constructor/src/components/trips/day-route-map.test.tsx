@@ -13,6 +13,44 @@ vi.mock('@/lib/use-maps-config',()=>({useMapsConfig:()=>({...configState,error:n
 vi.mock('./map-canvas',()=>({MapCanvas:({nodes,geometries,label}:{nodes:unknown[];geometries:unknown[];label:string})=><div aria-label={label} data-nodes={JSON.stringify(nodes)} data-lines={JSON.stringify(geometries)}/> }));
 afterEach(()=>{cleanup();vi.restoreAllMocks();configState.config.routing_enabled=false;configState.config.maps_key=null;});
 
+test('workspace puts the map before the boundary and route controls', () => {
+ configState.config.maps_key = 'test-maps-key';
+ const day = emptyDay('2028-02-01');
+ render(<DayRouteMap trip={{...newTrip(),days:[day],items:[],rates:[]}} dayId={day.id} onChange={()=>{}} mapFirst />);
+ const map = screen.getByLabelText('Карта выбранного дня');
+ const boundary = screen.getByRole('combobox', {name:'Начало дня'});
+ expect(map.compareDocumentPosition(boundary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test('offline keeps the route list available without loading the online map',()=>{
+ const online=vi.spyOn(navigator,'onLine','get').mockReturnValue(false);
+ configState.config.maps_key='test';
+ const day=emptyDay('2026-10-01');
+ render(<DayRouteMap trip={{...newTrip(),days:[day],items:[],rates:[]}} dayId={day.id} onChange={()=>{}}/>);
+ expect(screen.getByText(/Нет соединения: онлайн-карта/)).toBeInTheDocument();
+ expect(screen.queryByLabelText('Карта выбранного дня')).not.toBeInTheDocument();
+ expect(screen.getByLabelText('Участки маршрута')).toBeInTheDocument();
+ online.mockRestore();
+});
+
+test('optional unset day boundaries are described without claiming all places are filled',()=>{
+ const day=emptyDay('2026-10-01');
+ render(<DayRouteMap trip={{...newTrip(),days:[day],items:[],rates:[]}} dayId={day.id} onChange={()=>{}}/>);
+ expect(screen.queryByText('Все места заполнены')).not.toBeInTheDocument();
+ fireEvent.click(screen.getByText('Проверка мест'));
+ expect(screen.getByText(/Начало дня: место не указано/)).toBeVisible();
+ expect(screen.getByText(/Конец дня: место не указано/)).toBeVisible();
+ expect(screen.queryByText(/замечаний/)).not.toBeInTheDocument();
+});
+
+test('reports incomplete connections and scheduled overnight transport',()=>{
+ const first=emptyDay('2026-10-01'),second=emptyDay('2026-10-02');
+ const flight={...newItem('flight',first,'RUB',first.date),title:'Рейс',start_time:'23:00',end_time:'02:00',end_day_id:second.id};
+ render(<DayRouteMap trip={{...newTrip(),start_date:first.date,end_date:second.date,days:[first,second],items:[flight],rates:[]}} dayId={first.id} onChange={()=>{}}/>);
+ expect(screen.getByText(/Запланированный переезд · 2026-10-01 23:00 → 2026-10-02 02:00/)).toBeInTheDocument();
+ expect(screen.getByText(/Неполный итог/)).toBeInTheDocument();
+});
+
 test('a saved transfer shows capacity-based vehicles, without treating quantity as vehicles in fixed mode',()=>{
  const day=emptyDay('2026-10-01'),point:MapPlace={name:'Парк',address:'',latitude:1,longitude:2,provider:'manual'};
  const base:TripInput={...newTrip(),participants:5,start_date:day.date,end_date:day.date,days:[day],rates:[],items:[{...newItem('activity',day,'RUB',day.date),title:'Парк',start_time:'12:00',map_place:point},{...newItem('meal',day,'RUB',day.date),title:'Кафе',start_time:'15:00',map_place:{...point,name:'Кафе',latitude:3}}]};
@@ -70,17 +108,18 @@ test('an intermediate travel day does not report its transit as a missing place'
  expect(screen.getByText('Все места заполнены')).toBeInTheDocument();
 });
 
-test('a local transfer across midnight shows both numbered real points on the departure day',()=>{
+test('a local transfer across midnight keeps the next day destination in the text but off the departure day map',()=>{
  configState.config.maps_key='test';
  const first=emptyDay('2026-10-01'),second=emptyDay('2026-10-02'),point:MapPlace={name:'Аэропорт',address:'',latitude:1,longitude:2,provider:'manual'};
  const taxi={...newItem('transfer',first,'RUB',first.date),title:'Такси',subtype:'taxi' as const,end_day_id:second.id,start_time:'23:50',end_time:'00:20',map_place:point,map_end_place:{...point,name:'Отель',latitude:3}};
  render(<DayRouteMap trip={{...newTrip(),days:[first,second],items:[taxi],rates:[]}} dayId={first.id} onChange={()=>{}}/>);
  const group=screen.getByRole('group',{name:'Такси'});
- expect(group).toHaveTextContent('Маркер 1');expect(group).toHaveTextContent('Маркер 2');
+ expect(group).toHaveTextContent('Маркер 1');expect(group).not.toHaveTextContent('Маркер 2');
+ expect(group).toHaveTextContent('Отель · 2 октября');
  expect(within(group).getAllByRole('link',{name:'Открыть место на карте'})).toHaveLength(2);
  expect(group).toHaveTextContent('23:50–00:20');
  const nodes=JSON.parse(screen.getByLabelText('Карта выбранного дня').getAttribute('data-nodes')!);
- expect(nodes.map((node:{place:MapPlace})=>node.place.name)).toEqual(['Аэропорт','Отель']);
+ expect(nodes.map((node:{place:MapPlace})=>node.place.name)).toEqual(['Аэропорт']);
 });
 
 test('an imported Google link can be confirmed as a map point without changing the link',async()=>{

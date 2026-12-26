@@ -8,6 +8,7 @@ import { announceDraftLogin, closeDrafts, DraftSession, findDraft, openDraft, ty
 import { listDrafts, openStorage } from "./draft-storage";
 import { tripInput } from "./trips";
 import { emptyDay, newItem } from "./trip-ui";
+import { shiftProgram } from "./program-dates";
 
 test("external reimport replaces only a clean draft and preserves unsaved edits", () => {
   const input = vectors.cases[0].input as TripInput;
@@ -72,6 +73,49 @@ function indexedDBForTest() {
   vi.stubGlobal("indexedDB", new IDBFactory());
   vi.stubGlobal("IDBKeyRange", IDBKeyRange);
 }
+
+test("a one-day program shift and its undo keep the original day IDs across acknowledgements", async () => {
+  const original = {
+    ...fixture(), start_date: "2028-02-28", end_date: "2028-03-01",
+    days: ["2028-02-28", "2028-02-29", "2028-03-01"].map(emptyDay),
+  };
+  const persist = vi.fn<SaveTrip>(async (_id, input) => ({
+    ...original, ...input, items: [], version: input.version + 1,
+  }));
+  const session = new DraftSession(original, persist);
+  session.change(shiftProgram(session.draft, "2028-02-29"));
+  await session.save();
+  expect(persist.mock.calls[0][1]).toMatchObject({ version: 1, shift_program_days: 1 });
+  expect(session.draft.days.map(day => day.id)).toEqual(original.days.map(day => day.id));
+  expect(session.draft.days.map(day => day.date)).toEqual(["2028-02-29", "2028-03-01", "2028-03-02"]);
+  session.undo();
+  await session.save();
+  expect(persist.mock.calls[1][1]).toMatchObject({ version: 2, shift_program_days: -1 });
+  expect(session.draft.days.map(day => day.date)).toEqual(original.days.map(day => day.date));
+  expect(session.draft.days.map(day => day.id)).toEqual(original.days.map(day => day.id));
+});
+
+test("conflicting program shifts require a choice and save against the newer date and version", async () => {
+  const original = {
+    ...fixture(), start_date: "2028-02-28", end_date: "2028-03-01",
+    days: ["2028-02-28", "2028-02-29", "2028-03-01"].map(emptyDay),
+  };
+  const remote: TripDocument = {
+    ...original, ...shiftProgram(original, "2028-03-01"), items: [], version: 2,
+  };
+  const persist = vi.fn<SaveTrip>()
+    .mockRejectedValueOnce(new ApiError(409, "VERSION_CONFLICT", "Поездка обновлена"))
+    .mockImplementation(async (_id, input) => ({ ...remote, ...input, items: [], version: 3 }));
+  const session = new DraftSession(original, persist, { get: async () => remote });
+  session.change(shiftProgram(session.draft, "2028-02-29"));
+  await expect(session.save()).rejects.toThrow();
+  expect(session.getSnapshot().status).toBe("conflict");
+  expect(persist).toHaveBeenCalledTimes(1);
+  await session.resolve("local");
+  expect(persist.mock.calls[1][1]).toMatchObject({ version: 2, shift_program_days: -1 });
+  expect(session.draft.days.map(day => day.id)).toEqual(original.days.map(day => day.id));
+  expect(session.draft.start_date).toBe("2028-02-29");
+});
 
 test("A in flight, then B and C, persists only A and C and restores C from IndexedDB", async () => {
   indexedDBForTest();

@@ -279,6 +279,25 @@ def _schedule(trip: TripInput, profile: str) -> Iterable[dict]:
     days = {day.id: day.date for day in trip.days}
     intervals = []
     for index, item in enumerate(trip.items):
+        is_general_expense = item.day_id is None and item.type in {"other", "insurance"}
+        if not is_general_expense:
+            required = (
+                ("check_in", "check_out", "check_in_time", "check_out_time")
+                if item.type == "hotel" else ("day_id", "start_time", "end_time")
+            )
+            field = next((name for name in required if getattr(item, name) is None), None)
+            if field:
+                yield _issue(
+                    "missing_required_schedule", "schedule", "warning",
+                    f"/trip/items/{index}/{field}",
+                    "Не указано полное расписание события.",
+                    day_id=item.day_id, item_id=item.id,
+                    expected=(
+                        "Укажите день и время начала и завершения события. "
+                        "Для отеля укажите даты и время заезда и выезда."
+                    ),
+                    affects_publication=True,
+                )
         if (
             item.type == "hotel"
             or item.day_id not in days

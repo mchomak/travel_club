@@ -1,5 +1,7 @@
 import { expect, test, type APIRequestContext, type Page, type Locator } from '@playwright/test';
 import { randomBytes } from 'node:crypto';
+import { realpathSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type { TripDocument, TripInput, MapPlace, ItemInput } from '../src/lib/contracts';
 import { newItem, newTrip } from '../src/lib/trip-ui';
@@ -9,10 +11,18 @@ import { requirePlaywrightBaseURL } from './isolation-guard';
 
 const login = `m${randomBytes(4).toString('hex')}`;
 const password = randomBytes(32).toString('base64url');
-const project = path.resolve(import.meta.dirname, '../../..');
 const headers = { 'X-Requested-With': 'TravelClub' };
 let cookies: Awaited<ReturnType<APIRequestContext['storageState']>>['cookies'] = [];
-const qa = process.env.PLAYWRIGHT_QA_DIR ?? path.join(project, 'docs/qa/map-workflow');
+const qa = process.env.PLAYWRIGHT_QA_DIR ? realpathSync(process.env.PLAYWRIGHT_QA_DIR) : null;
+if (qa) {
+  const relative = path.relative(realpathSync(os.tmpdir()), qa);
+  if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+    throw new Error('PLAYWRIGHT_QA_DIR must be an existing directory inside the system temporary directory.');
+  }
+}
+async function screenshot(locator: Locator, name: string) {
+  if (qa) await locator.screenshot({ path: path.join(qa, name) });
+}
 test.beforeAll(async ({ playwright }) => {
   database("import json,sys; from app.db import SessionLocal; from app.bootstrap import create_admin; p=json.load(sys.stdin); db=SessionLocal(); create_admin(db,p['login'],p['password']); db.close()", { login, password });
   const api = await playwright.request.newContext({ baseURL: requirePlaywrightBaseURL(process.env.PLAYWRIGHT_BASE_URL) });
@@ -113,7 +123,7 @@ function geographicPoint(dialog: Locator, label: string) {
 }
 async function editPoint(point: Locator, label: string) {
   await point.getByLabel(`Действия: ${label}`).click();
-  await point.getByRole('button', { name: 'Изменить место', exact: true }).click();
+  await point.locator('details[open]').getByRole('button', { name: 'Изменить место', exact: true }).click();
 }
 test('real Leaflet route, mode and boundaries survive save/reload/duplicate; missing places break connectivity', async ({ page }) => {
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
@@ -149,7 +159,7 @@ test('real Leaflet route, mode and boundaries survive save/reload/duplicate; mis
     await page.setViewportSize({ width, height: 1000 });
     await section(page).scrollIntoViewIfNeeded();
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    await section(page).screenshot({ path: path.join(qa, `route-${width}.png`) });
+    await screenshot(section(page), `route-${width}.png`);
     const overflow = await page.evaluate(() => ({ width: innerWidth, scroll: document.documentElement.scrollWidth, elements: Array.from(document.querySelectorAll('body *')).filter(el => el.getBoundingClientRect().right > innerWidth + 1 && getComputedStyle(el).position !== 'absolute').slice(0, 12).map(el => ({ tag: el.tagName, class: el.className, right: el.getBoundingClientRect().right })) }));
     expect.soft(overflow.scroll, JSON.stringify(overflow)).toBeLessThanOrEqual(width);
     expect((await map(page).boundingBox())!.height).toBeGreaterThanOrEqual(width > 760 ? 550 : 375);
@@ -201,7 +211,7 @@ test('real Leaflet route, mode and boundaries survive save/reload/duplicate; mis
         }));
       expect(controls.length).toBeGreaterThan(0);
       expect(controls.filter(control => control.left < sectionBox!.x - 1 || control.right > sectionBox!.x + sectionBox!.width + 1), JSON.stringify(controls)).toEqual([]);
-      await expect(section(page).getByRole('group').first().getByRole('button').first()).toBeEnabled();
+      await expect(section(page).getByRole('group', { name: 'Музей утром → Сад вечером', exact: true }).getByRole('button', { name: /Машина/ })).toBeEnabled();
       const layout = await page.locator('.editor-layout').evaluate(element => {
         const route = element.querySelector('.route-workspace')!.getBoundingClientRect();
         const finances = element.querySelector('.finance-panel')!.getBoundingClientRect();
@@ -220,7 +230,7 @@ test('real Leaflet route, mode and boundaries survive save/reload/duplicate; mis
     await expect(map(page).locator('.leaflet-marker-icon')).toHaveCount(4);
     await expect.poll(() => map(page).evaluate(el => { const r=el.getBoundingClientRect(); return Array.from(el.querySelectorAll('.leaflet-marker-icon')).every(marker => { const m=marker.getBoundingClientRect(); return m.left>=r.left&&m.right<=r.right&&m.top>=r.top&&m.bottom<=r.bottom; }); })).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await section(page).screenshot({ path: path.join(qa, `route-initial-${width}.png`) });
+    await screenshot(section(page), `route-initial-${width}.png`);
   }
   await page.setViewportSize({ width: 1440, height: 1000 });
   await chooseDay(page, 2);
@@ -239,6 +249,7 @@ test('real Leaflet route, mode and boundaries survive save/reload/duplicate; mis
   expect(copy.days[0].map_end).toMatchObject({ ...b });
   expect(copy.items.find(item => item.title === 'Музей утром')?.map_place).toMatchObject({ ...a });
   expect(copy.days[0].map_leg_modes).toContainEqual({ from_key: `item:${copy.items.find(item => item.title === 'Музей утром')!.id}:start`, to_key: `item:${copy.items.find(item => item.title === 'Сад вечером')!.id}:start`, mode: 'walk' });
+  await page.getByRole('button', { name: 'Карта', exact: true }).click();
   await expect(section(page).getByRole('group', { name: 'Музей утром → Сад вечером', exact: true }).getByRole('button', { name: /Пешком/ })).toHaveAttribute('aria-pressed', 'true');
   expect(errors).toEqual([]);
 });
@@ -276,8 +287,8 @@ test('keyless Google point selects inline, collapses, reopens and persists witho
   expect(stored.items[0].map_place).toMatchObject({ latitude: 31.23, longitude: 121.47, provider: 'google_link' });
   expect(stored.items[0].map_end_place).toMatchObject({ latitude: 31.24, longitude: 121.49, provider: 'google_link' });
   await page.setViewportSize({ width: 320, height: 844 });
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await section(page).screenshot({ path: path.join(qa, 'keyless-320.png') });
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  await screenshot(section(page), 'keyless-320.png');
 });
 
 test('failed link opens accessible fallback search; selected place can be replaced and removed', async ({ page }) => {
@@ -353,11 +364,10 @@ test('overnight airports, changing hotels, ambiguous manual boundaries and untim
   await expect(start.getByRole('combobox', { name: 'Начало дня', exact: true })).toHaveValue(/Аэропорт прибытия/);
   await section(page).getByText('Порядок событий без времени', { exact: true }).click();
   await section(page).getByRole('button', { name: 'Переместить Вторая прогулка вверх', exact: true }).click();
+  await expect(section(page).getByRole('group', { name: 'Вторая прогулка → Первая прогулка', exact: true })).toBeVisible();
   await saved(page);
   await page.reload(); await chooseDay(page, 2);
-  const stops = section(page).locator('ol > li');
-  await expect(stops.nth(1)).toContainText('Вторая прогулка');
-  await expect(stops.nth(2)).toContainText('Первая прогулка');
+  await expect(section(page).getByRole('group', { name: 'Вторая прогулка → Первая прогулка', exact: true })).toBeVisible();
   const current = await (await page.request.get(`/api/trips/${trip.id}`)).json() as TripDocument;
   expect(current.items.find(item => item.title === 'Вторая прогулка')!.position).toBeLessThan(current.items.find(item => item.title === 'Первая прогулка')!.position);
   expect(current.days[1].map_start).toBeNull(); expect(current.days[1].map_end).toBeNull();
@@ -390,7 +400,7 @@ test('429, unavailable routes, provider errors and config failures show honest s
   await expect(leg.getByRole('button', { name: /Транспорт/ })).toHaveCount(0);
   await expect(section(page)).toContainText('Неполный итог · рассчитано 0 из 1 участков');
   await expect(map(page).locator('.leaflet-overlay-pane path')).toHaveCount(0);
-  await section(page).screenshot({ path: path.join(qa, 'provider-errors.png') });
+  await screenshot(section(page), 'provider-errors.png');
   recovered = true;
   await leg.getByRole('button', { name: 'Повторить расчёт участка', exact: true }).click();
   await expect(leg.getByRole('button', { name: /Машина/ })).toContainText('4,2 км · 10 мин');
@@ -426,9 +436,9 @@ test('late responses from the previous day cannot replace the current day route'
     input.days[1].map_start = place('Новый старт', 40, 116); input.days[1].map_end = place('Новый финиш', 40.01, 116.02);
   });
   try {
-    await page.goto(`/admin/trips/${trip.id}`);
+    await page.goto(`/admin/trips/${trip.id}?workspace=v2&section=map&day=${trip.days[0].id}`);
     await expect.poll(() => pending).toBe(2);
-    await chooseDay(page, 2);
+    await page.getByRole('region', { name: 'Карта дня', exact: true }).getByLabel('День').selectOption(trip.days[1].id);
     const leg = section(page).getByRole('group', { name: 'Новый старт → Новый финиш', exact: true });
     await expect(leg.getByRole('button', { name: /Машина/ })).toContainText('4,2 км · 10 мин');
     await expect(map(page).locator('.leaflet-overlay-pane path')).toHaveCount(1);
@@ -448,7 +458,7 @@ test('tile failures explain the missing basemap and real Leaflet recovers withou
   let recovered = false;
   await page.route('https://maps.geoapify.com/**', async route => { if (recovered) await route.fallback(); else await route.fulfill({ status: 503, body: 'Test tile unavailable' }); });
   const trip = await fixture(page, input => { input.days[0].map_start = a; input.days[0].map_end = b; });
-  await page.goto(`/admin/trips/${trip.id}`);
+  await page.goto(`/admin/trips/${trip.id}?workspace=v2&section=map&day=${trip.days[0].id}`);
   await expect(section(page)).toContainText('Подложка недоступна');
   await expect(map(page).locator('.leaflet-marker-icon')).toHaveCount(2);
   await expect(section(page)).toContainText('Тестовая точка Музей');
@@ -494,14 +504,18 @@ for (const width of [1440, 390, 320]) {
     await dialog.getByLabel('Название события').fill('Мой международный рейс');
     await dialog.getByRole('button',{name:'Сохранить'}).click(); await saved(page);
     await page.getByRole('region',{name:'Добавить в маршрут'}).getByRole('button',{name:'Транспорт',exact:true}).click();
-    await dialog.getByText('Дополнительные настройки', { exact: true }).click();
-    await dialog.getByText('Изменить подвид', { exact: true }).click();
-    await dialog.getByLabel('Подвид').selectOption('taxi');
+    await dialog.getByRole('button',{name:'Изменить категорию'}).click();
+    await dialog.getByLabel('Подкатегория').selectOption('taxi');
+    await dialog.getByRole('button',{name:'Применить категорию'}).click();
     await expect(dialog.getByLabel('Название события')).toHaveValue('Такси 1');
-    await dialog.getByLabel('Подвид').selectOption('walk');
+    await dialog.getByRole('button',{name:'Изменить категорию'}).click();
+    await dialog.getByLabel('Подкатегория').selectOption('walk');
+    await dialog.getByRole('button',{name:'Применить категорию'}).click();
     await expect(dialog.getByLabel('Название события')).toHaveValue('Пеший переход 1');
     await dialog.getByLabel('Название события').fill('Личный переезд');
-    await dialog.getByLabel('Подвид').selectOption('taxi');
+    await dialog.getByRole('button',{name:'Изменить категорию'}).click();
+    await dialog.getByLabel('Подкатегория').selectOption('taxi');
+    await dialog.getByRole('button',{name:'Применить категорию'}).click();
     await expect(dialog.getByLabel('Название события')).toHaveValue('Личный переезд');
     const departure = geographicPoint(dialog, 'Точка отправления');
     const arrival = geographicPoint(dialog, 'Точка прибытия');
@@ -526,7 +540,7 @@ for (const width of [1440, 390, 320]) {
     await chooseOption(dialog,'Прилёт — страна',/^Китай · CN$/);
     await expect(dialog.getByRole('combobox',{name:'Прилёт — город',exact:true})).toHaveValue('');
     await expect(dialog.getByLabel('Название события')).toHaveValue('Мой международный рейс');
-    await dialog.screenshot({path:path.join(qa,`flight-form-${width}.png`)});
+    await screenshot(dialog, `flight-form-${width}.png`);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     await dialog.getByRole('button',{name:'Отмена',exact:true}).click();
     await page.getByRole('dialog',{name:'Закрыть без сохранения?'}).getByRole('button',{name:'Не сохранять',exact:true}).click();
@@ -569,12 +583,14 @@ for (const mode of ['drive','walk'] as const) {
       await section(page).scrollIntoViewIfNeeded();
       expect((await map(page).boundingBox())!.height).toBeGreaterThanOrEqual(width>760?550:375);
       expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-      await section(page).screenshot({path:path.join(qa,`auto-${mode}-${width}.png`)});
+      await screenshot(section(page), `auto-${mode}-${width}.png`);
     }
     if(mode==='drive'){
       await section(page).getByRole('button',{name:'Открыть трансфер',exact:true}).click();
       await dialog.locator('summary').getByText('Стоимость', { exact: true }).click();
       await dialog.getByLabel('Цена за единицу',{exact:true}).fill('0');
+      await dialog.getByLabel('Статус стоимости',{exact:true}).selectOption('free');
+      await dialog.getByLabel('Учитывать в стоимости поездки',{exact:true}).check();
       await dialog.getByRole('button',{name:'Сохранить'}).click(); await saved(page);
       stored=await(await page.request.get(`/api/trips/${trip.id}`)).json() as TripDocument;
       transfer=stored.items.find(item=>item.auto_transfer)!;
@@ -590,6 +606,7 @@ for (const mode of ['drive','walk'] as const) {
     expect(copy.items.filter(item=>item.auto_transfer)).toHaveLength(1);
     expect(copied.auto_transfer).toMatchObject({mode,duration_seconds:540,from_key:`item:${copy.items.find(item=>item.title==='Отправная прогулка')!.id}:start`,to_key:`item:${copy.items.find(item=>item.title==='Встреча в саду')!.id}:start`});
     expect(copied.id).not.toBe(transfer.id);
+    await page.getByRole('button',{name:'Карта',exact:true}).click();
     await expect(section(page).getByRole('button',{name:'Открыть трансфер',exact:true})).toHaveCount(1);
   });
 }

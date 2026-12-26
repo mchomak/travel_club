@@ -368,6 +368,11 @@ class ItemInput(DTO):
     check_in_time: time | None = None
     check_out_time: time | None = None
 
+    @field_validator("unit_price", mode="before")
+    @classmethod
+    def empty_price_is_zero(cls, value):
+        return Decimal(0) if value == "" else value
+
     @field_validator("start_time", "end_time", "check_in_time", "check_out_time")
     @classmethod
     def local_clock_without_timezone(cls, value: time | None) -> time | None:
@@ -491,6 +496,8 @@ class TripExchange(DTO):
 
 
 class TripUpdate(TripInput):
+    shift_program_days: int | None = Field(default=None, strict=True, ge=-3652058, le=3652058)
+    validate_event_schedule: bool = Field(default=False, strict=True)
     version: int = Field(gt=0, strict=True)
 
 

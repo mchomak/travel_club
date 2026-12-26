@@ -3,6 +3,7 @@ import { ApiError, apiRequest } from "./api";
 import { tripApi, tripHeaders, tripInput } from "./trips";
 import { clearStored, openStorage, type DraftStorage, type PendingOperation } from "./draft-storage";
 import { mergeDraft, rebaseDraft, type Choice, type DraftConflict } from "./draft-merge";
+import { programShiftDays } from "./program-dates";
 
 export type SaveTrip = (id: string, trip: TripUpdate, confirm: boolean, operationId?: string) => Promise<TripDocument>;
 export interface DraftState {
@@ -57,6 +58,7 @@ export class DraftSession {
   private past: TripInput[] = [];
   private future: TripInput[] = [];
   private group?: { key: string; at: number };
+  private requireSchedule = false;
 
   constructor(document: TripDocument, private persist: SaveTrip, private options: Options = {}) {
     const local = options.storage?.initial;
@@ -169,6 +171,10 @@ export class DraftSession {
   private active() {
     if (this.stopped) throw new Error("Сессия редактирования завершена.");
     if (this.blocked) throw this.state.error ?? new Error("Войдите снова для синхронизации.");
+  }
+
+  setScheduleValidation(required: boolean) {
+    this.requireSchedule = required;
   }
 
   change(draft: TripInput, group?: string) {
@@ -335,8 +341,15 @@ export class DraftSession {
       let merges = 0;
       while (this.state.dirty) {
         this.active();
+        const shift = programShiftDays(this.document, this.draft);
         const operation = this.pending ?? {
-          id: crypto.randomUUID(), input: { ...this.draft, version: this.document.version }, confirm,
+          id: crypto.randomUUID(),
+          input: {
+            ...this.draft, version: this.document.version,
+            ...(shift === undefined ? {} : { shift_program_days: shift }),
+            ...(this.requireSchedule ? { validate_event_schedule: true } : {}),
+          },
+          confirm,
         };
         confirm = false;
         this.pending = operation;

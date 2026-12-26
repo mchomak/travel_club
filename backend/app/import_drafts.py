@@ -184,12 +184,7 @@ def apply_draft(draft_id: UUID, version: int, user: Admin, db: Database):
     try:
         validation = validate_trip_document(draft.source)
         source = json.loads(draft.source)
-        missing_price = any(
-            isinstance(item, dict) and "unit_price" not in item
-            and not (item.get("price_pending") is True and item.get("included") is False)
-            for item in source["trip"].get("items", [])
-        ) if isinstance(source["trip"].get("items", []), list) else False
-        if validation["document_checks_passed"] and not missing_price:
+        if validation["document_checks_passed"]:
             payload = TripExchange.model_validate_json(draft.source)
             result = import_trip_document(payload, user, db, commit=False)
         else:

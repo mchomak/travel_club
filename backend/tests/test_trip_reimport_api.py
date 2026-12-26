@@ -208,3 +208,31 @@ def test_added_stage_is_persisted_at_proposed_position(reimport_client):
     assert [x["id"] for x in client.get(path).json()["items"][0]["stages"]] == [
         added, first, second
     ]
+
+
+def test_preview_preserves_current_price_when_proposed_omits_it(reimport_client):
+    client = reimport_client
+    trip = create_trip(client)
+    path = f"/api/trips/{trip['id']}"
+    edit = editable(trip)
+    edit["items"] = [{"id": str(uuid4()), "type": "other", "title": "Item",
+                      "calculation_mode": "fixed", "currency": "RUB", "unit_price": "100"}]
+    saved = client.put(path, headers=HEADERS, json=edit).json()
+    exported = client.post(path + "/reimport/export", headers=HEADERS).json()
+    edit = editable(saved)
+    edit["items"][0]["unit_price"] = "150"
+    updated = client.put(path, headers=HEADERS, json=edit).json()
+    proposed = deepcopy(exported["trip"])
+    del proposed["items"][0]["unit_price"]
+    proposed["items"][0]["title"] = "Changed"
+    payload = {"snapshot_id": exported["snapshot_id"], "proposed": proposed}
+    response = client.post(path + "/reimport/preview", headers=HEADERS, json=payload)
+    assert response.status_code == 200, response.text
+    assert response.json()["estimate_after"]["cost_total"] == "150.00"
+    assert not any(c["path"].endswith("/unit_price") for c in response.json()["changes"])
+    applied = client.post(path + "/reimport/apply", headers=HEADERS, json={
+        **payload, "expected_version": updated["version"],
+        "selected_paths": [f"/items/{edit['items'][0]['id']}/title"],
+    })
+    assert applied.status_code == 200, applied.text
+    assert applied.json()["trip"]["calculation"]["cost_total"] == "150.00"

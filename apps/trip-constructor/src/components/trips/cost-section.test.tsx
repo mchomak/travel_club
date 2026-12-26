@@ -82,12 +82,19 @@ test('re-entering a price for an initially pending flight preserves manual exclu
   const status = screen.getByLabelText('Статус стоимости');
   const included = screen.getByLabelText('Учитывать в стоимости поездки');
   await user.type(price, '100');
+  expect(status).toHaveValue('pending');
+  expect(included).toBeDisabled();
+  await user.selectOptions(status, 'known');
+  expect(included).not.toBeChecked();
+  await user.click(included);
   expect(included).toBeChecked();
   await user.click(included);
   await user.selectOptions(status, 'pending');
   await user.clear(price);
   await user.type(price, '250');
-  expect(status).toHaveValue('known');
+  expect(status).toHaveValue('pending');
+  await user.selectOptions(status, 'known');
+  expect(included).not.toBeChecked();
   await user.click(screen.getByRole('button', { name: 'Сохранить перелёт' }));
 
   expect(save).toHaveBeenCalledWith(expect.objectContaining({ unit_price: '250', price_pending: false, included: false }), undefined);

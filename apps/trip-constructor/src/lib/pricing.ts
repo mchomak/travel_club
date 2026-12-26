@@ -51,7 +51,7 @@ export function calculateTrip(trip: TripInput): Calculation {
   const days = trip.days.filter(d => d.date >= trip.start_date && d.date <= trip.end_date).sort((a, b) => a.date.localeCompare(b.date)).map(day => ({ day_id: day.id, date: day.date, groups: { transport: new D(0), accommodation: new D(0), activities: new D(0), other: new D(0) }, total: new D(0) }));
   let general = new D(0), cost = new D(0);
   const items = trip.items.map(item => {
-    const price = decimal(item.unit_price, `${item.title}: цена`, "999999999999", 2);
+    const price = decimal(item.unit_price === "" ? "0" : item.unit_price, `${item.title}: цена`, "999999999999", 2);
     const quantity = decimal(item.quantity, `${item.title}: количество`, "10000", 4, true);
     if (!rates.has(item.currency)) throw new Error(`Укажите курс ${item.currency}: сколько ${trip.base_currency} стоит 1 ${item.currency}`);
     const people = item.participants_override === null ? trip.participants : integer(item.participants_override, "Участники элемента");
@@ -82,7 +82,7 @@ export function calculateTrip(trip: TripInput): Calculation {
       if (start < 0) throw new Error(`${item.title}: день находится вне поездки`);
       if (start + item.duration_days > days.length) throw new Error(`${item.title}: число дней выходит за пределы поездки. Уменьшите длительность, выберите более ранний день или продлите поездку`);
     }
-    if (!item.included) return snapshot;
+    if (!item.included || item.price_pending) return snapshot;
     cost = cost.plus(normalized); byType[item.type] = byType[item.type].plus(normalized);
     const addDay = (day: typeof days[number], share: Decimal) => { day.total = day.total.plus(share); day.groups[category[item.type]] = day.groups[category[item.type]].plus(share); };
     if (nights.length) {

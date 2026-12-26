@@ -175,3 +175,16 @@ def test_reorder_with_new_and_manual_stages_preserves_manual_stage():
     assert result["items"][0]["stages"] == [
         {"id": B}, {"id": extra}, {"id": manual}, {"id": A}
     ]
+
+
+def test_omitted_price_in_reimport_preserves_current_price():
+    base = {"items": [{"id": A, "title": "old", "unit_price": "100"}]}
+    current = {"items": [{"id": A, "title": "old", "unit_price": "150"}]}
+    proposed = {"items": [{"id": A, "title": "new"}]}
+    changes = preview_reimport(base, current, proposed)
+    assert [change["path"] for change in changes] == [f"/items/{A}/title"]
+    result = apply_reimport(base, current, proposed, [f"/items/{A}/title"])
+    assert result["items"][0]["unit_price"] == "150"
+    proposed["items"][0]["unit_price"] = ""
+    paths = {c["path"] for c in preview_reimport(base, current, proposed)}
+    assert f"/items/{A}/unit_price" in paths

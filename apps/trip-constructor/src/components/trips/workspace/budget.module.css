@@ -1,0 +1,20 @@
+﻿.budget { display: grid; gap: 20px; max-width: 1200px; margin: 0 auto; }
+.budget header { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.budget h1 { font-size: 1.6rem; font-weight: 700; }
+.budget header p, .budget small { color: #64748b; }
+.summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.summary > div, .budget details { background: white; border: 1px solid #e2e8f0; border-radius: 14px; padding: 18px; }
+.summary > div { display: grid; gap: 8px; }
+.summary strong { font-size: 1.4rem; }
+.pricing { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.budget summary { font-weight: 700; cursor: pointer; min-height: 44px; }
+.groups { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.groups h3 { font-weight: 700; margin-bottom: 8px; }
+.groups p, .rows > p { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; }
+.item { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid #e2e8f0; padding: 10px 0; }
+.itemLink { display: grid; text-align: left; gap: 4px; flex: 1; min-height: 44px; }
+.confirmed { background: white; border: 1px solid #e2e8f0; border-radius: 14px; padding: 18px; margin: 16px 0; }
+.confirmed summary, .confirmed h3 { font-weight: 700; padding: 8px 0; }
+.confirmed dl > div { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; }
+@media (max-width: 850px) { .summary, .groups { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .summary, .groups, .pricing { grid-template-columns: 1fr; } .budget header { align-items: flex-start; flex-direction: column; } }

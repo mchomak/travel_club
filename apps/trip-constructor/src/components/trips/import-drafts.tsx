@@ -55,7 +55,7 @@ export function ImportDrafts({ pendingSource, onDismissPending }: Props) {
     try {
       const trip = await importDraftApi.apply(draft.id, draft.version);
       await Promise.all([client.invalidateQueries({ queryKey: ["import-drafts"] }), client.invalidateQueries({ queryKey: ["trips"] })]);
-      router.push(`/admin/trips/${trip.id}`);
+      router.push(`/admin/trips/${trip.id}?workspace=v2`);
     } catch (e) {
       setError(e instanceof ApiError && e.status === 409 ? new Error("Черновик изменён в другом месте. Откройте актуальную версию перед созданием поездки.") : e instanceof ApiError && e.status === 422 ? new Error("Не удалось создать поездку. Исправьте замечания в черновике и сохраните его снова.") : e);
     } finally { setBusy(false); }
@@ -74,7 +74,7 @@ export function ImportDrafts({ pendingSource, onDismissPending }: Props) {
       {draft.trip_id && <button type="button" className="secondary-button mt-3" onClick={downloadSource}>Скачать исходный JSON</button>}
       {!!draft.normalized?.length && <div><h4>Нормализации: {draft.normalized.length}</h4><ul>{draft.normalized.map((entry, index) => <li key={`${entry.path}-${entry.code}-${index}`}><code>{entry.path}</code> · {entry.code}</li>)}</ul></div>}
       {!draft.trip_id && draft.validation.document_checks_passed !== true && <p className="mt-2">Можно попробовать создать поездку из безопасных данных, если указаны название, даты, участники и базовая валюта. Остальное останется в исходном JSON; смета будет помечена как неполная.</p>}
-      {draft.trip_id ? <button type="button" className="secondary-button mt-3" disabled={busy || source !== draft.source} onClick={() => router.push(`/admin/trips/${draft.trip_id}`)}>Открыть поездку</button> : <button type="button" className="primary-button mt-3" disabled={busy || source !== draft.source} onClick={() => { void apply(); }}>Создать поездку из черновика</button>}
+      {draft.trip_id ? <button type="button" className="secondary-button mt-3" disabled={busy || source !== draft.source} onClick={() => router.push(`/admin/trips/${draft.trip_id}?workspace=v2`)}>Открыть поездку</button> : <button type="button" className="primary-button mt-3" disabled={busy || source !== draft.source} onClick={() => { void apply(); }}>Создать поездку из черновика</button>}
     </div>}
   </section>;
 }

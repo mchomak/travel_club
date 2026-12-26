@@ -32,7 +32,7 @@ const cases = [
 ];
 
 async function saved(page: Page) {
-  await expect(page.locator(".save-status")).toHaveText("Сохранено", { timeout: 15000 });
+  await expect(page.getByTestId("draft-status")).toContainText("На сервере", { timeout: 15000 });
 }
 
 for (const item of cases) {
@@ -41,50 +41,53 @@ for (const item of cases) {
     const response = await page.request.post("/api/trips", { headers, data: { ...newTrip(), internal_title: `E2E ${item.type} ${item.subtype}`, start_date: "2026-10-01", end_date: "2026-10-02" } });
     expect(response.ok()).toBe(true);
     const trip = await response.json() as TripDocument;
-    await page.goto(`/admin/trips/${trip.id}`);
-    await page.locator(".trip-calendar-day-heading").first().click();
+    await page.goto(`/admin/trips/${trip.id}?workspace=v2&section=${item.expense ? "budget" : "day"}&day=${trip.days[0].id}`);
     const section = page.getByRole("region", { name: item.expense ? "Дополнительные расходы" : "Добавить в маршрут" });
+    const list = item.expense ? section : page.getByRole("region", { name: "Программа дня" });
     await section.getByRole("button", { name: item.category, exact: true }).click();
     const dialog = page.getByRole("dialog");
     if (!item.expense) {
-      await dialog.getByText("Дополнительные настройки", { exact: true }).click();
-      await dialog.getByText("Изменить подвид", { exact: true }).click();
-      await dialog.getByLabel("Подвид").selectOption(item.subtype);
+      await dialog.getByRole("button", { name: "Изменить категорию" }).click();
+      await dialog.getByLabel("Подкатегория").selectOption(item.subtype);
+      await dialog.getByRole("button", { name: "Применить категорию" }).click();
+      const start = dialog.locator('input[name="start_time"]');
+      if (!await start.isVisible()) await dialog.locator('details[data-editor-section="schedule"] > summary').click();
+      await start.fill("09:00");
+      await dialog.locator('input[name="end_time"]').fill("10:00");
     }
     if (!await dialog.getByLabel("Название события").isVisible()) await dialog.locator("summary").getByText("Маршрут", { exact: true }).click();
     const title = `E2E ${item.type} ${item.subtype}`;
     await dialog.getByLabel("Название события").fill(title);
     if (!await dialog.getByLabel("Правило расчёта").isVisible()) await dialog.locator("summary").getByText("Стоимость", { exact: true }).click();
     await dialog.getByLabel("Правило расчёта").selectOption("fixed");
-    await dialog.getByLabel("Цена за единицу", { exact: true }).fill("123");
+    const price = dialog.locator('input[name="unit_price"]');
+    await price.fill("123");
     await dialog.getByRole("button", { name: "Сохранить", exact: true }).click();
     await expect(dialog).not.toBeVisible();
     await saved(page);
     await page.reload();
     const persisted = await (await page.request.get(`/api/trips/${trip.id}`)).json() as TripDocument;
     expect(persisted.items.find(entry => entry.title === title)).toMatchObject({ type: item.type, subtype: item.subtype, unit_price: "123.00", calculation_mode: "fixed" });
-    if (item.expense) await section.getByRole("button", { name: new RegExp(title) }).click();
-    else await page.getByRole("region", { name: "Без времени" }).getByRole("button", { name: new RegExp(title) }).click();
-    await dialog.getByText("Дополнительные настройки", { exact: true }).click();
-    await dialog.getByText("Изменить подвид", { exact: true }).click();
-    await expect(dialog.getByLabel("Подвид")).toHaveValue(item.subtype);
+    await list.getByRole("button", { name: new RegExp(title) }).click();
+    await dialog.getByRole("button", { name: "Изменить категорию" }).click();
+    await expect(dialog.getByLabel("Подкатегория")).toHaveValue(item.subtype);
+    await dialog.getByRole("button", { name: "Применить категорию" }).click();
     if (!await dialog.getByLabel("Название события").isVisible()) await dialog.locator("summary").getByText("Маршрут", { exact: true }).click();
     await expect(dialog.getByLabel("Название события")).toHaveValue(title);
     await dialog.getByLabel("Название события").fill(`${title} edited`);
-    if (!await dialog.getByLabel("Цена за единицу", { exact: true }).isVisible()) await dialog.locator("summary").getByText("Стоимость", { exact: true }).click();
-    await dialog.getByLabel("Цена за единицу", { exact: true }).fill("234");
-    await expect(dialog.getByLabel("Цена за единицу", { exact: true })).toHaveValue("234");
+    if (!await price.isVisible()) await dialog.locator("summary").getByText("Стоимость", { exact: true }).click();
+    await price.fill("234");
+    await expect(price).toHaveValue("234");
     await dialog.getByRole("button", { name: "Сохранить", exact: true }).click();
     await expect(dialog, `Form errors: ${await dialog.getByRole("alert").allTextContents()}`).not.toBeVisible();
     await saved(page);
     await page.reload();
     const edited = await (await page.request.get(`/api/trips/${trip.id}`)).json() as TripDocument;
     expect(edited.items.find(entry => entry.title === `${title} edited`)).toMatchObject({ type: item.type, subtype: item.subtype, unit_price: "234.00", calculation_mode: "fixed" });
-    if (item.expense) await section.getByRole("button", { name: new RegExp(`${title} edited`) }).click();
-    else await page.getByRole("region", { name: "Без времени" }).getByRole("button", { name: new RegExp(`${title} edited`) }).click();
+    await list.getByRole("button", { name: new RegExp(`${title} edited`) }).click();
     if (!await dialog.getByLabel("Название события").isVisible()) await dialog.locator("summary").getByText("Маршрут", { exact: true }).click();
     await expect(dialog.getByLabel("Название события")).toHaveValue(`${title} edited`);
-    if (!await dialog.getByLabel("Цена за единицу", { exact: true }).isVisible()) await dialog.locator("summary").getByText("Стоимость", { exact: true }).click();
-    await expect(dialog.getByLabel("Цена за единицу", { exact: true })).toHaveValue(/^234(?:\.00)?$/);
+    if (!await price.isVisible()) await dialog.locator("summary").getByText("Стоимость", { exact: true }).click();
+    await expect(price).toHaveValue(/^234(?:\.00)?$/);
   });
 }

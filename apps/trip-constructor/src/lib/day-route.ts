@@ -1,7 +1,7 @@
 import type { TripInput, MapPlace, TravelMode, ItemInput, MapLegMode } from "./contracts";
 import { buildCalendarEntries } from "./calendar";
 import { nextDate } from "./pricing";
-import { itemEndDate } from "./transport-schedule";
+import { itemEndDate, localMinute } from "./transport-schedule";
 
 export interface RouteNode {
   key: string; label: string; place: MapPlace | null; itemId?: string;
@@ -109,7 +109,7 @@ export function buildDayRoute(trip: TripInput, dayId: string): DayRoutePlan {
     });
   }
   const first = boundaryNode(start, "start"), last = boundaryNode(end, "end");
-  const events = eventGroups.sort((a, b) => (a.time ?? "99:99").localeCompare(b.time ?? "99:99") || itemOrder(a.item, b.item)).flatMap(group => group.nodes)
+  const events = eventGroups.sort((a, b) => (localMinute(a.time) ?? 1440) - (localMinute(b.time) ?? 1440) || itemOrder(a.item, b.item)).flatMap(group => group.nodes)
     .filter(node => node.key !== first.key && node.key !== last.key);
   const nodes = [first, ...events, last].filter((node, i, list) => !i || node.key !== list[i - 1].key);
   const legs: RouteLeg[] = nodes.slice(1).flatMap((to, i) => {

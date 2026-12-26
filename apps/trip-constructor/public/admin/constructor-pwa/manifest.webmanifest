@@ -1,0 +1,15 @@
+{
+  "id": "/admin/trips",
+  "name": "Travel Club — конструктор поездок",
+  "short_name": "Travel Club",
+  "description": "Рабочее пространство для планирования поездок",
+  "start_url": "/admin/trips",
+  "scope": "/admin/",
+  "display": "standalone",
+  "background_color": "#f6f5f0",
+  "theme_color": "#244e3e",
+  "icons": [
+    { "src": "/admin/constructor-pwa/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/admin/constructor-pwa/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

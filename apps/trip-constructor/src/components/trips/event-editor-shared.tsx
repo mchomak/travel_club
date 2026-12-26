@@ -194,7 +194,7 @@ export function CostSection({ item, initial, trip, typeChosen, calculation, rate
   const [customCurrency, setCustomCurrency] = useState(!currencies.includes(item.currency));
   const [quantityFocused, setQuantityFocused] = useState(false);
   const currencyListId = useId();
-  const priceField = register("unit_price", { required: !item.price_pending });
+  const priceField = register("unit_price");
   const quantityField = register("quantity");
   const modeField = register("calculation_mode");
   const mode = item.calculation_mode;
@@ -223,7 +223,7 @@ export function CostSection({ item, initial, trip, typeChosen, calculation, rate
     data-editor-section={item.type === "flight" ? undefined : "cost"}
     aria-label="Стоимость"
     disabled={!typeChosen}
-  ><h3>Стоимость</h3><div className={`form-grid ${compact ? styles.compactCost : ""}`}>{(compact || config.pendingPrice) && <Field label="Статус стоимости" wide>
+  ><h3>Стоимость</h3><div className={`form-grid ${compact ? styles.compactCost : ""}`}><Field label="Статус стоимости" wide>
         <select data-cost-status value={item.price_pending ? "pending" : /^0+(?:\.0+)?$/.test(item.unit_price) ? "free" : "known"} onChange={event => {
           const status = event.target.value;
           const pending = status === "pending";
@@ -239,17 +239,12 @@ export function CostSection({ item, initial, trip, typeChosen, calculation, rate
           <option value="known">Стоимость указана</option>
           <option value="free">Без дополнительной оплаты</option>
         </select>
-      </Field>}
+      </Field>
       <Field label="Правило расчёта" error={errors.calculation_mode?.message} wide><select {...modeField} onChange={event => { void modeField.onChange(event); clearErrors("calculation_mode"); }}>{item.type !== "hotel" && mode === "hotel" && <option value="hotel" disabled>{initial.calculation_mode === "hotel" && trip.items.some(existing => existing.id === initial.id) ? "Номер за ночь (сохранённое правило)" : "Номер за ночь — недоступен для этого типа"}</option>}{item.type === "hotel" ? <>{basicModes.map(value => <option key={value} value={value}>{labelForMode(value)}</option>)}{initial.type === "hotel" && trip.items.some(existing => existing.id === initial.id) && !basicModes.includes(initial.calculation_mode) && <option value={initial.calculation_mode}>{labelForMode(initial.calculation_mode)} (сохранённое правило)</option>}</> : basicModes.length ? <><optgroup label="Основные правила">{basicModes.map(value => <option key={value} value={value}>{labelForMode(value)}</option>)}</optgroup><optgroup label="Дополнительные правила">{modes.filter(value => !basicModes.includes(value) && value !== "hotel").map(value => <option key={value} value={value}>{labelForMode(value)}</option>)}</optgroup></> : modes.filter(value => value !== "hotel").map(value => <option key={value} value={value}>{labelForMode(value)}</option>)}</select></Field>
       {item.price_pending&&<p role="status" className="field-hint field-wide">Стоимость не указана</p>}
       <div className={compact ? styles.compactPrice : styles.priceContents}><Field label={mode === "manual" ? "Итоговая сумма" : item.type === "hotel" && mode === "per_person_per_day" ? "Цена за человека за ночь" : mode === "hotel" ? "Цена номера за ночь" : mode === defaultModes[item.type] ? config.priceLabel : "Цена за единицу"} hint={item.price_pending ? "Смета неполная. Введите цену, включая 0 для бесплатной услуги." : undefined}>
         <input inputMode="decimal" {...priceField} value={compact ? item.unit_price : undefined} onChange={event => {
           void priceField.onChange(event);
-          if (!item.price_pending) return;
-          const pending = !event.target.value.trim();
-          const included = includedBeforePending.current ?? (initial.price_pending || initial.included);
-          setValue("price_pending", pending, { shouldDirty: true });
-          setValue("included", !pending && included, { shouldDirty: true });
         }} />
       </Field>
       {compact ? <Field label="Валюта цены"><select value={customCurrency ? "__custom" : item.currency} onChange={e => { if (e.target.value === "__custom") { setCustomCurrency(true); return; } const code = e.target.value; setCustomCurrency(false); setValue("currency", code, { shouldDirty: true }); setRate(trip.rates.find(r => r.currency === code)?.rate ?? ""); }}>{currencies.map(c => <option key={c}>{c}</option>)}<option value="__custom">Другая</option></select></Field> : <Field label="Валюта цены"><input list={currencyListId} maxLength={3} {...register("currency", { setValueAs: (v: string) => v.toUpperCase() })} onChange={e => { const code = e.target.value.toUpperCase(); setValue("currency", code, { shouldDirty: true }); setRate(trip.rates.find(r => r.currency === code)?.rate ?? ""); }} /><datalist id={currencyListId}>{currencies.map(c => <option key={c}>{c}</option>)}</datalist></Field>}</div>

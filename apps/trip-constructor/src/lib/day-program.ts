@@ -13,6 +13,11 @@ export interface DayProgramEntry {
   arrival: boolean; overnight: boolean;
 }
 export interface DayProgram { day: DayInput | null; entries: DayProgramEntry[]; route: DayRoutePlan }
+function dayProgramMinute(entry: DayProgramEntry, date: string): number {
+  if (entry.endDate === date && entry.startDate !== date) return localMinute(entry.endTime) ?? 1440;
+  if (entry.startDate === date) return localMinute(entry.startTime) ?? 1440;
+  return entry.item.type === "hotel" ? 1440 : entry.segments[0]?.startMinute ?? 1440;
+}
 export interface TripReviewWarning {
   code: "blank_day" | "time_conflict" | "missing_night" | "missing_place" | "ambiguous_boundary" | "missing_price" | "missing_fx";
   dayId: string | null;
@@ -21,11 +26,12 @@ export interface TripReviewWarning {
 }
 
 /** Advisory only: never changes the draft or blocks saving. */
-export function reviewTrip(trip: TripInput): TripReviewWarning[] {
+export function reviewTrip(trip: TripInput, dayId?: string): TripReviewWarning[] {
   const warnings: TripReviewWarning[] = [];
   const add = (code: TripReviewWarning["code"], dayId: string | null, itemIds: string[], message: string) => warnings.push({ code, dayId, itemIds, message });
   const days = [...trip.days].sort((a, b) => a.date.localeCompare(b.date));
   for (const day of days) {
+    if (dayId && day.id !== dayId) continue;
     const program = getDayProgram(trip, day.id);
     if (!program.entries.length) add("blank_day", day.id, [], "Программа дня пока пуста — добавьте событие или заметку.");
     if (day.id !== days.at(-1)?.id && program.route.end.source === "none") add("missing_night", day.id, [], "Ночёвка не определена — добавьте проживание, ночной переезд или уточните конец дня.");
@@ -44,6 +50,7 @@ export function reviewTrip(trip: TripInput): TripReviewWarning[] {
     }
   }
   for (const item of trip.items) {
+    if (dayId && item.day_id !== dayId && item.end_day_id !== dayId) continue;
     const routeItem = item.type !== "insurance" && (item.type !== "other" || !!item.map_place || !!item.map_end_place || !!item.start_time);
     const transport = item.type === "flight" || item.type === "train_bus" || item.type === "transfer";
     if (routeItem && (!item.map_place || (transport && !item.map_end_place))) add("missing_place", item.day_id, [item.id], `«${item.title}»: укажите ${transport ? "места отправления и прибытия" : "место"} для карты.`);
@@ -75,10 +82,7 @@ export function getDayProgram(trip: TripInput, dayId: string): DayProgram {
       address: (arrival ? item.map_end_place?.address || (item.type !== "flight" && item.type !== "train_bus" && item.type !== "transfer" ? item.map_place?.address : "") : item.map_place?.address) || item.location || "",
       arrival, overnight: !!startDate && !!endDate && startDate !== endDate };
   });
-  entries.sort((a, b) => {
-    const time = (entry: DayProgramEntry) => entry.segments.length ? Math.min(...entry.segments.map(event => event.startMinute))
-      : calendar.markers.find(marker => marker.itemId === entry.item.id)?.minute ?? localMinute(entry.arrival ? entry.endTime : entry.startTime) ?? 1440;
-    return time(a) - time(b) || a.item.position - b.item.position || a.item.id.localeCompare(b.item.id);
-  });
+  entries.sort((a, b) => dayProgramMinute(a, day.date) - dayProgramMinute(b, day.date)
+    || a.item.position - b.item.position || a.item.id.localeCompare(b.item.id));
   return { day, entries, route };
 }

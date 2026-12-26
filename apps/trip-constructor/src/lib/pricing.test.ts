@@ -41,3 +41,21 @@ test("multi-day duration outside the trip fails even for excluded items", () => 
   input.items[0].included = false;
   expect(() => calculateTrip(input)).toThrow(/Малая аренда.*число дней.*пределы поездки/);
 });
+
+test("pending prices never enter totals, even with an estimate", () => {
+  const input = structuredClone(vectors.cases[0].input) as TripInput;
+  input.items[0] = { ...input.items[0], price_pending: true, included: true, unit_price: "100" };
+  const result = calculateTrip(input);
+  expect(result.cost_total).toBe("0.00");
+  expect(result.days[0].total).toBe("0.00");
+});
+
+test("empty price is zero while malformed and negative prices fail", () => {
+  const input = structuredClone(vectors.cases[0].input) as TripInput;
+  input.items[0].unit_price = "";
+  expect(calculateTrip(input).cost_total).toBe("0.00");
+  for (const value of ["oops", "-1"]) {
+    input.items[0].unit_price = value;
+    expect(() => calculateTrip(input)).toThrow();
+  }
+});

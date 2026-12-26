@@ -11,6 +11,7 @@ import { vectors } from "../../test-fixtures";
 import { emptyDay, newItem } from "@/lib/trip-ui";
 import { buildCalendarEntries } from "@/lib/calendar";
 import { mapsClient } from '@/lib/maps-client';
+import * as draftSession from "@/lib/draft-session";
 
 const navigation = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => navigation }));
@@ -35,6 +36,215 @@ vi.mock("./trip-calendar", () => ({ TripCalendar: ({ days, items, calculation, b
   <button onClick={() => onOpenAirport(items[0].id, "before")}>Настроить приезд в аэропорт</button>
   <button onClick={() => onOpenItem(items[0].id)}>Открыть первый пункт</button>
 </div> }));
+
+test("v2 shows the confirmed version alongside a dirty draft when calculations differ", async () => {
+  const input = structuredClone(vectors.cases[0].input) as TripInput;
+  const calculation = { ...calculateTrip(input), cost_total: "999.00", client_price: "1200.00", profit: "201.00" };
+  const document = { ...input, id: "v2-parity-dirty", version: 7, created_at: "", updated_at: "", created_by: "user", calculation } as TripDocument;
+  const session = new draftSession.DraftSession(document, tripApi.save);
+  session.change({ ...input, pricing_percent: "30" });
+  vi.spyOn(tripApi, "get").mockResolvedValue(document);
+  vi.spyOn(draftSession, "openDraft").mockResolvedValue(session);
+  history.replaceState(null, "", `/admin/trips/${document.id}?workspace=v2&section=budget`);
+  render(<TripProvider userId="test-user"><TripEditor id={document.id} workspace /></TripProvider>);
+  expect(await screen.findByText(/Предварительный расчёт отличается от сервера/)).toBeVisible();
+  expect(screen.getByText(/Предварительный расчёт · подтверждена версия 7/)).toBeVisible();
+  expect(screen.getByText("Подтверждённый расчёт версии 7")).toBeVisible();
+  expect(screen.getByText("Цена продажи группы", { selector: "dt" }).nextSibling).toHaveTextContent("1 200,00 RUB");
+  expect(screen.getByLabelText("Наценка, %")).toHaveValue("30");
+});
+
+test("v2 uses the requested section, preserves its day and changes sections without saving", async () => {
+  const input = structuredClone(vectors.cases[0].input) as TripInput;
+  const days = [emptyDay("2026-10-01"), emptyDay("2026-10-02")];
+  input.start_date = days[0].date; input.end_date = days[1].date; input.days = days; input.items = []; input.rates = [];
+  const document = { ...input, id: "v2-navigation", version: 1, created_at: "", updated_at: "", created_by: "user", calculation: calculateTrip(input) } as TripDocument;
+  vi.spyOn(tripApi, "get").mockResolvedValue(document);
+  const save = vi.spyOn(tripApi, "save");
+  history.replaceState(null, "", `/admin/trips/${document.id}?workspace=v2&section=day&day=${days[1].id}`);
+  const user = userEvent.setup();
+  render(<TripProvider><TripEditor id={document.id} workspace /></TripProvider>);
+  const nav = await screen.findByRole("navigation", { name: "Разделы поездки" });
+  expect(within(nav).getByRole("button", { name: "День" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("navigation", { name: "Дни поездки" }).querySelector('[aria-pressed="true"]')).toHaveTextContent("2");
+  await user.click(within(nav).getByRole("button", { name: "Заметки" }));
+  expect(new URLSearchParams(location.search).get("day")).toBe(days[1].id);
+  expect(new URLSearchParams(location.search).get("section")).toBe("notes");
+  expect(save).not.toHaveBeenCalled();
+});
+
+test("v2 map day selection stays in sync with the day view", async () => {
+  const input = structuredClone(vectors.cases[0].input) as TripInput;
+  const days = [emptyDay("2026-10-01"), emptyDay("2026-10-02")];
+  input.start_date = days[0].date; input.end_date = days[1].date; input.days = days; input.items = []; input.rates = [];
+  const document = { ...input, id: "v2-map-navigation", version: 1, created_at: "", updated_at: "", created_by: "user", calculation: calculateTrip(input) } as TripDocument;
+  vi.spyOn(tripApi, "get").mockResolvedValue(document);
+  history.replaceState(null, "", `/admin/trips/${document.id}?workspace=v2&section=map&day=${days[0].id}`);
+  const user = userEvent.setup();
+  render(<TripProvider><TripEditor id={document.id} workspace /></TripProvider>);
+  const map = await screen.findByRole("region", { name: "Карта дня" });
+  await user.selectOptions(within(map).getByLabelText("День"), days[1].id);
+  expect(new URLSearchParams(location.search).get("day")).toBe(days[1].id);
+  await user.click(within(screen.getByRole("navigation", { name: "Разделы поездки" })).getByRole("button", { name: "День" }));
+  expect(screen.getByRole("navigation", { name: "Дни поездки" }).querySelector('[aria-pressed="true"]')).toHaveTextContent("2");
+});
+
+test("v2 work records update the draft and navigate to their owner", async () => {
+  const input = structuredClone(vectors.cases[0].input) as TripInput;
+  const days = [emptyDay("2026-10-01"), { ...emptyDay("2026-10-02"), internal_note: "Заметка дня" }];
+  input.start_date = days[0].date; input.end_date = days[1].date; input.days = days; input.items = []; input.rates = [];
+  const document = { ...input, id: "v2-work-navigation", version: 1, created_at: "", updated_at: "", created_by: "user", calculation: calculateTrip(input) } as TripDocument;
+  const session = new draftSession.DraftSession(document, tripApi.save);
+  vi.spyOn(tripApi, "get").mockResolvedValue(document);
+  vi.spyOn(draftSession, "openDraft").mockResolvedValue(session);
+  history.replaceState(null, "", `/admin/trips/${document.id}?workspace=v2&section=notes&day=${days[0].id}`);
+  const user = userEvent.setup();
+  render(<TripProvider userId="test-user"><TripEditor id={document.id} workspace /></TripProvider>);
+  await user.type(await screen.findByLabelText("Новое дело"), "Позвонить гиду");
+  await user.click(screen.getByRole("button", { name: /^Добавить$/ }));
+  await user.click(screen.getByRole("checkbox", { name: "Выполнено: Позвонить гиду" }));
+  expect(session.draft.tasks).toEqual([expect.objectContaining({ text: "Позвонить гиду", done: true })]);
+  const dayNote = screen.getByLabelText(`Внутренняя заметка дня ${days[1].title || days[1].date}`);
+  await user.click(within(dayNote.parentElement!).getByRole("button", { name: "Перейти" }));
+  expect(new URLSearchParams(location.search).get("section")).toBe("day");
+  expect(new URLSearchParams(location.search).get("day")).toBe(days[1].id);
+});
+
+test("v2 keeps an empty required work field until it is corrected or deleted", async () => {
+  const input = structuredClone(vectors.cases[0].input) as TripInput;
+  input.notes = [{ id: crypto.randomUUID(), text: "Сохранённая заметка" }];
+  const document = { ...input, id: "v2-work-invalid", version: 1, created_at: "", updated_at: "", created_by: "user", calculation: calculateTrip(input) } as TripDocument;
+  vi.spyOn(tripApi, "get").mockResolvedValue(document);
+  history.replaceState(null, "", `/admin/trips/${document.id}?workspace=v2&section=notes`);
+  const user = userEvent.setup();
+  render(<TripProvider><TripEditor id={document.id} workspace /></TripProvider>);
+  const field = await screen.findByLabelText("Отдельная заметка 1");
+  await user.clear(field);
+  const nav = screen.getByRole("navigation", { name: "Разделы поездки" });
+  await user.click(within(nav).getByRole("button", { name: "День" }));
+  expect(within(nav).getByRole("button", { name: "Заметки" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByText("Заполните обязательные поля или удалите запись перед переходом.")).toBeVisible();
+  const unload = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(unload);
+  expect(unload.defaultPrevented).toBe(true);
+  await user.type(field, "Исправлено");
+  await user.click(within(nav).getByRole("button", { name: "День" }));
+  expect(within(nav).getByRole("button", { name: "День" })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("v2 restores the selected local draft day when the server does not have it yet", async () => {
+  const input = structuredClone(vectors.cases[0].input) as TripInput;
+  const first = emptyDay("2026-10-01"), local = emptyDay("2026-10-02");
+  input.start_date = first.date; input.end_date = first.date; input.days = [first]; input.items = []; input.rates = [];
+  const document = { ...input, id: "v2-local-day", version: 1, created_at: "", updated_at: "", created_by: "user", calculation: calculateTrip(input) } as TripDocument;
+  const session = new draftSession.DraftSession(document, tripApi.save);
+  session.change({ ...input, end_date: local.date, days: [first, local] });
+  vi.spyOn(tripApi, "get").mockResolvedValue(document);
+  vi.spyOn(draftSession, "openDraft").mockResolvedValue(session);
+  const key = `travel-club:workspace:test-user:${document.id}`;
+  localStorage.setItem(key, JSON.stringify({ section: "day", day: local.id }));
+  history.replaceState(null, "", `/admin/trips/${document.id}?workspace=v2`);
+  try {
+    render(<TripProvider userId="test-user"><TripEditor id={document.id} workspace /></TripProvider>);
+    const nav = await screen.findByRole("navigation", { name: "Дни поездки" });
+    expect(within(nav).getByRole("button", { name: /^2 окт/ })).toHaveAttribute("aria-pressed", "true");
+  } finally { localStorage.removeItem(key); }
+});
+
+test("v2 uses last available preferences when URL section and day are stale", async () => {
+  const input = structuredClone(vectors.cases[0].input) as TripInput;
+  input.days = [emptyDay("2026-10-01"), emptyDay("2026-10-02")];
+  input.start_date = input.days[0].date; input.end_date = input.days[1].date; input.items = []; input.rates = [];
+  const document = { ...input, id: "v2-stale-url", version: 1, created_at: "", updated_at: "", created_by: "user", calculation: calculateTrip(input) } as TripDocument;
+  vi.spyOn(tripApi, "get").mockResolvedValue(document);
+  const key = `travel-club:workspace:undefined:${document.id}`;
+  localStorage.setItem(key, JSON.stringify({ section: "day", day: input.days[1].id }));
+  history.replaceState(null, "", `/admin/trips/${document.id}?workspace=v2&section=obsolete&day=obsolete`);
+  try {
+    render(<TripProvider><TripEditor id={document.id} workspace /></TripProvider>);
+    const nav = await screen.findByRole("navigation", { name: "Дни поездки" });
+    expect(within(nav).getByRole("button", { name: /^2 окт/ })).toHaveAttribute("aria-pressed", "true");
+  } finally { localStorage.removeItem(key); }
+});
+
+test("v2 settings shows destinations and safely opens the corresponding day", async () => {
+  const input = structuredClone(vectors.cases[0].input) as TripInput;
+  input.days = [{ ...emptyDay("2026-10-01"), country: "Италия", city: "Рим" }, emptyDay("2026-10-02")];
+  input.start_date = input.days[0].date; input.end_date = input.days[1].date; input.items = []; input.rates = [];
+  const document = { ...input, id: "v2-settings-places", version: 1, created_at: "", updated_at: "", created_by: "user", calculation: calculateTrip(input) } as TripDocument;
+  vi.spyOn(tripApi, "get").mockResolvedValue(document);
+  history.replaceState(null, "", `/admin/trips/${document.id}?workspace=v2`);
+  const user = userEvent.setup();
+  render(<TripProvider><TripEditor id={document.id} workspace /></TripProvider>);
+  await user.click(await screen.findByRole("button", { name: "Настройки" }));
+  const settings = screen.getByRole("dialog", { name: "Параметры поездки" });
+  await user.click(within(settings).getByRole("button", { name: /Италия.*Рим/ }));
+  expect(await screen.findByRole("dialog", { name: "Детали дня" })).toBeVisible();
+  expect(screen.getByLabelText("Город")).toHaveValue("Рим");
+  expect(new URLSearchParams(location.search).get("day")).toBe(input.days[0].id);
+});
+
+test("v2 preserves the unfinished day form when browser history changes", async () => {
+  const input = structuredClone(vectors.cases[0].input) as TripInput;
+  input.days = [emptyDay("2026-10-01"), emptyDay("2026-10-02")];
+  input.start_date = input.days[0].date; input.end_date = input.days[1].date; input.items = []; input.rates = [];
+  const document = { ...input, id: "v2-history-form", version: 1, created_at: "", updated_at: "", created_by: "user", calculation: calculateTrip(input) } as TripDocument;
+  vi.spyOn(tripApi, "get").mockResolvedValue(document);
+  const current = `/admin/trips/${document.id}?workspace=v2&section=day&day=${input.days[1].id}`;
+  history.replaceState(null, "", current);
+  const user = userEvent.setup();
+  render(<TripProvider><TripEditor id={document.id} workspace /></TripProvider>);
+  await user.click(await screen.findByRole("button", { name: "Детали дня" }));
+  const title = screen.getByLabelText("Название дня");
+  await user.type(title, "Новый план");
+  act(() => {
+    history.replaceState(null, "", `/admin/trips/${document.id}?workspace=v2&section=calendar&day=${input.days[0].id}`);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+  expect(await screen.findByText("Незавершённая форма сохранена на устройстве. Её можно восстановить ниже.")).toBeInTheDocument();
+  expect(location.search).toContain(`day=${input.days[0].id}`);
+  await user.click(screen.getByRole("button", { name: "Восстановить форму" }));
+  expect(screen.getByLabelText("Название дня")).toHaveValue("Новый план");
+});
+
+test("v2 keeps an unfinished form open if it cannot be saved during history navigation", async () => {
+  const input = structuredClone(vectors.cases[0].input) as TripInput;
+  input.days = [emptyDay("2026-10-01")];
+  input.start_date = input.days[0].date; input.end_date = input.days[0].date; input.items = []; input.rates = [];
+  const document = { ...input, id: "v2-history-storage-error", version: 1, created_at: "", updated_at: "", created_by: "user", calculation: calculateTrip(input) } as TripDocument;
+  const session = new draftSession.DraftSession(document, tripApi.save);
+  vi.spyOn(session, "retryLocal").mockRejectedValue(new Error("storage unavailable"));
+  vi.spyOn(tripApi, "get").mockResolvedValue(document);
+  vi.spyOn(draftSession, "openDraft").mockResolvedValue(session);
+  history.replaceState(null, "", `/admin/trips/${document.id}?workspace=v2&section=day`);
+  const user = userEvent.setup();
+  render(<TripProvider userId="test-user"><TripEditor id={document.id} workspace /></TripProvider>);
+  await user.click(await screen.findByRole("button", { name: "Детали дня" }));
+  await user.type(screen.getByLabelText("Название дня"), "Новый план");
+  act(() => {
+    history.replaceState(null, "", `/admin/trips/${document.id}?workspace=v2&section=calendar`);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+  expect(await within(screen.getByRole("dialog", { name: "Детали дня" })).findByRole("alert")).toHaveTextContent("Не удалось сохранить форму на устройстве");
+  expect(screen.getByLabelText("Название дня")).toHaveValue("Новый план");
+  await user.click(within(screen.getByRole("dialog", { name: "Детали дня" })).getByRole("button", { name: "Отмена" }));
+  expect(screen.getByRole("navigation", { name: "Разделы поездки" }).querySelector('[aria-pressed="true"]')).toHaveTextContent("Календарь");
+  expect(location.search).toContain("section=calendar");
+});
+
+test("v2 calendar shows and opens existing unscheduled events", async () => {
+  const input = structuredClone(vectors.cases[0].input) as TripInput;
+  const day = emptyDay("2026-10-01");
+  input.start_date = day.date; input.end_date = day.date; input.days = [day]; input.rates = [];
+  input.items = [{ ...newItem("activity", day, input.base_currency, day.date), title: "Прогулка без времени", start_time: null, end_time: null }];
+  const document = { ...input, id: "v2-unscheduled", version: 1, created_at: "", updated_at: "", created_by: "user", calculation: calculateTrip(input) } as TripDocument;
+  vi.spyOn(tripApi, "get").mockResolvedValue(document);
+  history.replaceState(null, "", `/admin/trips/${document.id}?workspace=v2&section=calendar`);
+  const user = userEvent.setup();
+  render(<TripProvider><TripEditor id={document.id} workspace /></TripProvider>);
+  await user.click(await screen.findByRole("button", { name: /Прогулка без времени/ }));
+  expect(screen.getByRole("group", { name: "Сводка события" })).toHaveTextContent("Прогулка без времени");
+});
 
 test.each(["editor", "builder"] as const)("%s opens the compact editor for a saved event", async mode => {
   const input = structuredClone(vectors.cases[0].input) as TripInput;
@@ -190,6 +400,8 @@ test('map creation persists a calendar taxi and its pending price opens the stan
  await user.click(within(editor).getByText('Стоимость', { selector: 'strong' }));
  const price=within(editor).getByLabelText('Цена за единицу');
  await user.clear(price);await user.type(price,'500');
+ await user.selectOptions(within(editor).getByLabelText('Статус стоимости'),'known');
+ await user.click(within(editor).getByLabelText('Учитывать в стоимости поездки'));
  await user.click(within(editor).getByRole('button',{name:'Сохранить'}));
  await waitFor(()=>expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
  await user.click(screen.getByRole('button',{name:/^Сохранить$/}));
@@ -437,24 +649,20 @@ test.each(["inline cancel", "inline close button", "panel cancel", "panel close 
   },
 );
 
-test("changing base currency clears previous FX and asks for rates in the new base", async () => {
+test("the base currency remains fixed after trip creation", async () => {
   const input = structuredClone(vectors.cases[0].input) as TripInput;
   input.rates = [{ currency: "USD", rate: "90" }];
   const calculation = calculateTrip(input);
   const document = { ...input, id: "test-trip", version: 1, created_at: "", updated_at: "", created_by: "user", calculation, items: input.items.map(i => ({ ...i, ...calculation.items.find(c => c.id === i.id)! })) } as TripDocument;
   vi.spyOn(tripApi, "get").mockResolvedValue(document);
-  const save = vi.spyOn(tripApi, "save").mockRejectedValue(new Error("Курс отсутствует"));
+  const save = vi.spyOn(tripApi, "save");
   const user = userEvent.setup();
   render(<TripProvider><TripEditor id="test-trip" /></TripProvider>);
   await user.click(await screen.findByRole("button", { name: "Параметры" }));
   const dialog = screen.getByRole("dialog");
   const currency = within(dialog).getByLabelText("Базовая валюта", { exact: false });
-  await user.clear(currency); await user.type(currency, "USD");
-  expect(within(dialog).getByText(/Курсы нужно ввести заново/)).toBeVisible();
-  await user.click(within(dialog).getByRole("button", { name: "Применить изменения" }));
-  expect(await screen.findByText(/Укажите курс RUB/)).toBeVisible();
-  await user.click(screen.getByRole("button", { name: "Валюты и курсы" }));
-  expect(screen.getByLabelText("1 RUB в USD")).toHaveValue("");
+  expect(currency).toHaveAttribute("readonly");
+  expect(currency).toHaveValue(input.base_currency);
   expect(save).not.toHaveBeenCalled();
 });
 
@@ -501,6 +709,7 @@ test("validation opens the existing item, reveals its field and displays the iss
   expect(within(summary).getByText("Предупреждение проверки")).toBeVisible();
   await user.click(summary);
   await user.clear(field); await user.type(field, "100");
+  await user.selectOptions(within(dialog).getByLabelText("Статус стоимости"), "known");
   expect(await within(dialog).findByText(/Замечание относится к сохранённой версии/)).toBeVisible();
   expect(field).not.toHaveAccessibleDescription(/Уточните стоимость/);
   expect(within(summary).queryByText("Предупреждение проверки")).not.toBeInTheDocument();
