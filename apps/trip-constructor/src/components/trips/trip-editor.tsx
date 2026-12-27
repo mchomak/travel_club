@@ -11,6 +11,7 @@ import { ApiError } from "@/lib/api";
 import { DraftSession, findDraft, openDraft } from "@/lib/draft-session";
 import { calculateTrip, dateList } from "@/lib/pricing";
 import { programRangeImpact } from "@/lib/program-dates";
+import { reviewTrip } from "@/lib/day-program";
 import { buildCalendarEntries, type AirportKind } from "@/lib/calendar";
 import { tripApi, tripInput, validationPrompt, type TripValidation } from "@/lib/trips";
 import { tripDirection } from "@/lib/trip-direction";
@@ -136,6 +137,13 @@ function Editor({ session, initialMode, initialStep, initialDay, workspace }: {
   const [validationBusy, setValidationBusy] = useState(false), [validationError, setValidationError] = useState("");
   const [validationNeedsRefresh, setValidationNeedsRefresh] = useState(false);
   const validationRequest = useRef<symbol | null>(null);
+  const lastAutoValidation = useRef<number | null>(null);
+  const [online, setOnline] = useState(true);
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine);
+    update(); window.addEventListener("online", update); window.addEventListener("offline", update);
+    return () => { window.removeEventListener("online", update); window.removeEventListener("offline", update); };
+  }, []);
   const [validationSelection, setValidationSelection] = useState<string[]>([]), [prompt, setPrompt] = useState(""), [promptNotice, setPromptNotice] = useState("");
   const [activeIssue, setActiveIssue] = useState<ActiveIssue | null>(null);
   const formDirtyRef = useRef(false);
@@ -430,7 +438,7 @@ function Editor({ session, initialMode, initialStep, initialDay, workspace }: {
     if (mode === "builder" && ((step === 2 && item.type === "flight") || (step === 3 && item.type === "hotel"))) { openInlineEditor(item); return; }
     openEditor(item);
   }
-  const validationStale = !!validation && (validationNeedsRefresh || state.dirty || formDirty || state.status === "saving" || validation.version !== state.document.version);
+  const validationStale = !!validation && (!online || validationNeedsRefresh || state.dirty || formDirty || state.status === "saving" || validation.version !== state.document.version);
   function withHistoryError(form: ReactNode) {
     return <>{historySaveError && <p role="alert" className="finance-warning">Не удалось сохранить форму на устройстве. Повторите запись перед переходом.</p>}{form}</>;
   }
@@ -452,7 +460,13 @@ function Editor({ session, initialMode, initialStep, initialDay, workspace }: {
       if (mutate) setValidationNeedsRefresh(true);
       try {
         const result = await tripApi.validate(document.id);
-        if (validationRequest.current !== request || (appliedVersion !== undefined && result.version !== appliedVersion)) return;
+        const current = session.getSnapshot();
+        if (validationRequest.current !== request || current.dirty || current.status === "saving") return;
+        if (current.document.version !== result.version || (appliedVersion !== undefined && result.version !== appliedVersion)) {
+          setValidationNeedsRefresh(true);
+          setValidationError("Результат устарел: версия поездки на сервере изменилась. Обновите поездку и повторите проверку.");
+          return;
+        }
         setValidation(result); setValidationNeedsRefresh(false); setValidationSelection([]); setPrompt(""); setPromptNotice("");
       } catch {
         if (validationRequest.current === request) setValidationError("Не удалось проверить маршрут. Повторите попытку.");
@@ -464,6 +478,15 @@ function Editor({ session, initialMode, initialStep, initialDay, workspace }: {
       }
     }
   }
+  useEffect(() => {
+    if (!online) { lastAutoValidation.current = null; return; }
+    if (!(validationOpen || (workspace && section === "review")) || state.dirty || state.status !== "saved" || formDirty) return;
+    if (lastAutoValidation.current === state.document.version) return;
+    lastAutoValidation.current = state.document.version;
+    void checkValidation({ appliedVersion: state.document.version });
+    // Recheck only after a confirmed revision, not after validation state changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [validationOpen, workspace, section, online, state.dirty, state.status, state.document.version, formDirty]);
   function navigateIssue(issue: ValidationIssue) {
     if (!canOpenForm()) return;
     const snapshot = session.getSnapshot();
@@ -506,6 +529,7 @@ function Editor({ session, initialMode, initialStep, initialDay, workspace }: {
     session.acceptExternal(updated);
     queryClient.setQueryData(["trip", document.id], updated);
     setValidation(null); setValidationSelection([]); setPrompt("");
+    lastAutoValidation.current = updated.version;
     void checkValidation({ appliedVersion: updated.version });
   }
   async function exportValidationTrip() {
@@ -596,7 +620,7 @@ function Editor({ session, initialMode, initialStep, initialDay, workspace }: {
     <DraftControls session={session} state={state} active={formSlot.id} blocked={formActive || mapDirty || workInvalid}
       recover={recoverForm} apply={reimportApplied}>
       {workspace && <button className="secondary-button" type="button" disabled={formActive} onClick={() => openDialog("dates")}>Даты поездки</button>}
-      <button className="secondary-button" type="button" aria-expanded={validationOpen} onClick={() => { const opening = !validationOpen; setValidationOpen(opening); if (opening && !validation && !validationBusy) void checkValidation(); }}>Проверка маршрута{validationStale ? " · устарела" : validation ? ` · ${validation.issues.filter(issue => !issue.ignored).length}` : ""}</button>
+      <button className="secondary-button" type="button" aria-expanded={validationOpen} onClick={() => setValidationOpen(!validationOpen)}>Проверка маршрута{validationStale ? " · устарела" : validation ? ` · ${validation.issues.filter(issue => !issue.ignored).length}` : ""}</button>
     </DraftControls>
     {state.document.unapplied_import_id && <p className="finance-warning" role="status">Часть исходных данных не применена. Смета неполная, публикация недоступна. <ImportSourceLink draftId={state.document.unapplied_import_id} /></p>}
     {navigationNotice && <p role="status" className="finance-warning">{navigationNotice}</p>}
@@ -606,13 +630,18 @@ function Editor({ session, initialMode, initialStep, initialDay, workspace }: {
       {validationBusy && <p role="status">Проверяем сохранённый маршрут…</p>}
       {validationError && <p role="alert" className="finance-warning">{validationError}</p>}
       {validationStale && <p role="status" className="finance-warning">{validationNeedsRefresh ? "Результат устарел. Проверьте маршрут снова." : "Результат устарел: проверяется только сохранённая версия. Сохраните изменения и проверьте маршрут снова."}</p>}
-      {validation && <TripValidationPanel issues={validation.issues} selectedIds={validationSelection} stale={validationStale} importDraftId={state.document.unapplied_import_id}
+      {!online && <p role="status">Нет сети. Маршрут не проверен сервером целиком.</p>}
+      {(state.dirty || !online) && reviewTrip(trip).filter(issue => issue.code === "time_conflict").map(issue => <div key={`${issue.dayId}:${issue.itemIds.join(":")}`} role="status" className="finance-warning"><p>Локальная проверка: {issue.message}</p>{issue.itemIds.map(id => <button key={id} type="button" className="text-link" onClick={() => openItem(id)}>Открыть {trip.items.find(item => item.id === id)?.title || "событие"}</button>)}</div>)}
+      {(state.dirty || !online) && trip.items.some(item => item.price_pending) && <div role="status" className="finance-warning"><strong>В текущем черновике стоимость ещё уточняется:</strong><ul>{trip.items.filter(item => item.price_pending).map(item => <li key={item.id}><button type="button" className="text-link" onClick={() => openItem(item.id)}>{item.title || "Событие"}</button></li>)}</ul></div>}
+      {validation && <TripValidationPanel reviewLayout={workspace} issues={(state.dirty || !online) ? validation.issues.filter(issue => issue.code !== "price_pending" || !trip.items.some(item => item.id === issue.item_id && item.price_pending)) : validation.issues} fixedIssues={validation.fixed_issues} checkedAt={validation.checked_at} checkedVersion={validation.version} selectedIds={validationSelection} stale={validationStale} importDraftId={state.document.unapplied_import_id}
         onSelect={validationBusy ? undefined : setValidationSelection} onNavigate={validationBusy ? undefined : navigateIssue}
         onRevalidate={validationBusy ? undefined : () => { void checkValidation(); }}
         onGeneratePrompt={validationStale || validationBusy ? undefined : ids => { setPrompt(validationPrompt(state.document, validation.issues, ids)); setPromptNotice(""); }}
         onExport={validationBusy ? undefined : () => { void exportValidationTrip(); }} onImport={validationBusy ? undefined : openReimport}
         onIgnore={validationBusy ? undefined : (issue, reason) => checkValidation({ mutate: () => tripApi.ignoreValidationIssue(document.id, issue.id, state.document.version, reason) })}
-        onRestore={validationBusy ? undefined : issue => checkValidation({ mutate: () => tripApi.restoreValidationIssue(document.id, issue.id, state.document.version) })} />}
+        onRestore={validationBusy ? undefined : issue => checkValidation({ mutate: () => tripApi.restoreValidationIssue(document.id, issue.id, state.document.version) })}
+        onDefer={validationBusy ? undefined : issue => checkValidation({ mutate: () => tripApi.deferValidationIssue(document.id, issue.id, state.document.version) })}
+        onRestoreDeferred={validationBusy ? undefined : issue => checkValidation({ mutate: () => tripApi.restoreDeferredIssue(document.id, issue.id, state.document.version) })} />}
       {prompt && <div className="my-4"><label htmlFor="validation-prompt">Промпт для исправления</label><textarea id="validation-prompt" className="w-full" rows={10} readOnly value={prompt} /><button type="button" className="secondary-button" disabled={validationStale || validationBusy} onClick={() => { void copyPrompt(); }}>Скопировать промпт</button>{promptNotice && <p role="status">{promptNotice}</p>}</div>}
     </div>}
     {reimportOpen && <Modal title="Обновление маршрута" onClose={() => setReimportOpen(false)}><TripReimport key={document.id} tripId={document.id} currentVersion={state.document.version} onApplied={reimportApplied} /></Modal>}

@@ -7,7 +7,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import ForeignKey, String, UniqueConstraint, select
+from sqlalchemy import JSON, Boolean, ForeignKey, String, UniqueConstraint, select
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.auth import Admin, Database
@@ -27,6 +27,23 @@ class ValidationIgnore(Base):
     fingerprint: Mapped[str] = mapped_column(String(64))
     reason: Mapped[str] = mapped_column(String(1000))
     __table_args__ = (UniqueConstraint("trip_id", "issue_id", name="uq_trip_validation_ignore"),)
+
+
+class ValidationFinding(Base):
+    __tablename__ = "trip_validation_findings"
+    trip_id: Mapped[UUID] = mapped_column(
+        ForeignKey("trips.id", ondelete="CASCADE"), primary_key=True
+    )
+    issue_id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    issue: Mapped[dict] = mapped_column(JSON)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    deferred: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class DeferRequest(BaseModel):
+    issue_id: str = Field(min_length=1, max_length=80)
+    version: int = Field(gt=0, strict=True)
 
 
 class IgnoreRequest(BaseModel):
@@ -101,5 +118,78 @@ def restore_issue(trip_id: UUID, issue_id: str, user: Admin, db: Database,
     if record is None:
         raise HTTPException(404, "Пропущенное замечание не найдено")
     db.delete(record)
+    db.commit()
+    return {"version": trip.version}
+
+
+def reconcile_findings(db, trip_id, issues):
+    """Record only findings observed in a current, authoritative standard check."""
+    records = db.scalars(select(ValidationFinding).where(
+        ValidationFinding.trip_id == trip_id
+    )).all()
+    by_id = {record.issue_id: record for record in records}
+    active_ids = set()
+    for issue in issues:
+        active_ids.add(issue["id"])
+        fingerprint = _fingerprint(issue)
+        record = by_id.get(issue["id"])
+        if record is None:
+            record = ValidationFinding(trip_id=trip_id, issue_id=issue["id"],
+                                       fingerprint=fingerprint, issue=jsonable_encoder(issue),
+                                       active=True, deferred=False)
+            db.add(record)
+            by_id[issue["id"]] = record
+        else:
+            if not record.active or record.fingerprint != fingerprint:
+                record.deferred = False
+            record.active = True
+            record.fingerprint = fingerprint
+            record.issue = jsonable_encoder(issue)
+        issue["deferred"] = record.deferred
+    for record in records:
+        if record.issue_id not in active_ids:
+            if record.active:
+                ignored = db.get(ValidationIgnore, (trip_id, record.issue_id))
+                if ignored is not None:
+                    db.delete(ignored)
+            record.active = False
+            record.deferred = False
+    return [{**record.issue, "deferred": False} for record in records if not record.active]
+
+
+@router.post("/{trip_id}/validation/defer")
+def defer_issue(trip_id: UUID, payload: DeferRequest, user: Admin, db: Database):
+    trip = get_trip(db, trip_id, lock=True)
+    _check_version(trip, payload.version)
+    from app.trips import publication_readiness
+
+    issue = next((item for item in publication_readiness(db, trip)["issues"]
+                  if item["id"] == payload.issue_id), None)
+    if issue is None:
+        raise HTTPException(404, "Замечание не найдено")
+    record = db.get(ValidationFinding, (trip_id, payload.issue_id))
+    if record is None:
+        record = ValidationFinding(trip_id=trip_id, issue_id=payload.issue_id,
+                                   fingerprint=_fingerprint(issue), issue=jsonable_encoder(issue),
+                                   active=True, deferred=True)
+        db.add(record)
+    else:
+        record.fingerprint = _fingerprint(issue)
+        record.issue = jsonable_encoder(issue)
+        record.active = True
+        record.deferred = True
+    db.commit()
+    return {"version": trip.version}
+
+
+@router.delete("/{trip_id}/validation/defer/{issue_id}")
+def undefer_issue(trip_id: UUID, issue_id: str, user: Admin, db: Database,
+                  version: int = Query(gt=0)):
+    trip = get_trip(db, trip_id, lock=True)
+    _check_version(trip, version)
+    record = db.get(ValidationFinding, (trip_id, issue_id))
+    if record is None or not record.active or not record.deferred:
+        raise HTTPException(404, "Замечание не найдено")
+    record.deferred = False
     db.commit()
     return {"version": trip.version}

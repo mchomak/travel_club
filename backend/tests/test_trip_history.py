@@ -170,7 +170,12 @@ def test_receipts_are_scoped_to_trip_and_signed_in_editor(authenticated, admin, 
     assert [row["author"] for row in history] == [editor.login, admin.login, admin.login]
 
 
-def test_restore_recalculates_keeps_link_photos_and_allows_undo(authenticated, db):
+def test_restore_recalculates_keeps_link_photos_and_allows_undo(authenticated, db, monkeypatch):
+    from app import trips
+
+    monkeypatch.setattr(trips, "publication_readiness", lambda db, trip: {
+        "ready": True, "blockers": [], "issues": [], "version": trip.version,
+    })
     client = authenticated
     initial = create_trip(client)
     path = f"/api/trips/{initial['id']}"
@@ -190,8 +195,11 @@ def test_restore_recalculates_keeps_link_photos_and_allows_undo(authenticated, d
     edit["days"].append({"date": "2026-10-06", "title": "Extra day"})
     newer = client.put(path, headers=HEADERS, json=edit).json()
     undo = client.get(path + "/history").json()[0]
-    token = client.post(path + "/public-link", headers=HEADERS).json()["token"]
-    public_photo = f"/api/public/trips/{token}/photos/{photo}"
+    token = client.post(path + "/public-link", headers=HEADERS,
+                        params={"expected_version": newer["version"]}).json()["token"]
+    public = f"/api/public/trips/{token}"
+    revision = client.get(public).json()["media_revision"]
+    public_photo = f"{public}/photos/{photo}?revision={revision}"
     assert client.get(public_photo).status_code == 404
     target = f"{path}/history/{original['id']}/restore"
     stale = client.post(target, headers=HEADERS, json={
@@ -212,7 +220,7 @@ def test_restore_recalculates_keeps_link_photos_and_allows_undo(authenticated, d
     assert restored["calculation"]["cost_total"] == "63.20"
     assert client.get(path).json() == restored
     assert client.get(path + "/public-link").json()["token"] == token
-    assert client.get(public_photo).content == b"fixture image"
+    assert client.get(public_photo).status_code == 404
     assert all("public_link_token" not in data for data in db.scalars(
         select(TripRevision.data).where(TripRevision.trip_id == initial["id"])
     ))

@@ -5,7 +5,7 @@ import type { TripDocument } from "./contracts";
 export type ReimportIssue = { id: string; message: string; path?: string; severity?: string };
 export type ReimportChange = { path: string; operation: string; base: unknown; current: unknown; proposed: unknown; base_present: boolean; current_present: boolean; proposed_present: boolean; conflict: boolean };
 type Estimate = {cost_total: string; client_price: string; profit: string; incomplete: boolean; currency: string};
-export type ReimportPreview = { version: number; changes: ReimportChange[]; validation_before: ReimportIssue[] | null; validation_after: ReimportIssue[] | null; estimate_before?: Estimate | null; estimate_after?: Estimate | null };
+export type ReimportPreview = { version: number; changes: ReimportChange[]; schema_issues?: { path: string; code: string }[]; validation_before: ReimportIssue[] | null; validation_after: ReimportIssue[] | null; estimate_before?: Estimate | null; estimate_after?: Estimate | null };
 export type ReimportResult = { trip: TripDocument; backup_snapshot_id: string };
 type Proposal = { snapshot_id: string; proposed: Record<string, unknown> };
 const endpoint = (tripId: string, action: string) => `/trips/${encodeURIComponent(tripId)}/reimport/${action}`;

@@ -437,12 +437,13 @@ test("shows flight UTC offsets only when both are known and differ", async () =>
 
 test("renders uploaded day photos through the token-scoped endpoint", async () => {
   const photoId = `upload-${"a".repeat(32)}`;
+  const revision = "11111111-1111-4111-8111-111111111111";
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
-    client_title: "Trip", start_date: "2026-11-20", end_date: "2026-11-20", participants: 1,
+    client_title: "Trip", start_date: "2026-11-20", end_date: "2026-11-20", participants: 1, media_revision: revision,
     days: [{ date: "2026-11-20", title: "Day", photo_id: photoId, items: [] }], general_items: [],
   })));
   const { container } = render(await Page({ params }));
-  expect(container.querySelector("img")).toHaveAttribute("src", `/api/public/trips/${token}/photos/${photoId}`);
+  expect(container.querySelector("img")).toHaveAttribute("src", `/api/public/trips/${token}/photos/${photoId}?revision=${revision}`);
 });
 
 

@@ -1044,7 +1044,11 @@ def test_event_stages_roundtrip_and_cost(authenticated):
     assert saved["calculation"]["cost_total"] == "100.00"
     assert authenticated.get(path).json()["items"][0]["stages"] == stages
     copied = authenticated.post(path + "/duplicate", headers=HEADERS).json()
-    assert copied["items"][0]["stages"] == stages
+    for original_stage, copied_stage in zip(stages, copied["items"][0]["stages"], strict=True):
+        assert copied_stage["id"] != original_stage["id"]
+        assert {k: v for k, v in copied_stage.items() if k != "id"} == {
+            k: v for k, v in original_stage.items() if k != "id"
+        }
     assert authenticated.get(path + "/preview").json()["days"][0]["items"][0]["stages"] == stages
 
 
@@ -1061,3 +1065,26 @@ def test_new_item_empty_price_roundtrips_and_invalid_price_is_rejected(authentic
     for value in ("invalid", "-1"):
         saved["items"][0]["unit_price"] = value
         assert authenticated.put(path, headers=HEADERS, json=saved).status_code == 422
+
+
+def test_duplicate_work_entry_options_and_draft(authenticated):
+    trip = create_trip(authenticated, status="archived")
+    path = f"/api/trips/{trip['id']}"
+    payload = editable(trip)
+    payload["notes"] = [{"id": str(uuid4()), "text": "Private note"}]
+    payload["tasks"] = [{"id": str(uuid4()), "text": "Task", "done": True}]
+    payload["contacts"] = [{"id": str(uuid4()), "name": "Guide", "role": "", "details": ""}]
+    saved = authenticated.put(path, headers=HEADERS, json=payload)
+    assert saved.status_code == 200, saved.text
+    default = authenticated.post(path + "/duplicate", headers=HEADERS).json()
+    assert default["status"] == "draft"
+    assert default["notes"][0]["id"] != payload["notes"][0]["id"]
+    assert default["tasks"] == [] and default["contacts"] == []
+    response = authenticated.post(
+        path + "/duplicate?include_tasks=true&include_contacts=true", headers=HEADERS
+    )
+    assert response.status_code == 201, response.text
+    copy = response.json()
+    assert copy["tasks"][0]["done"] is False
+    assert copy["tasks"][0]["id"] != payload["tasks"][0]["id"]
+    assert copy["contacts"][0]["id"] != payload["contacts"][0]["id"]

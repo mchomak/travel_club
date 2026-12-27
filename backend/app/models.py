@@ -141,6 +141,31 @@ class TripWorkEntry(Base):
     )
 
 
+class PublishedTrip(Base):
+    __tablename__ = "trip_publications"
+    trip_id: Mapped[UUID] = mapped_column(
+        ForeignKey("trips.id", ondelete="CASCADE"), primary_key=True
+    )
+    source_version: Mapped[int] = mapped_column(Integer)
+    media_revision: Mapped[UUID] = mapped_column(default=uuid4)
+    published_by: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    published_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    document: Mapped[dict] = mapped_column(JSONB)
+    photos: Mapped[list["PublishedTripPhoto"]] = relationship(cascade="all, delete-orphan")
+    map_content: Mapped[bytes | None] = mapped_column(LargeBinary)
+
+
+class PublishedTripPhoto(Base):
+    __tablename__ = "trip_publication_photos"
+    trip_id: Mapped[UUID] = mapped_column(
+        ForeignKey("trip_publications.trip_id", ondelete="CASCADE"), primary_key=True
+    )
+    photo_id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+
+
 class TripStaticMap(Base):
     __tablename__ = "trip_static_maps"
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)

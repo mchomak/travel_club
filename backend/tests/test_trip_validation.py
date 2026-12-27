@@ -45,7 +45,7 @@ def test_multiple_schema_errors_are_reported_with_paths():
 
 
 def test_unreadable_and_unsupported_envelopes_are_critical():
-    for document in ('{', {"format": "travel-club-trip", "version": 2, "trip": {}}):
+    for document in ('{', {"format": "travel-club-trip", "version": 3, "trip": {}}):
         result = validate_trip_document(document)
         assert not result["document_checks_passed"]
         assert result["issues"][0]["severity"] == "critical"
@@ -112,3 +112,18 @@ def test_oversized_photo_is_rejected_before_decoding(monkeypatch):
     monkeypatch.setattr(validation.base64, "b64decode", reject_decode)
     result = validate_trip_document(document)
     assert result["issues"][0]["code"] == "invalid_photo"
+
+
+def test_version_two_and_cover_photo_are_validated(monkeypatch):
+    import app.trip_validation as validation
+
+    document = valid_document()
+    document["version"] = 2
+    photo_id = "upload-" + "a" * 32
+    document["trip"]["cover_photo_id"] = photo_id
+    document["photos"] = {photo_id: "YQ=="}
+    monkeypatch.setattr(validation, "normalize_image", lambda content: content)
+    assert validation.validate_trip_document(document)["document_checks_passed"]
+    document["photos"] = {}
+    result = validation.validate_trip_document(document)
+    assert result["issues"][0]["code"] == "photo_references_mismatch"

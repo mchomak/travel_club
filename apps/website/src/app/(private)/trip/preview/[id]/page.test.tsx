@@ -23,7 +23,7 @@ test("renders the itinerary using only the current admin session and the protect
     ],
   }));
   vi.stubGlobal("fetch", fetcher);
-  const { container } = render(await Page({ params }));
+  const { container } = render(await Page({ params, searchParams: Promise.resolve({ expected_version: "3" }) }));
   const view = within(container);
   expect(view.getByRole("heading", { name: "Маршрут для клиента" })).toBeVisible();
   expect(view.getByText("Москва → Осака")).toBeVisible();
@@ -33,6 +33,7 @@ test("renders the itinerary using only the current admin session and the protect
   expect(fetcher).toHaveBeenCalledOnce();
   const [url, options] = fetcher.mock.calls[0];
   expect(new URL(url).pathname).toBe(`/api/trips/${id}/public-preview`);
+  expect(new URL(url).searchParams.get("expected_version")).toBe("3");
   expect(options).toMatchObject({ method: "GET", cache: "no-store", redirect: "error", headers: { Cookie: "travel_session=preview-test-session" } });
 });
 

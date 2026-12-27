@@ -9,7 +9,13 @@ from copy import deepcopy
 from uuid import UUID
 
 _MISSING = object()
-_IDENTITIES = {"days": "id", "items": "id", "stages": "id", "rates": "currency"}
+_IDENTITIES = {"days": "id", "items": "id", "stages": "id", "rates": "currency",
+               "notes": "id", "tasks": "id", "contacts": "id"}
+_V2_TRIP_FIELDS = {"cover_photo_id", "client_intro_color", "client_background",
+                   "notes", "tasks", "contacts"}
+_V2_DAY_FIELDS = {"photo_id", "client_title"}
+_V2_ITEM_FIELDS = {"client_title", "client_description", "client_meeting_instructions",
+                   "client_icon", "client_icon_color", "client_text_color"}
 
 
 def _escape(value):
@@ -94,6 +100,13 @@ def _changes(base, current, proposed):
     def walk(old, now, new, parts=()):
         if _same(old, new) or _same(now, new):
             return
+        # Omitted fields from older exports are not requests to clear v2 data.
+        if new is _MISSING and (
+            (len(parts) == 1 and parts[0] in _V2_TRIP_FIELDS)
+            or (len(parts) == 3 and parts[0] == "days" and parts[-1] in _V2_DAY_FIELDS)
+            or (len(parts) == 3 and parts[0] == "items" and parts[-1] in _V2_ITEM_FIELDS)
+        ):
+            return
         # A missing price in a partial reimport does not request a price change.
         if (len(parts) == 3 and parts[0] == "items" and parts[-1] == "unit_price"
                 and new is _MISSING):
@@ -109,7 +122,8 @@ def _changes(base, current, proposed):
             for identity in dict.fromkeys((*maps[0], *maps[1], *maps[2])):
                 previous_count = len(result)
                 walk(*(mapping.get(identity, _MISSING) for mapping in maps), (*parts, identity))
-                if (parts[-1] == "stages" and identity not in maps[0] and identity in maps[2]
+                if (parts[-1] in {"stages", "notes", "tasks", "contacts"}
+                        and identity not in maps[0] and identity in maps[2]
                         and len(result) > previous_count):
                     change = result[-1]
                     change["_insertion_order"] = list(maps[2])
@@ -122,7 +136,7 @@ def _changes(base, current, proposed):
             shared = set(maps[0]) & set(maps[2])
             old_order = [x for x in maps[0] if x in shared]
             new_order = [x for x in maps[2] if x in shared]
-            if parts[-1] == "stages" and old_order != new_order:
+            if parts[-1] in {"stages", "notes", "tasks", "contacts"} and old_order != new_order:
                 now_order = [x for x in maps[1] if x in shared]
                 add((*parts, "@order"), old_order, now_order, new_order, "reorder")
                 if result and result[-1]["path"] == _path((*parts, "@order")):

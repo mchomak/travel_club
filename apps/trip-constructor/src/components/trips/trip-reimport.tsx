@@ -12,7 +12,7 @@ function object(value: unknown): value is Record<string, unknown> { return typeo
 function parseDocument(text: string, tripId: string): Proposal {
   let data: unknown;
   try { data = JSON.parse(text); } catch { throw new Error("Не удалось прочитать JSON. Проверьте формат файла."); }
-  if (!object(data) || data.format !== "travel-club-trip" || data.version !== 1 || !object(data.trip)) throw new Error("Нужен JSON маршрута Travel Club версии 1.");
+  if (!object(data) || data.format !== "travel-club-trip" || (data.version !== 1 && data.version !== 2) || !object(data.trip)) throw new Error("Нужен JSON маршрута Travel Club версии 1 или 2.");
   if (!object(data.reimport) || typeof data.reimport.trip_id !== "string" || typeof data.reimport.snapshot_id !== "string" || !data.reimport.snapshot_id) throw new Error("В файле отсутствуют метаданные повторного импорта. Используйте экспорт этой поездки для исправления.");
   if (data.reimport.trip_id !== tripId) throw new Error("Файл относится к другой поездке. Выберите экспорт текущей поездки.");
   return { snapshot_id: data.reimport.snapshot_id, proposed: data.trip };
@@ -26,6 +26,13 @@ function label(change: ReimportChange) {
   return tags.join(" · ");
 }
 function value(value: unknown, present: boolean) { return present ? JSON.stringify(value, null, 2) ?? "null" : "Отсутствует"; }
+function schemaIssueMessage(code: string) {
+  if (code === "extra_forbidden") return "Поле не поддерживается. Удалите его или перенесите данные в поддерживаемое поле.";
+  if (code === "missing") return "Обязательное поле отсутствует. Добавьте его в JSON.";
+  if (code === "literal_error") return "Значение не поддерживается. Укажите допустимый вариант.";
+  if (code.endsWith("_type") || code.endsWith("_parsing")) return "Неверный тип или формат значения. Исправьте его в JSON.";
+  return "Значение не прошло проверку. Исправьте его в JSON.";
+}
 function issueDiff(before: ReimportIssue[], after: ReimportIssue[]) {
   const beforeIds = new Set(before.map(issue => issue.id)), afterIds = new Set(after.map(issue => issue.id));
   return { added: after.filter(issue => !beforeIds.has(issue.id)), resolved: before.filter(issue => !afterIds.has(issue.id)) };
@@ -101,6 +108,7 @@ export function TripReimport({ tripId, currentVersion, onApplied }: { tripId: st
     {fileName && <p>Файл: {fileName} <button type="button" className="text-link" disabled={busy || !!dateRemoval || !proposal} onClick={() => { if (proposal) void compare(proposal); }}>Сравнить снова</button></p>}
     {busy && <p role="status">Выполняем запрос…</p>}{!!error && <ErrorNotice error={error} />}
     {preview && <><div><h3>Сравнение изменений</h3><p>Всего: {preview.changes.length} · Конфликтов: {preview.changes.filter(change => change.conflict).length} · Выбрано: {selected.length}</p></div>
+      {!!preview.schema_issues?.length && <div role="alert"><h3>Поля файла требуют исправления</h3><p>Исправьте эти поля в JSON и загрузите файл снова.</p><ul>{preview.schema_issues.map((issue, index) => <li key={`${issue.path}:${issue.code}:${index}`}><code>{issue.path}</code> — {schemaIssueMessage(issue.code)} <small>({issue.code})</small></li>)}</ul></div>}
       <div><h3>Смета целого файла</h3>{preview.estimate_before && preview.estimate_after ? <p>Себестоимость: {preview.estimate_before.cost_total} {preview.estimate_before.currency} → {preview.estimate_after.cost_total} {preview.estimate_after.currency}. Цена клиенту: {preview.estimate_before.client_price} → {preview.estimate_after.client_price}. {preview.estimate_before.incomplete || preview.estimate_after.incomplete ? "Одна из смет неполная." : ""}</p> : <p>Рассчитать сравнение сметы не удалось. Проверьте цены, курсы и условия расчёта.</p>}<p>Выбор отдельных изменений может дать другой итог.</p></div>
       {preview.changes.length ? <ul className={styles.changes}>{preview.changes.map(change => <li key={change.path} className={styles.change}><label><input type="checkbox" aria-label={`Выбрать изменение ${change.path}`} disabled={busy || !!dateRemoval || change.conflict} checked={selected.includes(change.path)} onChange={event => setSelected(event.target.checked ? [...selected, change.path] : selected.filter(path => path !== change.path))} /><strong>{change.path}</strong></label><p>{change.conflict ? "Конфликт с текущими изменениями" : "Можно применить"}{label(change) && ` · ${label(change)}`}</p><div className={styles.values}><div><b>Было сейчас</b><pre>{value(change.current, change.current_present)}</pre></div><div><b>Станет</b><pre>{value(change.proposed, change.proposed_present)}</pre></div></div>{change.conflict && <details><summary>Исходное значение экспорта</summary><pre>{value(change.base, change.base_present)}</pre></details>}</li>)}</ul> : <p>Изменений не найдено.</p>}
       <div><h3>Изменение замечаний проверки</h3>{preview.validation_before && preview.validation_after && differences ? <><p>До: {preview.validation_before.length} · После: {preview.validation_after.length} · Новых: {differences.added.length} · Устранено: {differences.resolved.length}</p><h4>Появились</h4>{differences.added.length ? <ul>{differences.added.map(issue => <li key={issue.id}>{issue.message}</li>)}</ul> : <p>Нет</p>}<h4>Устранены</h4>{differences.resolved.length ? <ul>{differences.resolved.map(issue => <li key={issue.id}>{issue.message}</li>)}</ul> : <p>Нет</p>}</> : <p>Сравнение замечаний невозможно: одна из версий не прошла проверку структуры.</p>}<p>Проверка относится ко всему файлу; выбранная часть изменений может дать другой результат.</p></div>

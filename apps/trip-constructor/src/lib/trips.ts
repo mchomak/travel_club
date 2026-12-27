@@ -2,7 +2,7 @@ import { apiRequest } from "./api";
 import type { TripCreate, TripDocument, TripInput, TripRevision, TripSummary, TripUpdate } from "./contracts";
 import type { ValidationIssue } from "@/components/trips/trip-validation-panel";
 
-export type TripValidation = { trip_id: string; version: number; profile: string; issues: ValidationIssue[] };
+export type TripValidation = { trip_id: string; version: number; profile: string; issues: ValidationIssue[]; checked_at?: string; ready_for_publication?: boolean; fixed_issues?: ValidationIssue[] };
 
 export const tripHeaders = (userId?: string): Record<string, string> => userId ? { "X-Trip-Account": userId } : {};
 const expected = (version?: number) => version === undefined ? "" : `?expected_version=${version}`;
@@ -13,6 +13,8 @@ export const tripApi = {
   validate: (id: string) => apiRequest<TripValidation>(`/trips/${id}/validation?profile=standard`),
   ignoreValidationIssue: (id: string, issueId: string, version: number, reason: string) => apiRequest<{ version: number }>(`/trips/${encodeURIComponent(id)}/validation/ignore`, { method: "POST", body: JSON.stringify({ issue_id: issueId, version, reason }) }),
   restoreValidationIssue: (id: string, issueId: string, version: number) => apiRequest<{ version: number }>(`/trips/${encodeURIComponent(id)}/validation/ignore/${encodeURIComponent(issueId)}?version=${version}`, { method: "DELETE" }),
+  deferValidationIssue: (id: string, issueId: string, version: number) => apiRequest<{ version: number }>(`/trips/${encodeURIComponent(id)}/validation/defer`, { method: "POST", body: JSON.stringify({ issue_id: issueId, version }) }),
+  restoreDeferredIssue: (id: string, issueId: string, version: number) => apiRequest<{ version: number }>(`/trips/${encodeURIComponent(id)}/validation/defer/${encodeURIComponent(issueId)}?version=${version}`, { method: "DELETE" }),
   exportSnapshot: (id: string, version: number, userId?: string) => apiRequest<{ snapshot_id: string; version: number; trip: TripInput }>(`/trips/${id}/reimport/export${expected(version)}`, { method: "POST", headers: tripHeaders(userId) }),
   create: (input: TripCreate) => apiRequest<TripDocument>("/trips", { method: "POST", body: JSON.stringify(input) }),
   import: (input: unknown) => apiRequest<TripDocument>("/trips/import", { method: "POST", body: JSON.stringify(input) }),
@@ -25,9 +27,9 @@ export const tripApi = {
     apiRequest<TripDocument>(`/trips/${id}/history/${revisionId}/restore`, {
       method: "POST", headers: tripHeaders(userId), body: JSON.stringify({ expected_version: version, confirm_date_removal: confirm }),
     }),
-  duplicate: (id: string, version: number, userId?: string) => apiRequest<TripDocument>(`/trips/${id}/duplicate${expected(version)}`, { method: "POST", headers: tripHeaders(userId) }),
+  duplicate: (id: string, version: number, userId?: string, options: { includeTasks?: boolean; includeContacts?: boolean } = {}) => apiRequest<TripDocument>(`/trips/${id}/duplicate${expected(version)}&include_tasks=${!!options.includeTasks}&include_contacts=${!!options.includeContacts}`, { method: "POST", headers: tripHeaders(userId) }),
   remove: (id: string, version: number, userId?: string) => apiRequest<void>(`/trips/${id}${expected(version)}`, { method: "DELETE", headers: tripHeaders(userId) }),
-  linkStatus: (id: string, userId?: string) => apiRequest<{ active: boolean; token: string | null }>(`/trips/${id}/public-link`, { headers: tripHeaders(userId) }),
+  linkStatus: (id: string, userId?: string) => apiRequest<{ active: boolean; token: string | null; published_version: number | null; published_at: string | null; has_changes: boolean }>(`/trips/${id}/public-link`, { headers: tripHeaders(userId) }),
   issueLink: (id: string, version?: number, userId?: string) => apiRequest<{ token: string; map_warning?: string | null }>(`/trips/${id}/public-link${expected(version)}`, { method: "POST", headers: tripHeaders(userId) }),
   rotateLink: (id: string, version?: number, userId?: string) => apiRequest<{ token: string; map_warning?: string | null }>(`/trips/${id}/public-link/rotate${expected(version)}`, { method: "POST", headers: tripHeaders(userId) }),
   revokeLink: (id: string, version?: number, userId?: string) => apiRequest<void>(`/trips/${id}/public-link${expected(version)}`, { method: "DELETE", headers: tripHeaders(userId) }),
@@ -43,7 +45,7 @@ export function validationPrompt(document: TripDocument, issues: ValidationIssue
     const current = issue.current_value !== undefined ? `; текущее значение: ${JSON.stringify(issue.current_value)}` : "";
     return `- ${issue.title} [${issue.code}]: ${issue.message}${context ? ` (${context})` : ""}${ids ? `; ${ids}` : ""}; путь: ${issue.path}${current}${issue.recommendation ? `; ${issue.recommendation}` : ""}`;
   });
-  return ["Используй приложенные актуальный JSON Travel Club версии 1 и инструкцию. Исправь только выбранные замечания:", ...details,
+  return ["Используй приложенные актуальный JSON Travel Club версии 2 и инструкцию. Исправь только выбранные замечания:", ...details,
     "Сохраняй существующие UUID, число участников, цены и даты, кроме случаев, когда выбранное замечание прямо требует их исправления. Не удаляй события без обоснования и не меняй подтверждённые цены. Не придумывай факты, координаты, источники, цены, ссылки и бронирования. Независимые услуги оформляй отдельными items; stages используй для этапов одного пакета без двойного учёта стоимости. Сохраняй финансовую логику и метаданные повторного импорта. Верни полный JSON маршрута, сохранив остальные данные."].join("\n");
 }
 

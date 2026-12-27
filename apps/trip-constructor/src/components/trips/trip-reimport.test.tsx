@@ -70,6 +70,17 @@ test("explains when validation after comparison cannot run", async () => {
   expect(await screen.findByText(/Сравнение замечаний невозможно/)).toBeInTheDocument();
 });
 
+test("reports unsupported and invalid fields with paths before reimport", async () => {
+  vi.spyOn(reimportApi, "preview").mockResolvedValue({ ...preview, schema_issues: [{ path: "/trip/unknown", code: "extra_forbidden" }, { path: "/trip/participants", code: "int_parsing" }] });
+  const user = userEvent.setup(); render(<TripReimport tripId="trip-1" currentVersion={4} onApplied={vi.fn()} />);
+  await user.upload(screen.getByLabelText("Исправленный JSON"), file({ ...valid, version: 2 }));
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("/trip/unknown");
+  expect(alert).toHaveTextContent("Поле не поддерживается");
+  expect(alert).toHaveTextContent("/trip/participants");
+  expect(alert).toHaveTextContent("Неверный тип или формат");
+});
+
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { TripList } from "./trip-list";
 import { tripApi } from "@/lib/trips";

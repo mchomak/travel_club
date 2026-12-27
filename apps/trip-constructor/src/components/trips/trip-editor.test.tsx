@@ -54,6 +54,31 @@ test("v2 shows the confirmed version alongside a dirty draft when calculations d
   expect(screen.getByLabelText("Наценка, %")).toHaveValue("30");
 });
 
+test.each(["dirty", "offline"] as const)("keeps a pending price visible in %s state", async mode => {
+  const input = structuredClone(vectors.cases[0].input) as TripInput;
+  const day = emptyDay("2026-10-01");
+  input.start_date = day.date; input.end_date = day.date; input.days = [day]; input.rates = [];
+  const item = { ...newItem("transfer", day, input.base_currency, day.date), title: "Переезд без цены", price_pending: true };
+  input.items = [item];
+  const document = { ...input, id: `pending-${mode}`, version: 1, created_at: "", updated_at: "", created_by: "user", calculation: calculateTrip(input) } as TripDocument;
+  const session = new draftSession.DraftSession(document, tripApi.save);
+  vi.spyOn(tripApi, "get").mockResolvedValue(document);
+  vi.spyOn(draftSession, "openDraft").mockResolvedValue(session);
+  vi.spyOn(tripApi, "validate").mockResolvedValue({ trip_id: document.id, version: 1, profile: "standard", issues: [{ id: "pending", code: "price_pending", category: "finance", severity: "warning", title: "Цена ожидает уточнения", message: "Уточните цену", path: "/trip/items/0/price_pending", item_id: item.id }] });
+  history.replaceState(null, "", `/admin/trips/${document.id}?workspace=v2&section=review`);
+  render(<TripProvider userId="test-user"><TripEditor id={document.id} workspace /></TripProvider>);
+  const issueList = await screen.findByRole("navigation", { name: "Список замечаний" });
+  expect(within(issueList).getByRole("button", { name: /Цена ожидает уточнения/ })).toBeVisible();
+  if (mode === "dirty") act(() => session.change({ ...input, internal_title: "Изменённая поездка" }));
+  else {
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    act(() => window.dispatchEvent(new Event("offline")));
+  }
+  expect(await screen.findByText(/В текущем черновике стоимость ещё уточняется/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Переезд без цены" })).toBeVisible();
+  expect(screen.queryByText("Цена ожидает уточнения")).not.toBeInTheDocument();
+});
+
 test("v2 uses the requested section, preserves its day and changes sections without saving", async () => {
   const input = structuredClone(vectors.cases[0].input) as TripInput;
   const days = [emptyDay("2026-10-01"), emptyDay("2026-10-02")];
@@ -674,12 +699,10 @@ test("validation marks a different server version stale and does not generate a 
   const user = userEvent.setup();
   render(<TripProvider><TripEditor id={document.id} /></TripProvider>);
   await user.click(await screen.findByRole("button", { name: "Проверка маршрута" }));
-  expect(await screen.findByText(/Результат устарел/)).toBeInTheDocument();
-  await user.click(screen.getByRole("checkbox", { name: "Выбрать: Описание" }));
-  expect(screen.getByRole("button", { name: "Сформировать промпт" })).toBeDisabled();
-  await user.click(screen.getByRole("button", { name: "Перейти к замечанию: Описание" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Результат устарел");
+  expect(screen.queryByRole("checkbox", { name: "Выбрать: Описание" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Сформировать промпт" })).not.toBeInTheDocument();
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  expect(screen.getByRole("alert")).toHaveTextContent("Результат устарел");
 });
 
 test("validation opens the existing item, reveals its field and displays the issue", async () => {
@@ -966,6 +989,6 @@ test("export refuses a snapshot from a different version", async () => {
   const user = userEvent.setup();
   render(<TripProvider><TripEditor id={document.id} /></TripProvider>);
   await user.click(await screen.findByRole("button", { name: "Проверка маршрута" }));
-  await user.click(await screen.findByRole("button", { name: "Скачать актуальный JSON" }));
+  await user.click(await screen.findByRole("button", { name: "Скачать внутренний JSON (содержит приватные данные)" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Версия маршрута изменилась");
 });

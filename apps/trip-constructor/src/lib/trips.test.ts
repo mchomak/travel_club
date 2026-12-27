@@ -214,3 +214,12 @@ test("validationPrompt includes only selected issues, human context and preserva
     expect(prompt).toContain("полный JSON");
     expect(prompt).not.toContain("Не выбрано");
 });
+
+
+test("duplicate carries explicit independent working-list options", async () => {
+  const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } }));
+  try {
+    await tripApi.duplicate("trip", 4, "user", { includeTasks: true, includeContacts: false });
+    expect(fetchMock).toHaveBeenCalledWith("/api/trips/trip/duplicate?expected_version=4&include_tasks=true&include_contacts=false", expect.objectContaining({ method: "POST" }));
+  } finally { fetchMock.mockRestore(); }
+});

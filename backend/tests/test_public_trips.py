@@ -2,6 +2,7 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from uuid import UUID, uuid4
 
+import pytest
 from fastapi import Request
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
@@ -18,11 +19,31 @@ from tests.test_trips import create_trip, editable
 authenticated = authenticated_fixture
 
 
-def test_curated_photos_survive_edit_copy_and_live_publication(authenticated):
+@pytest.fixture(autouse=True)
+def ready_for_public_mapping(monkeypatch):
+    # These cases exercise rendering; readiness itself is tested separately.
+    from app import trips
+
+    monkeypatch.setattr(trips, "publication_readiness", lambda db, trip: {
+        "ready": True, "blockers": [], "issues": [], "version": trip.version,
+    })
+
+
+def publish(client, path):
+    version = client.get(path).json()["version"]
+    return client.post(path + "/public-link", headers=HEADERS,
+                       params={"expected_version": version})
+
+
+def same_document(public, preview):
+    return {**public, "media_revision": None} == preview
+
+
+def test_curated_photos_survive_edit_copy_and_publication(authenticated):
     client = authenticated
     trip = create_trip(client, end_date="2026-10-02")
     path = f"/api/trips/{trip['id']}"
-    token = client.post(path + "/public-link", headers=HEADERS).json()["token"]
+    token = publish(client, path).json()["token"]
     url = "/api/public/trips/" + token
     initial = client.get(url).json()
     assert initial["cover_photo_id"] is None
@@ -34,6 +55,8 @@ def test_curated_photos_survive_edit_copy_and_live_publication(authenticated):
     updated = client.put(path, headers=HEADERS, json=edit)
     assert updated.status_code == 200, updated.text
     assert client.get(path).json() == updated.json()
+    assert client.get(url).json() == initial
+    assert publish(client, path).status_code == 200
     for document in (
         client.get(path + "/public-preview").json(),
         client.get(url).json(),
@@ -65,7 +88,9 @@ def test_curated_photos_survive_edit_copy_and_live_publication(authenticated):
     edit["end_date"] = trip["end_date"]
     edit["cover_photo_id"] = edit["days"][1]["photo_id"] = None
     assert client.put(path, headers=HEADERS, json=edit).status_code == 200
-    assert client.get(url).json() == initial
+    assert client.get(url).json()["cover_photo_id"] == "tropical-coast"
+    assert publish(client, path).status_code == 200
+    assert client.get(url).json()["cover_photo_id"] is None
 
 
 def test_public_link_lifecycle(authenticated):
@@ -73,21 +98,24 @@ def test_public_link_lifecycle(authenticated):
     trip = create_trip(client, client_title="Weekend")
     admin_path = f"/api/trips/{trip['id']}/public-link"
     public_path = "/api/public/trips/"
-    inactive = {"active": False, "token": None}
+    inactive = {"active": False, "token": None, "published_version": None,
+                "published_at": None, "has_changes": False}
     assert client.get(admin_path).json() == inactive
-    first = client.post(admin_path, headers=HEADERS)
-    assert first.status_code == 200 and set(first.json()) == {"token", "map_warning"}
+    version = trip["version"]
+    params = {"expected_version": version}
+    first = client.post(admin_path, headers=HEADERS, params=params)
+    assert first.status_code == 200
     first_token = first.json()["token"]
     assert first.headers["cache-control"] == "no-store"
     status = client.get(admin_path)
     assert status.headers["cache-control"] == "no-store"
-    assert status.json() == {"active": True, "token": first_token}
-    assert client.post(admin_path, headers=HEADERS).json() == first.json()
+    assert status.json()["active"] and status.json()["token"] == first_token
+    assert client.post(admin_path, headers=HEADERS, params=params).json()["token"] == first_token
     assert client.get(public_path + first_token).json()["client_title"] == "Weekend"
 
     duplicate = client.post(f"/api/trips/{trip['id']}/duplicate", headers=HEADERS).json()
     assert client.get(f"/api/trips/{duplicate['id']}/public-link").json() == inactive
-    second = client.post(admin_path + "/rotate", headers=HEADERS).json()["token"]
+    second = client.post(admin_path + "/rotate", headers=HEADERS, params=params).json()["token"]
     assert first_token != second
     assert len(second) == 43
     assert client.get(public_path + second).json()["client_title"] == "Weekend"
@@ -103,11 +131,11 @@ def test_public_link_lifecycle(authenticated):
         assert invalid_response.json() == missing.json()
         assert invalid_response.headers["cache-control"] == "no-store"
 
-    assert client.delete(admin_path, headers=HEADERS).status_code == 204
-    assert client.get(admin_path).json() == inactive
+    assert client.delete(admin_path, headers=HEADERS, params=params).status_code == 204
+    assert client.get(admin_path).json()["active"] is False
     assert client.get(public_path + second).json() == missing.json()
-    assert client.delete(admin_path, headers=HEADERS).status_code == 204
-    last = client.post(admin_path, headers=HEADERS).json()["token"]
+    assert client.delete(admin_path, headers=HEADERS, params=params).status_code == 204
+    last = client.post(admin_path, headers=HEADERS, params=params).json()["token"]
     assert client.delete(f"/api/trips/{trip['id']}", headers=HEADERS).status_code == 204
     assert client.get(public_path + last).status_code == 404
     assert client.get(admin_path).status_code == 404
@@ -131,7 +159,7 @@ def test_anonymous_itinerary_is_live_and_allowlisted(authenticated):
         end_date="2026-10-02",
     )
     path = f"/api/trips/{trip['id']}"
-    link = client.post(path + "/public-link", headers=HEADERS)
+    link = publish(client, path)
     assert link.status_code == 200
     url = "/api/public/trips/" + link.json()["token"]
     assert client.get(url).json()["client_title"] == ""
@@ -171,6 +199,8 @@ def test_anonymous_itinerary_is_live_and_allowlisted(authenticated):
     ]
     updated = client.put(path, headers=HEADERS, json=edit)
     assert updated.status_code == 200, updated.text
+    assert client.get(url).json()["client_title"] == ""
+    assert publish(client, path).status_code == 200
     client.cookies.clear()
     assert client.get(path).status_code == 401
     response = client.get(url)
@@ -187,6 +217,9 @@ def test_anonymous_itinerary_is_live_and_allowlisted(authenticated):
         "general_items",
         "cover_photo_id",
         "overview_map",
+        "client_intro_color",
+        "client_background",
+        "media_revision",
     }
     assert public["client_title"] == "Autumn trip" and public["client_note"] == "Pack a jacket"
     assert set(public["days"][0]) == {
@@ -209,6 +242,10 @@ def test_anonymous_itinerary_is_live_and_allowlisted(authenticated):
             "description": "Sleeper",
             "location": "Central station",
             "client_note": "Platform 2",
+            "client_meeting_instructions": None,
+            "client_icon": None,
+            "client_icon_color": None,
+            "client_text_color": None,
             "departure_city": "",
             "arrival_city": "",
             "departure_label": "Hauptbahnhof",
@@ -272,7 +309,7 @@ def test_public_schedule_preserves_hotel_and_local_arrival_dates(authenticated):
     ]
     saved = client.put(path, headers=HEADERS, json=edit)
     assert saved.status_code == 200, saved.text
-    token = client.post(path + "/public-link", headers=HEADERS).json()["token"]
+    token = publish(client, path).json()["token"]
     public = client.get("/api/public/trips/" + token).json()
     westbound, overnight = public["days"][0]["items"]
     assert (westbound["title"], westbound["end_date"]) == ("Westbound", "2026-10-01")
@@ -383,13 +420,13 @@ def test_public_itinerary_omits_hidden_fields_after_item_type_changes(authentica
     private = {item["title"]: item for item in client.get(path).json()["items"]}
     assert private["Flight without cities"]["location"] == "STALE meeting location"
     assert private["Legacy flight"]["location"] == "Dublin — Lisbon"
-    token = client.post(path + "/public-link", headers=HEADERS).json()["token"]
+    token = publish(client, path).json()["token"]
     client.cookies.clear()
 
     response = client.get("/api/public/trips/" + token)
     assert response.status_code == 200, response.text
     assert "STALE" not in response.text
-    assert response.json() == preview.json()
+    assert same_document(response.json(), preview.json())
     public = {item["title"]: item for item in response.json()["general_items"]}
     rental = public["Current rental"]
     assert rental["departure_label"] == "Rental counter"
@@ -445,7 +482,7 @@ def test_public_days_order_events_by_local_schedule_then_position(authenticated)
     ]
     updated = client.put(path, headers=HEADERS, json=edit)
     assert updated.status_code == 200, updated.text
-    token = client.post(path + "/public-link", headers=HEADERS).json()["token"]
+    token = publish(client, path).json()["token"]
     client.cookies.clear()
 
     response = client.get("/api/public/trips/" + token)
@@ -484,13 +521,13 @@ def test_admin_can_preview_public_itinerary_without_issuing_link(authenticated):
     assert preview.json()["client_title"] == "Weekend"
     assert [item["title"] for item in preview.json()["general_items"]] == ["Walk"]
     assert "PRIVATE" not in preview.text
-    assert client.get(path + "/public-link").json() == {"active": False, "token": None}
+    assert client.get(path + "/public-link").json()["active"] is False
     assert client.get(f"/api/trips/{uuid4()}/public-preview").status_code == 404
 
-    token = client.post(path + "/public-link", headers=HEADERS).json()["token"]
+    token = publish(client, path).json()["token"]
     client.cookies.clear()
     assert client.get(path + "/public-preview").status_code == 401
-    assert client.get("/api/public/trips/" + token).json() == preview.json()
+    assert same_document(client.get("/api/public/trips/" + token).json(), preview.json())
 
 
 def test_two_tabs_issuing_first_link_receive_same_token():
@@ -519,21 +556,17 @@ def test_two_tabs_issuing_first_link_receive_same_token():
         with TestClient(application) as first, TestClient(application) as second:
             trip = create_trip(first)
             path = f"/api/trips/{trip['id']}/public-link"
-            assert (
-                first.get(path).json()
-                == second.get(path).json()
-                == {
-                    "active": False,
-                    "token": None,
-                }
-            )
+            assert first.get(path).json() == second.get(path).json()
+            assert first.get(path).json()["active"] is False
             with ThreadPoolExecutor(max_workers=2) as pool:
-                requests = [pool.submit(tab.post, path, headers=HEADERS) for tab in (first, second)]
+                requests = [pool.submit(tab.post, path, headers=HEADERS,
+                                        params={"expected_version": trip["version"]})
+                            for tab in (first, second)]
                 responses = [request.result(timeout=15) for request in requests]
             assert [response.status_code for response in responses] == [200, 200]
             token = responses[0].json()["token"]
             assert responses[1].json()["token"] == token
-            assert second.get(path).json() == {"active": True, "token": token}
+            assert second.get(path).json()["token"] == token
             assert first.get("/api/public/trips/" + token).status_code == 200
     finally:
         with engine.begin() as db:
@@ -580,16 +613,18 @@ def test_public_points_and_resource_are_safe_and_live(authenticated, db):
     ]
     saved = client.put(path, headers=HEADERS, json=edit)
     assert saved.status_code == 200, saved.text
-    token = client.post(path + "/public-link", headers=HEADERS).json()["token"]
+    token = publish(client, path).json()["token"]
     url = "/api/public/trips/" + token
     response = client.get(url)
-    assert response.json() == client.get(path + "/public-preview").json()
+    assert same_document(response.json(), client.get(path + "/public-preview").json())
     assert response.json()["days"][0]["items"] == []
     assert "PRIVATE" not in response.text
     edit = editable(saved.json())
     edit["items"][0]["auto_transfer"] = None
     saved = client.put(path, headers=HEADERS, json=edit)
     assert saved.status_code == 200, saved.text
+    assert client.get(url).json()["days"][0]["items"] == []
+    assert publish(client, path).status_code == 200
     response = client.get(url)
     item = response.json()["days"][0]["items"][0]
     assert item["map_place"] == {"name": "Station", "latitude": 55.75, "longitude": 37.61}
@@ -604,6 +639,7 @@ def test_public_points_and_resource_are_safe_and_live(authenticated, db):
     edit["items"][0]["map_place"] = {**point, "name": "Updated"}
     edit["items"][0]["publish_external_url"] = True
     assert client.put(path, headers=HEADERS, json=edit).status_code == 200
+    assert publish(client, path).status_code == 200
     item = client.get(url).json()["days"][0]["items"][0]
     assert item["map_place"]["name"] == "Updated"
     assert item["external_url"] == "https://example.org/ticket"
@@ -616,6 +652,7 @@ def test_public_points_and_resource_are_safe_and_live(authenticated, db):
     stored.map_end_place = {"name": "Bad", "latitude": True, "longitude": 0}
     stored.external_url = "https://user:secret@example.org/"
     db.commit()
+    assert publish(client, path).status_code == 200
     response = client.get(url)
     assert response.status_code == 200
     item = response.json()["days"][0]["items"][0]
@@ -736,12 +773,12 @@ def test_public_movement_requires_current_sources_and_sequence(authenticated):
     ]
     saved = client.put(path, headers=HEADERS, json=edit)
     assert saved.status_code == 200, saved.text
-    token = client.post(path + "/public-link", headers=HEADERS).json()["token"]
+    token = publish(client, path).json()["token"]
     url = "/api/public/trips/" + token
 
     def movement():
         response = client.get(url)
-        assert response.json() == client.get(path + "/public-preview").json()
+        assert same_document(response.json(), client.get(path + "/public-preview").json())
         assert "PRIVATE NOTE" not in response.text and "source_signature" not in response.text
         ride = next(
             (
@@ -783,6 +820,7 @@ def test_public_movement_requires_current_sources_and_sequence(authenticated):
             modified["items"][2]["end_time"] = "10:30"
         response = client.put(path, headers=HEADERS, json=modified)
         assert response.status_code == 200, response.text
+        assert publish(client, path).status_code == 200
         assert movement() == (
             {"mode": "drive", "duration_seconds": 540} if change == "manual_early" else None
         )
@@ -1039,7 +1077,7 @@ def test_public_midnight_transfer_uses_arrival_day_route_and_rejects_changed_pla
     path = f"/api/trips/{trip['id']}"
     saved = client.put(path, headers=HEADERS, json=edit)
     assert saved.status_code == 200, saved.text
-    token = client.post(path + "/public-link", headers=HEADERS).json()["token"]
+    token = publish(client, path).json()["token"]
     url = "/api/public/trips/" + token
     assert client.get(url).json()["days"][0]["items"][0]["movement"] == {
         "mode": "drive",
@@ -1048,4 +1086,6 @@ def test_public_midnight_transfer_uses_arrival_day_route_and_rejects_changed_pla
     changed = editable(saved.json())
     changed["days"][1]["map_start"]["latitude"] = 54.0
     assert client.put(path, headers=HEADERS, json=changed).status_code == 200
+    assert client.get(url).json()["days"][0]["items"]
+    assert publish(client, path).status_code == 200
     assert client.get(url).json()["days"][0]["items"] == []

@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException, Query, Response
 from sqlalchemy import select
 
 from app.auth import Admin, Database
-from app.models import Trip
+from app.models import PublishedTrip, Trip
 from app.static_map_inputs import MapScope, Selection
 from app.static_maps import (
     PRIVATE,
@@ -49,11 +49,11 @@ def admin_image(trip_id: UUID, user: Admin, db: Database):
 
 
 @router.get("/api/public/trips/{token}/static-maps/overview/image")
-def public_image(token: str, db: Database):
+def public_image(token: str, db: Database, revision: UUID | None = None):
     if not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
         raise HTTPException(404, "Карта недоступна", headers=PRIVATE)
-    trip_id = db.scalar(select(Trip.id).where(Trip.public_link_token == token)
-                        .with_for_update(read=True))
-    if not trip_id:
+    content = db.scalar(select(PublishedTrip.map_content).join(Trip).where(
+        Trip.public_link_token == token, PublishedTrip.media_revision == revision))
+    if not content:
         raise HTTPException(404, "Карта недоступна", headers=PRIVATE)
-    return Response(current_image(db, MapScope(trip_id)), media_type="image/png", headers=PRIVATE)
+    return Response(content, media_type="image/png", headers=PRIVATE)

@@ -62,6 +62,24 @@ def _validated(raw):
         raise HTTPException(422, "Проверьте данные поездки") from None
 
 
+def _schema_issues(raw):
+    """Return actionable paths without echoing private source values."""
+    try:
+        TripInput.model_validate(raw)
+    except ValidationError as exc:
+        return [
+            {
+                "path": "/trip" + "".join(
+                    "/" + str(part).replace("~", "~0").replace("/", "~1")
+                    for part in error["loc"]
+                ),
+                "code": error["type"],
+            }
+            for error in exc.errors(include_url=False, include_context=False, include_input=False)
+        ]
+    return []
+
+
 def _business(raw):
     try:
         payload = TripInput.model_validate(raw)
@@ -140,6 +158,7 @@ def preview(
         "changes": changes,
         "validation_before": _business(current),
         "validation_after": _business(proposed),
+        "schema_issues": _schema_issues(proposed),
         "estimate_before": _estimate(current),
         "estimate_after": _estimate(proposed),
     }

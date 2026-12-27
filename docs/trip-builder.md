@@ -57,6 +57,18 @@ The authenticated API uses `/api/trips/{id}` as its base. A request carrying `X-
 
 Internal Alembic migration `b92d84fd350e` follows `a84d72fc419e` and adds `trip_revisions`. Reimport exports and backups keep their separate snapshot types. The first edit of a pre-migration trip captures its previous state, with unknown author for versions above 1. History stores editable fields and photo IDs. Uploaded photos remain attached to the trip even after removal from a day. No timed cleanup runs. Deleting the trip also deletes its history and uploads.
 
+## Review, exchange and duplication
+
+The review combines local findings with the server check for the confirmed trip version. It distinguishes findings awaiting review, deferred findings, consciously ignored warnings or recommendations with a reason, and findings resolved after a subsequent standard server check. A recurring finding reopens. Administrators share these states in PostgreSQL; changing a review status does not increment the trip version. Synchronize applied local edits before changing shared review status or exporting. An offline or stale server check does not establish publication readiness; late responses must be discarded when the document or review request changes.
+
+`GET /api/trips/{id}/validation` returns the checked version, `checked_at`, issues, `fixed_issues`, and `ready_for_publication`. `POST /validation/defer` takes `issue_id` and `version`; `DELETE /validation/defer/{issue_id}?version=...` restores it. The separate `/validation/ignore` actions require a reason to ignore a warning or recommendation. Review state survives normal aggregate saves. Migration `c4176d90ae21` stores finding lifecycle state.
+
+For stage 08, `publication_readiness(db, trip)` is the shared server gate. Its caller must lock the current trip row before calling it. It returns `ready`, structured `blockers`, `issues` and `version`; it rechecks the saved document and unapplied import data. Errors and publication-affecting findings, including missing required schedule fields, block readiness regardless of deferred or ignored status. This function does not publish a snapshot. Existing public links still read live saved data until stage 08 replaces that path.
+
+The internal JSON export is private: it contains itinerary, internal pricing, notes, tasks and contacts. Treat the downloaded file accordingly. The envelope is `{ "format": "travel-club-trip", "version": 2, "trip": {...}, "photos": {...} }`; owned uploaded cover and day photos are base64 values keyed by photo ID. Supported older version 1 files remain readable; `travel-club-trip-prototype` is unsupported. Authentication, public-link tokens, local queues, server history and published snapshots are excluded. Import reports unsupported or unapplied values for correction. Reimport uses an export snapshot for a three-way preview, version-checked selective application, backup and restore; omitted newer fields in older files are preserved.
+
+Whole-trip duplication creates a draft with new trip, day, event, nested stage and work-entry IDs and remaps references. Owned photos are copied independently; catalog photo IDs are reused. Notes, rates, costs and client presentation are copied. Tasks and contacts are separate opt-in options; copied tasks are incomplete. The copy has no public link or review history. Synchronize before duplicating so the copy reflects the intended confirmed version.
+
 ## Flights and local time
 
 Scheduled transport can store the nullable pair `departure_utc_offset_minutes` and `arrival_utc_offset_minutes`. Enter both integer offsets, each in the range −840 through +840, or leave both empty. The API rejects partial pairs, invalid ranges, offsets on unsupported item types, and schedules whose resulting UTC duration is not positive.
@@ -81,14 +93,14 @@ The backend remains authoritative for money and uses Decimal values. The trip ba
 
 The authenticated trip document includes the following route, work and client fields. The current Website itinerary uses its existing fields. The new client edition fields become inputs to the publication projector in stage 08.
 
-| Field | PostgreSQL storage | Default | Current visibility | Duplicate behavior in stage 01 |
+| Field | PostgreSQL storage | Default | Current visibility | Duplicate behavior |
 |---|---|---|---|---|
 | Trip `internal_title` | `trips.internal_title` | Required | Admin only | Copy with ` — копия` suffix |
 | Trip `client_title`, `client_note` | `trips` columns | `""` | Website title and introduction | Copy both values |
 | Trip `internal_note`, day `internal_note`, item `internal_note` | Text column on the respective owner | `""` | Admin only | Copy with each owner |
 | Trip `notes` with `id` and `text` | `trip_work_entries` of kind `notes` | `[]` | Admin only | Copy text and order with new UUIDs |
-| Trip `tasks` with `id`, `text` and `done` | `trip_work_entries` of kind `tasks` | `[]` | Admin only | Copy text, state and order with new UUIDs |
-| Trip `contacts` with `id`, `name`, `role` and `details` | `trip_work_entries` of kind `contacts` | `[]` | Admin only | Copy contact details and order with new UUIDs |
+| Trip `tasks` with `id`, `text` and `done` | `trip_work_entries` of kind `tasks` | `[]` | Admin only | Optional; copy as incomplete with new UUIDs |
+| Trip `contacts` with `id`, `name`, `role` and `details` | `trip_work_entries` of kind `contacts` | `[]` | Admin only | Optional; copy contact details and order with new UUIDs |
 | Trip `client_intro_color`, `client_background` | Nullable `trips` columns | `null` | Admin only in stage 01 | Copy values |
 | Trip `cover_photo_id`, day `photo_id` | ID column on the respective owner | `null` | Website cover and day photos | Reuse catalog IDs and copy owned uploads under new IDs |
 | Day `country`, `city`, `place`, `title`, `client_note` | `trip_days` columns | `""` | Website day labels and notes | Copy text with the day |
@@ -99,7 +111,7 @@ The authenticated trip document includes the following route, work and client fi
 | Item `stages` | `trip_items.stages` JSONB | `[]` | Website program through its stage projection | Copy the ordered program with the event |
 | Day `map_start`, `map_end`, `map_leg_modes` and item `map_place`, `map_end_place`, `map_url`, `auto_transfer` | `trip_days` and `trip_items` columns | `map_leg_modes` is `[]`, others `null` | Admin map editing and approved Website places and routes | Copy and remap item UUIDs in route keys. Static map selections and generated images belong to the source trip |
 
-Work entry UUIDs are stable within a trip. The API uses array order and the database stores each position. Adding an entry requires a UUID and the fields shown above. Limits are 60 notes of 8,000 characters, 60 tasks of 300 characters and 40 contacts with a 120-character name and role and 300-character details. Note and task text and contact names must contain text. The task's `done` value is a boolean. Use `[]` to clear a list explicitly. Stage 07 introduces separate options for copying tasks and contacts.
+Work entry UUIDs are stable within a trip. The API uses array order and the database stores each position. Adding an entry requires a UUID and the fields shown above. Limits are 60 notes of 8,000 characters, 60 tasks of 300 characters and 40 contacts with a 120-character name and role and 300-character details. Note and task text and contact names must contain text. The task's `done` value is a boolean. Use `[]` to clear a list explicitly. Tasks and contacts are excluded by default and can be selected separately when duplicating.
 
 The full editor derives its destination from the route in date order. It reads recorded day boundaries and event stops in the order they occur. The day's place and city are included before scheduled stops when they add a location to the route. A country-only day uses its country if it has no other stops. Consecutive repeats are collapsed, and the destination is omitted when no location data is available.
 

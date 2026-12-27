@@ -1,4 +1,4 @@
-﻿"""Read-only validation of a v1 document against the current strict import checks.
+﻿"""Read-only validation of a versioned document against the current strict import checks.
 
 Paths use JSON Pointer. A skipped stage has not been established as successful.
 Database-dependent import operations are not checked. The envelope requires an
@@ -51,7 +51,7 @@ def validate_trip_document(raw: object) -> dict[str, Any]:
         issue("critical", "invalid_envelope", "", "Корень документа должен быть объектом.")
         return result()
     if (raw.get("format") != "travel-club-trip"
-            or type(raw.get("version")) is not int or raw.get("version") != 1):
+            or type(raw.get("version")) is not int or raw.get("version") not in (1, 2)):
         issue("critical", "unsupported_envelope", "",
               "Формат или версия документа не поддерживаются.")
         return result()
@@ -74,13 +74,12 @@ def validate_trip_document(raw: object) -> dict[str, Any]:
         return result()
 
     checked.append("photos")
-    if exchange.trip.cover_photo_id and exchange.trip.cover_photo_id.startswith("upload-"):
-        issue("error", "invalid_cover_photo", "/trip/cover_photo_id",
-              "Загруженное изображение нельзя использовать как обложку.")
     photo_ids = {
         day.photo_id for day in exchange.trip.days
         if day.photo_id and day.photo_id.startswith("upload-")
     }
+    if exchange.trip.cover_photo_id and exchange.trip.cover_photo_id.startswith("upload-"):
+        photo_ids.add(exchange.trip.cover_photo_id)
     if photo_ids != set(exchange.photos):
         issue("error", "photo_references_mismatch", "/photos",
               "Фотографии не соответствуют ссылкам в днях поездки.")

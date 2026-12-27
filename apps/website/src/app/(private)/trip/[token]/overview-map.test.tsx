@@ -4,6 +4,7 @@ import Page from "./page";
 
 const token = "a".repeat(43);
 const trip = {
+  media_revision: "11111111-1111-4111-8111-111111111111",
   client_title: "Маршрут", start_date: "2026-11-20", end_date: "2026-11-20", participants: 2, client_note: "",
   days: [{ date: "2026-11-20", city: "Токио", country: "Япония", place: "", title: "", client_note: "", items: [] }], general_items: [],
   overview_map: { width: 800, height: 500, labels: ["Токио", "Киото", "Токио"] },
@@ -16,6 +17,7 @@ test("shows the protected overview map with its ordered labels and falls back on
   const view = within(render(await Page({ params: Promise.resolve({ token }) })).container);
   const image = view.getByRole("img", { name: "Карта маршрута: Токио — Киото — Токио" });
   expect(new URL(image.getAttribute("src")!, "http://localhost:3000").pathname).toBe(`/api/public/trips/${token}/static-maps/overview/image`);
+  expect(new URL(image.getAttribute("src")!, "http://localhost:3000").searchParams.get("revision")).toBe(trip.media_revision);
   expect(image).toHaveAttribute("width", "800");
   expect(image).toHaveAttribute("height", "500");
   expect(view.getByText("Токио — Киото — Токио")).toBeVisible();

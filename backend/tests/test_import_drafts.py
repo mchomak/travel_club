@@ -46,7 +46,7 @@ def test_import_draft_rejects_unreadable_and_ambiguous_documents(authenticated):
     for source in (
         "{",
         "[]",
-        '{"format":"travel-club-trip","version":2,"trip":{}}',
+        '{"format":"travel-club-trip","version":3,"trip":{}}',
         '{"format":"travel-club-trip","version":1,"trip":{},"trip":{}}',
     ):
         response = authenticated.post("/api/import-drafts", headers=HEADERS, content=source)
@@ -189,14 +189,16 @@ def test_soft_import_keeps_unknown_items_and_marks_estimate_incomplete(authentic
         is True
     )
     assert (
-        authenticated.post(f"/api/trips/{trip['id']}/public-link", headers=HEADERS).status_code
+        authenticated.post(f"/api/trips/{trip['id']}/public-link", headers=HEADERS,
+                           params={"expected_version": trip["version"]}).status_code
         == 422
     )
     copied = authenticated.post(f"/api/trips/{trip['id']}/duplicate", headers=HEADERS)
     assert copied.status_code == 201
     assert copied.json()["unapplied_import_id"]
     assert authenticated.post(
-        f"/api/trips/{copied.json()['id']}/public-link", headers=HEADERS
+        f"/api/trips/{copied.json()['id']}/public-link", headers=HEADERS,
+        params={"expected_version": copied.json()["version"]}
     ).status_code == 422
     entry = saved["unapplied"][0]
     request = {"trip_version": trip["version"], **entry}
@@ -245,3 +247,14 @@ def test_soft_import_retains_item_with_omitted_price(authenticated):  # noqa: F8
     assert response.json()["items"][0]["unit_price"] == "0.00"
     saved = authenticated.get(f"/api/import-drafts/{draft['id']}").json()
     assert any(row["path"] == "/trip/items/0/unit_price" for row in saved["normalized"])
+
+
+def test_version_two_draft_is_accepted_and_reports_unknown_data(authenticated):  # noqa: F811
+    source = document()
+    source["version"] = 2
+    response = authenticated.post(
+        "/api/import-drafts", headers=HEADERS, content=json.dumps(source)
+    )
+    assert response.status_code == 201
+    assert any(issue["path"] == "/trip/unknown_field"
+               for issue in response.json()["validation"]["issues"])

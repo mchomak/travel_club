@@ -438,7 +438,7 @@ function Event({ item, day, numbers, places, selected = false, select }: { item:
       </div> : null}
       {item.description?.trim() && <Description text={item.description} />}
       {item.client_note?.trim() && <div className={s.important}><Info aria-hidden="true" /><div><strong>Важная информация</strong><p>{item.client_note}</p></div></div>}
-      {item.stages && stageCount > 0 && <details className={s.stageDetails}><summary><List aria-hidden="true" /><span>Программа {item.type === "excursion" ? "экскурсии" : "события"} · {stageCount} {stageForm === "one" ? "этап" : stageForm === "few" ? "этапа" : "этапов"}</span><ChevronDown aria-hidden="true" /></summary><ol className={s.stages}>{item.stages.map(stage => <li key={stage.id}>
+      {item.stages && stageCount > 0 && <details className={s.stageDetails}><summary><List aria-hidden="true" /><span>Программа {item.type === "excursion" ? "экскурсии" : "события"} · {stageCount} {stageForm === "one" ? "этап" : stageForm === "few" ? "этапа" : "этапов"}</span><ChevronDown aria-hidden="true" /></summary><ol className={s.stages}>{item.stages.map((stage, index) => <li key={index}>
         {(stage.start_time || stage.end_time) && <p className={s.stageTime}>{[localTime(stage.start_time, null), localTime(stage.end_time, null)].filter(Boolean).join(" — ")}</p>}
         {stage.notes ? <details className={s.stageNote}><summary><strong>{stage.title}</strong><ChevronDown aria-hidden="true" /></summary><p>{stage.notes}</p></details> : <strong>{stage.title}</strong>}
       </li>)}</ol></details>}

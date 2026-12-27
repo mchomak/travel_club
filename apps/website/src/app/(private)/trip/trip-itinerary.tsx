@@ -34,7 +34,7 @@ export interface PublicItem {
   external_url?: string | null;
   map_url?: string | null;
   booking_url?: string | null;
-  stages?: { id: string; title: string; start_time: string | null; end_time: string | null; notes: string }[];
+  stages?: { title: string; start_time: string | null; end_time: string | null; notes: string }[];
   movement?: { mode: "drive" | "walk"; duration_seconds: number } | null;
 }
 
@@ -50,6 +50,7 @@ export interface PublicDay {
 }
 
 export interface PublicItinerary {
+  media_revision?: string | null;
   overview_map?: { width: number; height: number; labels: string[] } | null;
   cover_photo_id?: string | null;
   client_title: string;
@@ -73,9 +74,9 @@ function counted(n: number, one: string, few: string, many: string) {
   return `${n} ${form === "one" ? one : form === "few" ? few : many}`;
 }
 
-function photoFor(id?: string | null, photoBase?: string) {
+function photoFor(id?: string | null, photoBase?: string, mediaRevision?: string | null) {
   if (id && Object.hasOwn(photos, id)) return { ...photos[id as keyof typeof photos], uploaded: false };
-  if (id && photoBase && /^upload-[0-9a-f]{32}$/.test(id)) return { src: `${photoBase}/${id}`, alt: "Фотография дня", credit: "", uploaded: true };
+  if (id && photoBase && /^upload-[0-9a-f]{32}$/.test(id)) return { src: `${photoBase}/${id}${mediaRevision ? `?revision=${encodeURIComponent(mediaRevision)}` : ""}`, alt: "Фотография дня", credit: "", uploaded: true };
   return null;
 }
 
@@ -156,8 +157,8 @@ export function ItineraryUnavailable() {
   </section>;
 }
 
-function DayChapter({ day, number, photoBase }: { day: PublicDay; number: number; photoBase?: string }) {
-  const photo = photoFor(day.photo_id, photoBase);
+function DayChapter({ day, number, photoBase, mediaRevision }: { day: PublicDay; number: number; photoBase?: string; mediaRevision?: string | null }) {
+  const photo = photoFor(day.photo_id, photoBase, mediaRevision);
   const title = day.title?.trim() || day.city?.trim() || day.place?.trim() || "Программа дня";
   return <section id={`overview-day-${day.date}`} className={s.day} aria-label={`День ${number}`}>
     <div className={s.chapterBody} data-photo={Boolean(photo)}>
@@ -242,7 +243,7 @@ export function TripItinerary({ trip, photoBase, overviewMapSrc }: { trip: Publi
   const countries = hasPlaces ? [...new Set(trip.days.map(day => day.country?.trim()).filter(Boolean))] : [];
   const overviewMap = !mapFailed && overviewMapSrc && trip.overview_map;
   const hasGeography = Boolean(places.length || countries.length || overviewMap || mapDay !== null);
-  const photo = !coverFailed && photoFor(trip.cover_photo_id, photoBase);
+  const photo = !coverFailed && photoFor(trip.cover_photo_id, photoBase, trip.media_revision);
   const note = trip.client_note?.trim() || "";
   const [firstParagraph, ...rest] = note.split(/\r?\n\s*\r?\n/);
   const shorten = firstParagraph.length > 240;
@@ -305,7 +306,7 @@ export function TripItinerary({ trip, photoBase, overviewMapSrc }: { trip: Publi
     </section>
     <section id="programme" className={s.programme}>
       <h2>Программа по дням</h2>
-      {trip.days.map((day, index) => <DayChapter key={day.date} day={day} number={index + 1} photoBase={photoBase} />)}
+      {trip.days.map((day, index) => <DayChapter key={day.date} day={day} number={index + 1} photoBase={photoBase} mediaRevision={trip.media_revision} />)}
       {!trip.days.length && <p className={s.empty}>Программа по дням пока не заполнена.</p>}
       {trip.general_items.length > 0 && <section className={s.general}><h3>В течение поездки</h3><Items items={trip.general_items} /></section>}
     </section>

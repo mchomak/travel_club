@@ -489,7 +489,7 @@ class ReimportLineage(DTO):
 
 class TripExchange(DTO):
     format: Literal["travel-club-trip"]
-    version: Literal[1]
+    version: Literal[1, 2]
     trip: TripInput
     photos: dict[str, str] = Field(default_factory=dict, max_length=3660)
     reimport: ReimportLineage | None = None

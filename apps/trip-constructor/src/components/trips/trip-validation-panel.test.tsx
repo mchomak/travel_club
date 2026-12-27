@@ -1,5 +1,5 @@
 ﻿import { afterEach, expect, test, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TripValidationPanel, type ValidationIssue } from "./trip-validation-panel";
 
@@ -39,7 +39,7 @@ test("unavailable actions are disabled and supplied actions are called", async (
   await user.click(screen.getByRole("button", { name: "Сформировать промпт" }));
   expect(onRevalidate).toHaveBeenCalledOnce();
   expect(onGeneratePrompt).toHaveBeenCalledWith(["a"]);
-  expect(screen.getByRole("button", { name: "Скачать актуальный JSON" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Скачать внутренний JSON (содержит приватные данные)" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "Загрузить исправленный JSON" })).toBeDisabled();
 });
 
@@ -91,4 +91,38 @@ test("ignore and restore requests carry the current trip version", async () => {
 test("prompt generation excludes ignored issues even if a caller supplies their IDs", () => {
   const prompt = validationPrompt({ items: [], days: [] } as never, [{ ...issues[1], ignored: true }], ["b"]);
   expect(prompt).not.toContain("Нет адреса");
+});
+
+
+test("shows the server revision and separates fixed issues from active ones", async () => {
+  const user = userEvent.setup();
+  const fixed = { ...issues[0], id: "fixed", title: "Цена уточнена", current_value: "0" };
+  render(<TripValidationPanel issues={issues} fixedIssues={[fixed]} selectedIds={[]} checkedAt="2026-12-27T12:00:00Z" checkedVersion={7} />);
+  expect(screen.getByText(/версия 7/)).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Исправлено: 1" }));
+  expect(screen.getByText("Цена уточнена")).toBeInTheDocument();
+  expect(screen.getByText(/Исходное значение/)).toHaveTextContent('"0"');
+  expect(screen.queryByText("Нет цены")).not.toBeInTheDocument();
+});
+
+test("review layout opens the selected issue without requiring an event ID", async () => {
+  const user = userEvent.setup(), onNavigate = vi.fn();
+  render(<TripValidationPanel reviewLayout issues={issues} selectedIds={[]} onNavigate={onNavigate} />);
+  const list = screen.getByRole("navigation", { name: "Список замечаний" });
+  await user.click(within(list).getByRole("button", { name: /Нет адреса/ }));
+  await user.click(screen.getByRole("button", { name: "Перейти к замечанию: Нет адреса" }));
+  expect(onNavigate).toHaveBeenCalledWith(issues[1]);
+});
+
+test("deferred issues remain separate from skipped and fixed issues", async () => {
+  const user = userEvent.setup(), onDefer = vi.fn(), onRestoreDeferred = vi.fn();
+  const deferred = { ...issues[0], deferred: true };
+  const ignored = { ...issues[1], ignored: true, ignore_reason: "Причина" };
+  render(<TripValidationPanel issues={[deferred, ignored]} selectedIds={[]} onDefer={onDefer} onRestoreDeferred={onRestoreDeferred} />);
+  await user.click(screen.getByRole("button", { name: "Отложено: 1" }));
+  expect(screen.getByText("Нет цены")).toBeVisible();
+  expect(screen.queryByText("Нет адреса")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Вернуть к проверке" }));
+  expect(onRestoreDeferred).toHaveBeenCalledWith(deferred);
+  expect(onDefer).not.toHaveBeenCalled();
 });

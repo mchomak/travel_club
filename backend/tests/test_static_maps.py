@@ -161,11 +161,14 @@ def test_png_optimizes_without_pixel_changes_or_upscaling():
             render.optimize_png(invalid)
 
 
-@pytest.mark.parametrize("issue_path", ["/public-link", "/public-link/rotate"])
 def test_overview_requires_explicit_selection_and_forward_confirmation(
-    authenticated, monkeypatch, issue_path,
+    authenticated, monkeypatch,
 ):
-    from app import maps
+    from app import maps, trips
+
+    monkeypatch.setattr(trips, "publication_readiness", lambda db, trip: {
+        "ready": True, "blockers": [], "issues": [], "version": trip.version,
+    })
 
     trip = create_trip(authenticated)
     path = "/api/trips/" + trip["id"]
@@ -202,33 +205,43 @@ def test_overview_requires_explicit_selection_and_forward_confirmation(
     assert save({**source, "confirmation": result["confirmation"]}).json()["status"] == "missing"
     calls = []
     monkeypatch.setattr(render, "fetch_png", lambda params: calls.append(params) or png())
-    issued = authenticated.post(path + issue_path, headers=HEADERS).json()
+    assert authenticated.post(base + "/generate", headers=HEADERS).json()["status"] == "current"
+    version = authenticated.get(path).json()["version"]
+    issued = authenticated.post(path + "/public-link", headers=HEADERS,
+                                params={"expected_version": version}).json()
     public = "/api/public/trips/" + issued["token"]
     assert issued.get("map_warning") is None
     assert len(calls) == 1
     assert authenticated.post(base + "/generate", headers=HEADERS).json()["status"] == "current"
     assert authenticated.get(public).json()["overview_map"]["labels"] == ["Berlin"]
-    image_url = public + "/static-maps/overview/image"
+    revision = authenticated.get(public).json()["media_revision"]
+    image_url = public + "/static-maps/overview/image?revision=" + revision
     image = authenticated.get(image_url)
     assert image.content.startswith(b"\x89PNG")
     assert image.headers["cache-control"] == "private, no-store"
     assert len(calls) == 1
-    rotated = authenticated.post(path + "/public-link/rotate", headers=HEADERS).json()
+    rotated = authenticated.post(path + "/public-link/rotate", headers=HEADERS,
+                                 params={"expected_version": version}).json()
     assert authenticated.get(image_url).status_code == 404
     public = "/api/public/trips/" + rotated["token"]
-    image_url = public + "/static-maps/overview/image"
+    image_url = public + "/static-maps/overview/image?revision=" + revision
     assert authenticated.get(image_url).status_code == 200
     assert len(calls) == 1
     edit = editable(authenticated.get(path).json())
     edit["days"][0]["city"] = "Paris"
     assert authenticated.put(path, headers=HEADERS, json=edit).status_code == 200
-    assert authenticated.get(image_url).status_code == 404
-    assert authenticated.get(public).json().get("overview_map") is None
+    assert authenticated.get(image_url).status_code == 200
+    assert authenticated.get(public).json()["overview_map"]["labels"] == ["Berlin"]
     assert save({**source, "confirmation": result["confirmation"]}).status_code == 409
     assert len(calls) == 1
 
 
 def test_forged_geoapify_requires_confirmation(authenticated, db, monkeypatch):
+    from app import trips
+
+    monkeypatch.setattr(trips, "publication_readiness", lambda db, trip: {
+        "ready": True, "blockers": [], "issues": [], "version": trip.version,
+    })
     trip = create_trip(authenticated)
     path = f"/api/trips/{trip['id']}"
     base = path + "/static-maps/overview"
@@ -277,11 +290,16 @@ def test_forged_geoapify_requires_confirmation(authenticated, db, monkeypatch):
         raise render.MapFailure("offline")
 
     monkeypatch.setattr(render, "fetch_png", fail)
-    result = authenticated.post(path + "/public-link", headers=HEADERS)
-    assert result.status_code == 200 and result.json()["map_warning"] == "offline"
+    assert authenticated.post(base + "/generate", headers=HEADERS).json()["status"] != "current"
+    version = authenticated.get(path).json()["version"]
+    params = {"expected_version": version}
+    result = authenticated.post(path + "/public-link", headers=HEADERS, params=params)
+    assert result.status_code == 200 and result.json()["map_warning"]
     assert authenticated.get("/api/public/trips/" + result.json()["token"]).status_code == 200
-    assert authenticated.post(path + "/public-link", headers=HEADERS).status_code == 200
-    assert authenticated.post(path + "/public-link/rotate", headers=HEADERS).status_code == 200
+    assert authenticated.post(path + "/public-link", headers=HEADERS,
+                              params=params).status_code == 200
+    assert authenticated.post(path + "/public-link/rotate", headers=HEADERS,
+                              params=params).status_code == 200
     assert calls == [1]
 
 
@@ -526,7 +544,16 @@ def test_oversized_encoded_get_request_stops_before_provider(monkeypatch):
 
 
 def test_selection_order_replaces_one_image_for_active_link(authenticated, db, monkeypatch):
-    from app import maps
+    from app import maps, trips
+
+    monkeypatch.setattr(trips, "publication_readiness", lambda db, trip: {
+        "ready": True, "blockers": [], "issues": [], "version": trip.version,
+    })
+
+    def publish(path):
+        version = authenticated.get(path).json()["version"]
+        return authenticated.post(path + "/public-link", headers=HEADERS,
+                                  params={"expected_version": version}).json()
 
     calls = []
     monkeypatch.setattr(render, "fetch_png", lambda params: calls.append(params) or png())
@@ -543,11 +570,11 @@ def test_selection_order_replaces_one_image_for_active_link(authenticated, db, m
     path = "/api/trips/" + trip["id"]
     base = path + "/static-maps/overview"
     image_path = "/static-maps/overview/image"
-    membership = authenticated.post(path + "/public-link", headers=HEADERS).json()
+    membership = publish(path)
     public = "/api/public/trips/" + membership["token"]
+    image_path += "?revision=" + authenticated.get(public).json()["media_revision"]
     other = create_trip(authenticated)
-    other_link = authenticated.post("/api/trips/" + other["id"] + "/public-link",
-                                    headers=HEADERS).json()
+    other_link = publish("/api/trips/" + other["id"])
     edit = editable(trip)
     edit["days"][0]["city"], edit["days"][1]["city"] = cities
     assert authenticated.put(path, headers=HEADERS, json=edit).status_code == 200
@@ -572,6 +599,10 @@ def test_selection_order_replaces_one_image_for_active_link(authenticated, db, m
     assert len(calls) == 1
     assert authenticated.post(base + "/generate", headers=HEADERS).json()["status"] == "current"
     assert len(calls) == 2
+    assert authenticated.get(public + image_path).status_code == 404
+    publish(path)
+    image_path = ("/static-maps/overview/image?revision=" +
+                  authenticated.get(public).json()["media_revision"])
     assert authenticated.get(public).json()["overview_map"]["labels"] == ["Berlin", "Paris"]
     map_ids = select(TripStaticMap.id).where(TripStaticMap.trip_id == trip["id"])
     row_id = db.scalars(map_ids).one()
@@ -583,13 +614,19 @@ def test_selection_order_replaces_one_image_for_active_link(authenticated, db, m
     assert authenticated.get(public + image_path).status_code == 200
     assert authenticated.post(base + "/generate", headers=HEADERS).json()["status"] == "current"
     assert save(chosen[::-1]).json()["status"] == "stale"
-    assert authenticated.get(public + image_path).status_code == 404
+    assert authenticated.get(public + image_path).status_code == 200
     assert len(calls) == 2
     assert authenticated.post(base + "/generate", headers=HEADERS).json()["status"] == "current"
+    assert authenticated.get(public).json()["overview_map"]["labels"] == ["Berlin", "Paris"]
+    publish(path)
+    image_path = ("/static-maps/overview/image?revision=" +
+                  authenticated.get(public).json()["media_revision"])
     assert authenticated.get(public).json()["overview_map"]["labels"] == ["Paris", "Berlin"]
     assert calls[1]["marker"] != calls[2]["marker"]
     assert db.scalars(map_ids).one() == row_id
-    assert authenticated.delete(path + "/public-link", headers=HEADERS).status_code == 204
+    version = authenticated.get(path).json()["version"]
+    assert authenticated.delete(path + "/public-link", headers=HEADERS,
+                                params={"expected_version": version}).status_code == 204
     assert authenticated.get(public + image_path).status_code == 404
     authenticated.cookies.clear()
     assert authenticated.get(base + "/image").status_code == 401

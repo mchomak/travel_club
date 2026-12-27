@@ -188,3 +188,31 @@ def test_omitted_price_in_reimport_preserves_current_price():
     proposed["items"][0]["unit_price"] = ""
     paths = {c["path"] for c in preview_reimport(base, current, proposed)}
     assert f"/items/{A}/unit_price" in paths
+
+
+def test_old_document_omissions_preserve_v2_fields_but_null_clears():
+    base = {"client_background": "light", "notes": [{"id": A, "text": "note"}],
+            "days": [{"id": A, "client_title": "day"}],
+            "items": [{"id": B, "title": "old", "client_description": "client"}]}
+    proposed = {"days": [{"id": A}], "items": [{"id": B, "title": "new"}]}
+    diff = preview_reimport(base, base, proposed)
+    assert [entry["path"] for entry in diff] == [f"/items/{B}/title"]
+    merged = apply_reimport(base, base, proposed, [f"/items/{B}/title"])
+    assert merged["notes"] == base["notes"]
+    assert merged["days"][0]["client_title"] == "day"
+    assert merged["items"][0]["client_description"] == "client"
+    proposed["items"][0]["client_description"] = None
+    assert f"/items/{B}/client_description" in {
+        entry["path"] for entry in preview_reimport(base, base, proposed)
+    }
+
+
+def test_work_records_are_merged_by_identity_and_order():
+    base = {"notes": [{"id": A, "text": "a"}, {"id": B, "text": "b"}]}
+    current = deepcopy(base)
+    current["notes"][0]["text"] = "manual"
+    proposed = {"notes": [{"id": B, "text": "changed"}, {"id": A, "text": "a"}]}
+    paths = [f"/notes/{B}/text", "/notes/@order"]
+    assert {entry["path"] for entry in preview_reimport(base, current, proposed)} == set(paths)
+    result = apply_reimport(base, current, proposed, paths)
+    assert result["notes"] == [{"id": B, "text": "changed"}, {"id": A, "text": "manual"}]

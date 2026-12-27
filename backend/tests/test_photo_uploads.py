@@ -22,7 +22,12 @@ def test_photo_upload_reencodes_image_and_rejects_non_images():
         normalize_image(b"not an image")
 
 
-def test_photo_upload_access_save_revoke_and_duplicate(client, admin):
+def test_photo_upload_access_save_revoke_and_duplicate(client, admin, monkeypatch):
+    from app import trips
+
+    monkeypatch.setattr(trips, "publication_readiness", lambda db, trip: {
+        "ready": True, "blockers": [], "issues": [], "version": trip.version,
+    })
     image = BytesIO()
     Image.new("RGB", (2, 3), "red").save(image, "PNG")
     data = image.getvalue()
@@ -48,10 +53,11 @@ def test_photo_upload_access_save_revoke_and_duplicate(client, admin):
     assert client.put(f"/api/trips/{other['id']}", headers=HEADERS, json=foreign).status_code == 422
     payload = editable(trip)
     payload["days"][0]["photo_id"] = photo_id
+    payload["cover_photo_id"] = photo_id
     saved = client.put(f"/api/trips/{trip['id']}", headers=HEADERS, json=payload)
     assert saved.status_code == 200
     exported = {
-        "format": "travel-club-trip", "version": 1, "trip": editable(saved.json()),
+        "format": "travel-club-trip", "version": 2, "trip": editable(saved.json()),
         "photos": {
             photo_id: base64.b64encode(client.get(f"{photo_path}/{photo_id}").content).decode()
         },
@@ -62,15 +68,22 @@ def test_photo_upload_access_save_revoke_and_duplicate(client, admin):
     imported_trip = imported.json()
     imported_id = imported_trip["days"][0]["photo_id"]
     assert imported_id != photo_id
+    assert imported_trip["cover_photo_id"] == imported_id
     assert client.get(f"/api/trips/{imported_trip['id']}/photos/{imported_id}").status_code == 200
     del exported["photos"][photo_id]
     assert client.post("/api/trips/import", headers=HEADERS, json=exported).status_code == 422
-    token = client.post(f"/api/trips/{trip['id']}/public-link", headers=HEADERS).json()["token"]
-    public_path = f"/api/public/trips/{token}/photos/{photo_id}"
+    version = saved.json()["version"]
+    token = client.post(f"/api/trips/{trip['id']}/public-link", headers=HEADERS,
+                        params={"expected_version": version}).json()["token"]
+    public = f"/api/public/trips/{token}"
+    revision = client.get(public).json()["media_revision"]
+    public_path = f"{public}/photos/{photo_id}?revision={revision}"
     assert client.get(public_path).status_code == 200
     duplicate = client.post(f"/api/trips/{trip['id']}/duplicate", headers=HEADERS).json()
     copied_id = duplicate["days"][0]["photo_id"]
     assert copied_id != photo_id
+    assert duplicate["cover_photo_id"] == copied_id
     assert client.get(f"/api/trips/{duplicate['id']}/photos/{copied_id}").status_code == 200
-    assert client.delete(f"/api/trips/{trip['id']}/public-link", headers=HEADERS).status_code == 204
+    assert client.delete(f"/api/trips/{trip['id']}/public-link", headers=HEADERS,
+                         params={"expected_version": version}).status_code == 204
     assert client.get(public_path).status_code == 404

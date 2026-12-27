@@ -19,3 +19,12 @@
 .actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .issueContext { grid-column: 1 / -1; margin: .5rem 0; }
 .issueIndicator { padding: .2rem .45rem; border-radius: .375rem; background: #fff2d9; color: #735017; font-size: .8125rem; }
+.reviewGrid { display: grid; grid-template-columns: minmax(220px, .75fr) minmax(0, 1.2fr); gap: 1rem; align-items: start; }
+.issueNavigation { display: grid; gap: .35rem; border: 1px solid #e2e8f0; border-radius: .75rem; padding: .5rem; }
+.issueNavigation button { display: grid; text-align: left; gap: .2rem; padding: .7rem; border: 1px solid transparent; border-radius: .5rem; }
+.issueNavigation button[aria-pressed="true"] { background: #edf3e9; border-color: #95b29c; }
+.issueNavigation small { color: #64748b; }
+.counts button { border: 1px solid #cbd5e1; border-radius: .5rem; padding: .45rem .7rem; }
+.counts button[aria-pressed="true"] { background: #edf3e9; border-color: #95b29c; }
+@media (max-width: 700px) { .reviewGrid { grid-template-columns: minmax(0, 1fr); } }
+.issue > button + button { margin-left: .75rem; }

@@ -55,12 +55,14 @@ async def read_source(request: Request) -> str:
             not isinstance(parsed, dict)
             or parsed.get("format") != "travel-club-trip"
             or type(parsed.get("version")) is not int
-            or parsed["version"] != 1
+            or parsed["version"] not in (1, 2)
             or not isinstance(parsed.get("trip"), dict)
         ):
             raise ValueError("unsupported envelope")
     except (UnicodeError, ValueError, RecursionError):
-        raise HTTPException(422, "Не удалось прочитать документ маршрута версии 1") from None
+        raise HTTPException(
+            422, "Не удалось прочитать документ маршрута поддерживаемой версии"
+        ) from None
     return source
 
 

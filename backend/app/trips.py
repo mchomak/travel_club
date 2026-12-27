@@ -314,12 +314,12 @@ def reconcile_dates(payload: TripInput, original: TripInput, confirmed: bool) ->
 
 
 def validate_ownership(db, trip_id: UUID, payload: TripInput) -> None:
-    if payload.cover_photo_id and payload.cover_photo_id.startswith("upload-"):
-        raise PricingError("Загруженные фотографии можно использовать только для дней")
     ids = {
         day.photo_id for day in payload.days
         if day.photo_id and day.photo_id.startswith("upload-")
     }
+    if payload.cover_photo_id and payload.cover_photo_id.startswith("upload-"):
+        ids.add(payload.cover_photo_id)
     if ids:
         owned = set(db.scalars(select(uploaded_photos.c.id).where(
             uploaded_photos.c.trip_id == trip_id, uploaded_photos.c.id.in_(ids)
@@ -481,12 +481,12 @@ def import_trip(payload: TripExchange, user: Admin, db: Database):
 
 
 def import_trip_document(payload: TripExchange, user, db, *, commit=True):
-    if payload.trip.cover_photo_id and payload.trip.cover_photo_id.startswith("upload-"):
-        raise PricingError("Загруженные фотографии можно использовать только для дней")
     ids = {
         day.photo_id for day in payload.trip.days
         if day.photo_id and day.photo_id.startswith("upload-")
     }
+    if payload.trip.cover_photo_id and payload.trip.cover_photo_id.startswith("upload-"):
+        ids.add(payload.trip.cover_photo_id)
     if ids != set(payload.photos):
         raise PricingError("В файле отсутствуют фотографии поездки или есть лишние фотографии")
     if sum(len(value) for value in payload.photos.values()) > 10 * 1024 * 1024:
@@ -503,6 +503,8 @@ def import_trip_document(payload: TripExchange, user, db, *, commit=True):
     for day in payload.trip.days:
         if day.photo_id in copies:
             day.photo_id = copies[day.photo_id][0]
+    if payload.trip.cover_photo_id in copies:
+        payload.trip.cover_photo_id = copies[payload.trip.cover_photo_id][0]
     prepared = prepare_import(payload.trip)
     trip = Trip(created_by=user.id, version=1, id=uuid4())
     if copies:
@@ -555,19 +557,16 @@ def restore_revision(
     return persist(db, trip, editable, editor_id=user.id)
 
 
-@router.get("/{trip_id}/validation")
-def validate_saved_trip(
-    trip_id: UUID, user: Admin, db: Database,
-    profile: Literal["standard", "draft", "detailed", "organized", "test"] = "standard",
-):
-    trip = get_trip(db, trip_id)
-    from app.validation_ignores import annotate_ignored
+def publication_readiness(db, trip: Trip) -> dict:
+    """Revalidate the locked current aggregate; callers must hold the trip row lock.
 
-    issues = annotate_ignored(db, trip.id, validate_business_rules(read_input(trip), profile))
-    source = db.scalar(select(TripImportDraft).where(
+    This is the server-side gate for publication, independent of stored UI status.
+    """
+    issues = validate_business_rules(read_input(trip))
+    sources = db.scalars(select(TripImportDraft).where(
         TripImportDraft.trip_id == trip.id, TripImportDraft.unapplied != []
-    ).limit(1))
-    if source:
+    )).all()
+    for source in sources:
         for entry in source.unapplied:
             path, code = entry["path"], entry["code"]
             issues.append({
@@ -577,12 +576,36 @@ def validate_saved_trip(
                 "message": "Исходное значение сохранено в черновике импорта.",
                 "path": path, "day_id": None, "item_id": None, "stage_id": None,
                 "recommendation": "Откройте исходный JSON и перенесите данные в поездку.",
-                "ignored": False, "ignore_reason": None, "can_ignore": False,
-                "affects_import": False, "affects_calculation": True,
+                "can_ignore": False, "affects_import": False, "affects_calculation": True,
                 "affects_publication": True,
             })
-    return {"trip_id": str(trip.id), "version": trip.version,
-            "profile": profile, "issues": issues}
+    blockers = [issue for issue in issues
+                if issue["severity"] == "error" or issue.get("affects_publication")
+                or issue["code"] == "validation_limit_reached"]
+    return {"ready": not blockers, "blockers": blockers, "issues": issues,
+            "version": trip.version}
+
+
+@router.get("/{trip_id}/validation")
+def validate_saved_trip(
+    trip_id: UUID, user: Admin, db: Database,
+    profile: Literal["standard", "draft", "detailed", "organized", "test"] = "standard",
+):
+    # Serialise with saves so a late check cannot mark findings on a newer document fixed.
+    trip = get_trip(db, trip_id, lock=True)
+    from app.validation_ignores import annotate_ignored, reconcile_findings
+
+    readiness = publication_readiness(db, trip)
+    issues = readiness["issues"] if profile == "standard" else validate_business_rules(
+        read_input(trip), profile
+    )
+    issues = annotate_ignored(db, trip.id, issues)
+    fixed = reconcile_findings(db, trip.id, issues) if profile == "standard" else []
+    checked_at = datetime.now(UTC)
+    db.commit()
+    return {"trip_id": str(trip.id), "version": readiness["version"],
+            "profile": profile, "issues": issues, "fixed_issues": fixed,
+            "checked_at": checked_at, "ready_for_publication": readiness["ready"]}
 
 
 @router.put("/{trip_id}", response_model=TripDocument)
@@ -727,6 +750,8 @@ def remap_trip_ids(payload: TripInput) -> TripInput:
                 item.model_copy(
                     update={
                         "id": item_ids[item.id],
+                        "stages": [stage.model_copy(update={"id": uuid4()})
+                                   for stage in item.stages],
                         "day_id": day_ids.get(item.day_id),
                         "end_day_id": day_ids.get(item.end_day_id),
                         "auto_transfer": (
@@ -752,27 +777,41 @@ def remap_trip_ids(payload: TripInput) -> TripInput:
 
 
 @router.post("/{trip_id}/duplicate", response_model=TripDocument, status_code=201)
-def duplicate_trip(trip_id: UUID, user: Admin, db: Database, expected_version: int | None = None):
+def duplicate_trip(
+    trip_id: UUID, user: Admin, db: Database, expected_version: int | None = None,
+    include_tasks: bool = False, include_contacts: bool = False,
+):
     original = get_trip(db, trip_id, lock=True, expected_version=expected_version)
     original_source = db.scalar(select(TripImportDraft).where(
         TripImportDraft.trip_id == trip_id, TripImportDraft.unapplied != []
     ).limit(1))
     payload = read_input(original)
-    payload = payload.model_copy(
-        update={"internal_title": payload.internal_title[:192] + " — копия"}
-    )
+    payload = payload.model_copy(update={
+        "internal_title": payload.internal_title[:192] + " \u2014 \u043a\u043e\u043f\u0438\u044f",
+        "status": "draft",
+        "tasks": [task.model_copy(update={"done": False}) for task in payload.tasks]
+        if include_tasks else [],
+        "contacts": payload.contacts if include_contacts else [],
+    })
     new_trip = Trip(created_by=user.id, version=1, id=uuid4())
     copies = {}
-    for day in payload.days:
-        if day.photo_id and day.photo_id.startswith("upload-"):
-            if day.photo_id not in copies:
+    photo_ids = {day.photo_id for day in payload.days if day.photo_id}
+    if payload.cover_photo_id:
+        photo_ids.add(payload.cover_photo_id)
+    for original_photo_id in photo_ids:
+        if original_photo_id.startswith("upload-"):
+            if original_photo_id not in copies:
                 content = db.scalar(select(uploaded_photos.c.content).where(
-                    uploaded_photos.c.id == day.photo_id, uploaded_photos.c.trip_id == trip_id
+                    uploaded_photos.c.id == original_photo_id, uploaded_photos.c.trip_id == trip_id
                 ))
                 if content is None:
                     raise PricingError("Фотография недоступна для этой поездки")
-                copies[day.photo_id] = ("upload-" + uuid4().hex, content)
+                copies[original_photo_id] = ("upload-" + uuid4().hex, content)
+    for day in payload.days:
+        if day.photo_id in copies:
             day.photo_id = copies[day.photo_id][0]
+    if payload.cover_photo_id in copies:
+        payload.cover_photo_id = copies[payload.cover_photo_id][0]
     # Flush the new trip before inserting its photo rows; the aggregate remains transactional.
     if copies:
         for key in TripCreate.model_fields:

@@ -37,8 +37,8 @@ test("exports, previews, applies and restores a selected event change", async ({
   await page.getByLabel("Участники", { exact: true }).fill("2");
   await page.getByLabel("Базовая валюта", { exact: true }).fill("CNY");
   await page.getByRole("button", { name: "Создать поездку", exact: true }).click();
-  await expect(page).toHaveURL(/\/admin\/trips\/[0-9a-f-]+\/builder\?step=2(?:&|$)/);
-  const id = page.url().match(/\/trips\/([0-9a-f-]+)\/builder/)![1];
+  await expect(page).toHaveURL(/\/admin\/trips\/[0-9a-f-]+\?workspace=v2&section=calendar(?:&|$)/);
+  const id = page.url().match(/\/trips\/([0-9a-f-]+)(?:\?|$)/)![1];
   const initialResponse = await page.request.get(`/api/trips/${id}`);
   expect(initialResponse.ok()).toBe(true);
   const initial = await initialResponse.json() as TripDocument;
@@ -52,12 +52,12 @@ test("exports, previews, applies and restores a selected event change", async ({
   await expect(page.getByRole("region", { name: "Без времени" }).getByText("Исходное событие", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Проверка маршрута" }).click();
   const downloadPromise = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Скачать актуальный JSON" }).click();
+  await page.getByRole("button", { name: "Скачать внутренний JSON (содержит приватные данные)" }).click();
   const download = await downloadPromise;
   const downloadPath = await download.path();
   expect(downloadPath).not.toBeNull();
   const exported = JSON.parse(await readFile(downloadPath!, "utf8")) as { format: string; version: number; reimport: { trip_id: string; snapshot_id: string }; trip: TripInput };
-  expect(exported).toMatchObject({ format: "travel-club-trip", version: 1, reimport: { trip_id: id, snapshot_id: expect.any(String) } });
+  expect(exported).toMatchObject({ format: "travel-club-trip", version: 2, reimport: { trip_id: id, snapshot_id: expect.any(String) } });
   expect(exported.reimport.snapshot_id).not.toBe("");
   const exportedItem = exported.trip.items.find(value => value.id === item.id);
   expect(exportedItem?.title).toBe("Исходное событие");
@@ -115,9 +115,9 @@ test("creates an incomplete trip from a draft while preserving an unknown event"
   const draftId = (await heading.innerText()).match(/Черновик ([0-9a-f-]+)/)?.[1];
   expect(draftId).toBeTruthy();
   await page.getByRole("button", { name: "Создать поездку из черновика" }).click();
-  await expect(page).toHaveURL(/\/admin\/trips\/[0-9a-f-]+$/);
+  await expect(page).toHaveURL(/\/admin\/trips\/[0-9a-f-]+\?workspace=v2(?:&|$)/);
   await expect(page.getByRole("status").filter({ hasText: "Часть исходных данных не применена. Смета неполная" })).toBeVisible();
-  const id = page.url().match(/\/trips\/([0-9a-f-]+)$/)![1];
+  const id = page.url().match(/\/trips\/([0-9a-f-]+)(?:\?|$)/)![1];
   const tripResponse = await page.request.get(`/api/trips/${id}`);
   expect(tripResponse.ok()).toBe(true);
   const trip = await tripResponse.json() as TripDocument;

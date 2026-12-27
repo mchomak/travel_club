@@ -236,3 +236,19 @@ def test_preview_preserves_current_price_when_proposed_omits_it(reimport_client)
     })
     assert applied.status_code == 200, applied.text
     assert applied.json()["trip"]["calculation"]["cost_total"] == "150.00"
+
+
+def test_preview_reports_unsupported_fields_without_echoing_values(reimport_client):
+    saved = create_trip(reimport_client)
+    path = f"/api/trips/{saved['id']}"
+    exported = reimport_client.post(path + "/reimport/export", headers=HEADERS).json()
+    proposed = deepcopy(exported["trip"])
+    proposed["unsupported"] = "private source text"
+    response = reimport_client.post(path + "/reimport/preview", headers=HEADERS, json={
+        "snapshot_id": exported["snapshot_id"], "proposed": proposed,
+    })
+    assert response.status_code == 200
+    assert {"path": "/trip/unsupported", "code": "extra_forbidden"} in (
+        response.json()["schema_issues"]
+    )
+    assert "private source text" not in str(response.json()["schema_issues"])

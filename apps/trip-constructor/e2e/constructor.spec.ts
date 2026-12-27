@@ -324,13 +324,33 @@ test("v2 waits for a delayed local form write before applying Back", async ({ pa
   await expect(page.getByRole("dialog", { name: "Параметры поездки" }).getByLabel("Название поездки")).toHaveValue("Ожидающая записи форма");
 });
 
-test("a client can read saved updates anonymously until their link is replaced or disabled", async ({ page, browser }) => {
+test("a client sees only published updates until their link is replaced or disabled", async ({ page, browser }) => {
   const trip = await fixtureTrip(page);
   const firstTitle = "Маршрут выходного дня";
-  const initial = await updateFixture(page, { ...trip, client_title: firstTitle, internal_note: "PRIVATE_E2E_NOTES" });
+  async function uploadPhoto(color: string, tripId = trip.id) {
+    const encoded = await page.evaluate(value => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 2; canvas.height = 2;
+      const context = canvas.getContext("2d")!;
+      context.fillStyle = value; context.fillRect(0, 0, 2, 2);
+      return canvas.toDataURL("image/png").split(",")[1];
+    }, color);
+    const response = await page.request.post(`/api/trips/${tripId}/photos`, {
+      headers: { ...apiHeaders, "Content-Type": "image/png" }, data: Buffer.from(encoded, "base64"),
+    });
+    expect(response.status()).toBe(201);
+    return (await response.json()).id as string;
+  }
+  const photoA = await uploadPhoto("red");
+  const photoB = await uploadPhoto("blue");
+  const otherTrip = await fixtureTrip(page);
+  const otherPhoto = await uploadPhoto("green", otherTrip.id);
+  const item = { ...newItem("activity", trip.days[0], "RUB", trip.start_date), title: "Прогулка", start_time: "10:00", end_time: "11:00", unit_price: "91723", internal_note: "PRIVATE_E2E_ITEM" };
+  const hotel = { ...newItem("hotel", trip.days[0], "RUB", trip.start_date), title: "Отель А", check_in_time: "15:00", check_out_time: "11:00" };
+  const initial = await updateFixture(page, { ...trip, client_title: firstTitle, internal_note: "PRIVATE_E2E_NOTES", cover_photo_id: photoA, days: trip.days.map((day, index) => index ? day : { ...day, photo_id: photoA }), items: [item, hotel].map(value => ({ ...value, original_amount: "0", normalized_amount: "0", rate_used: "1" })) });
   await page.goto(`/admin/trips/${trip.id}`);
   await page.getByRole("button", { name: "Клиентский вид" }).click();
-  await page.getByRole("button", { name: "Создать ссылку" }).click();
+  await page.getByRole("button", { name: "Опубликовать" }).click();
   const address = page.getByLabel("Ссылка для клиента", { exact: true });
   const original = await address.inputValue();
   await page.reload();
@@ -345,28 +365,79 @@ test("a client can read saved updates anonymously until their link is replaced o
     expect(response?.headers()["referrer-policy"]).toBe("no-referrer");
     expect(response?.headers()["x-robots-tag"]).toContain("noindex");
     expect(await reader.content()).not.toContain("PRIVATE_E2E_NOTES");
+    const token = new URL(original).pathname.split("/").pop()!;
+    const publicApi = new URL(`/api/public/trips/${token}`, original).href;
+    const documentA = await (await reader.request.get(publicApi)).json();
+    const revisionA = documentA.media_revision as string;
+    expect(revisionA).toMatch(/^[0-9a-f-]{36}$/i);
+    const photoUrl = `${publicApi}/photos/${photoA}?revision=${revisionA}`;
+    expect((await reader.request.get(`${publicApi}/photos/${photoA}`)).status()).toBe(404);
+    const photoAResponse = await reader.request.get(photoUrl);
+    expect(photoAResponse.status()).toBe(200);
+    const originalBytes = await photoAResponse.body();
+    expect((await reader.request.get(`${publicApi}/photos/${photoB}?revision=${revisionA}`)).status()).toBe(404);
+    expect((await reader.request.get(`${publicApi}/photos/${otherPhoto}?revision=${revisionA}`)).status()).toBe(404);
+    expect((await reader.request.get(`${publicApi}/photos/upload-${"0".repeat(32)}?revision=${revisionA}`)).status()).toBe(404);
+    const jsonA = await (await reader.request.get(publicApi)).text();
+    for (const secret of ["PRIVATE_E2E_NOTES", "PRIVATE_E2E_ITEM", "91723"]) {
+      expect(jsonA).not.toContain(secret);
+      expect(await reader.content()).not.toContain(secret);
+    }
     const updated = "Обновлённый маршрут";
-    await updateFixture(page, { ...initial, client_title: updated });
+    const changed = await updateFixture(page, { ...initial, client_title: updated, cover_photo_id: photoB, days: initial.days.map((day, index) => index ? day : { ...day, photo_id: photoB }), items: initial.items.map(value => value.id === hotel.id ? { ...value, title: "Отель Б" } : { ...value, unit_price: "81937" }) });
+    const draftResponse = await page.request.get(`/api/trips/${trip.id}/public-preview?expected_version=${changed.version}`);
+    expect(draftResponse.status()).toBe(200);
+    expect((await draftResponse.json()).client_title).toBe(updated);
     await reader.reload();
-    await expect(reader.getByRole("heading", { name: updated })).toBeVisible();
+    await expect(reader.getByRole("heading", { name: firstTitle })).toBeVisible();
+    expect(await (await reader.request.get(publicApi)).text()).toContain("Отель А");
+    expect(await (await reader.request.get(photoUrl)).body()).toEqual(originalBytes);
+    expect((await reader.request.get(`${publicApi}/photos/${photoB}?revision=${revisionA}`)).status()).toBe(404);
+    const stale = await page.request.post(`/api/trips/${trip.id}/public-link?expected_version=${initial.version}`, { headers: apiHeaders });
+    expect(stale.status()).toBe(409);
+    expect(await (await reader.request.get(photoUrl)).body()).toEqual(originalBytes);
+
+    // Simulate a legacy incomplete schedule only on this isolated synthetic fixture.
+    database("import json,sys; from sqlalchemy import update; from app.db import SessionLocal; from app.models import TripItem; p=json.load(sys.stdin); db=SessionLocal(); db.execute(update(TripItem).where(TripItem.trip_id==p['trip_id'],TripItem.id==p['item_id']).values(start_time=None)); db.commit(); db.close()", { trip_id: trip.id, item_id: item.id });
+    const blocked = await page.request.post(`/api/trips/${trip.id}/public-link?expected_version=${changed.version}`, { headers: apiHeaders });
+    expect(blocked.status()).toBe(422);
+    expect((await blocked.json()).code).toBe("PUBLICATION_NOT_READY");
+    expect(await (await reader.request.get(photoUrl)).body()).toEqual(originalBytes);
+    await reader.reload();
+    await expect(reader.getByRole("heading", { name: firstTitle })).toBeVisible();
+    database("import json,sys; from datetime import time; from sqlalchemy import update; from app.db import SessionLocal; from app.models import TripItem; p=json.load(sys.stdin); db=SessionLocal(); db.execute(update(TripItem).where(TripItem.trip_id==p['trip_id'],TripItem.id==p['item_id']).values(start_time=time(10,0))); db.commit(); db.close()", { trip_id: trip.id, item_id: item.id });
 
     await page.getByRole("button", { name: "Заменить ссылку" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Заменить", exact: true }).click();
     await expect(page.getByRole("alert").filter({ hasText: "Поездка изменилась. Вернитесь в редактор" })).toBeVisible();
     await expect(address).toHaveValue(original);
     await page.reload();
+    await page.getByRole("button", { name: "Обновить публикацию" }).click();
+    await reader.reload();
+    await expect(reader.getByRole("heading", { name: updated })).toBeVisible();
+    expect(await (await reader.request.get(publicApi)).text()).toContain("Отель Б");
+    expect((await reader.request.get(photoUrl)).status()).toBe(404);
+    const revisionB = (await (await reader.request.get(publicApi)).json()).media_revision as string;
+    expect(revisionB).not.toBe(revisionA);
+    expect((await reader.request.get(`${publicApi}/photos/${photoB}?revision=${revisionA}`)).status()).toBe(404);
+    const newPhoto = await reader.request.get(`${publicApi}/photos/${photoB}?revision=${revisionB}`);
+    expect(newPhoto.status()).toBe(200);
+    expect(await newPhoto.body()).not.toEqual(originalBytes);
     await page.getByRole("button", { name: "Заменить ссылку" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Заменить", exact: true }).click();
     await expect(address).not.toHaveValue(original);
     await reader.reload();
     await expect(reader.getByRole("heading", { name: "Программа недоступна" })).toBeVisible();
+    expect((await reader.request.get(`${publicApi}/photos/${photoB}?revision=${revisionB}`)).status()).toBe(404);
     await reader.goto(await address.inputValue());
     await expect(reader.getByRole("heading", { name: updated })).toBeVisible();
+    const replacementApi = new URL(`/api/public/trips/${new URL(await address.inputValue()).pathname.split("/").pop()}`, original).href;
     await page.getByRole("button", { name: "Отключить ссылку" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Отключить", exact: true }).click();
-    await expect(page.getByRole("button", { name: "Создать ссылку" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Опубликовать" })).toBeVisible();
     await reader.reload();
     await expect(reader.getByRole("heading", { name: "Программа недоступна" })).toBeVisible();
+    expect((await reader.request.get(`${replacementApi}/photos/${photoB}?revision=${revisionB}`)).status()).toBe(404);
   } finally {
     await anonymous.close();
   }
@@ -1130,9 +1201,9 @@ test("real constructor saves all seven formulas, reopens, and prints a safe clie
   expect(persisted.items.find(item => item.type === "hotel")?.normalized_amount).toBe("200000.00");
   await page.getByRole("button", { name: "Клиентский вид" }).click();
   await expect(page).toHaveURL(/\/preview$/);
-  await page.getByRole("button", { name: "Создать ссылку" }).click();
+  await page.getByRole("button", { name: "Опубликовать" }).click();
   const clientTab = page.waitForEvent("popup");
-  await page.getByRole("link", { name: "Открыть клиентский вид" }).click();
+  await page.getByRole("link", { name: "Открыть опубликованное" }).click();
   const publicPage = await clientTab;
   await expect(publicPage.getByRole("heading", { name: "Пять дней в Японии", exact: true })).toBeVisible();
   await publicPage.getByRole("button", { name: "Практический план" }).click();

@@ -92,7 +92,14 @@ def test_v2_fields_survive_old_price_editor_and_support_explicit_clears(authenti
     assert cleared["contacts"] == saved["contacts"] and cleared["notes"] == saved["notes"]
 
 
-def test_v2_fields_remain_private_and_dupe_and_import_remap_work_entry_ids(authenticated):
+def test_v2_fields_remain_private_and_dupe_and_import_remap_work_entry_ids(
+    authenticated, monkeypatch,
+):
+    from app import trips
+
+    monkeypatch.setattr(trips, "publication_readiness", lambda db, trip: {
+        "ready": True, "blockers": [], "issues": [], "version": trip.version,
+    })
     trip = create_trip(authenticated, internal_title="Внутреннее название")
     path = f"/api/trips/{trip['id']}"
     payload = v2_payload(trip)
@@ -117,16 +124,19 @@ def test_v2_fields_remain_private_and_dupe_and_import_remap_work_entry_ids(authe
         assert {key: copied["days"][0][key] for key in DAY_EDITION} == DAY_EDITION
         assert {key: copied["items"][0][key] for key in ITEM_EDITION} == ITEM_EDITION
 
-    link = authenticated.post(path + "/public-link", headers=HEADERS)
+    link = authenticated.post(path + "/public-link", headers=HEADERS,
+                              params={"expected_version": saved["version"]})
     assert link.status_code == 200, link.text
     public_path = "/api/public/trips/" + link.json()["token"]
     for url in (path + "/preview", path + "/public-preview", public_path):
         response = authenticated.get(url)
         assert response.status_code == 200, response.text
         result = response.json()
-        assert not set(result) & {*TRIP_STYLE, "notes", "tasks", "contacts"}
-        assert not set(result["days"][0]) & DAY_EDITION.keys()
-        assert not set(result["days"][0]["items"][0]) & ITEM_EDITION.keys()
+        assert not set(result) & {"notes", "tasks", "contacts"}
+        if url != path + "/preview":
+            assert {key: result[key] for key in TRIP_STYLE} == TRIP_STYLE
+            assert result["days"][0]["title"] == DAY_EDITION["client_title"]
+            assert result["days"][0]["items"][0]["title"] == ITEM_EDITION["client_title"]
         text = json.dumps(result, ensure_ascii=False)
         for private in ("Внутреннее название", "Внутренняя заметка", "частную задачу",
                         "Фиктивный контакт", "Служебный день", "Служебное событие", "unit_price"):

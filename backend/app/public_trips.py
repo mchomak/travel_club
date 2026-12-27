@@ -1,22 +1,24 @@
-"""Live, client-facing itineraries and their admin-managed bearer links."""
+"""Client-facing snapshots and their admin-managed bearer links."""
 
 import json
 import re
 import secrets
 from collections import defaultdict
-from datetime import date, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import Field, ValidationError, field_validator
-from sqlalchemy import select, update
+from sqlalchemy import select
+from sqlalchemy.orm.attributes import flag_modified
 
 from app.auth import Admin, Database
-from app.models import Trip, TripDay, TripImportDraft, TripItem
-from app.schemas import DTO, AutoTransfer, EventStage, ItemInput, ItemSubtype, ItemType
+from app.models import PublishedTrip, PublishedTripPhoto, Trip, TripDay, TripItem, TripStaticMap
+from app.photo_storage import uploaded_photos
+from app.schemas import DTO, AutoTransfer, ItemInput, ItemSubtype, ItemType
 from app.static_map_inputs import MapScope
-from app.static_maps import existing_link_map_warning, link_map_warning, public_metadata
+from app.static_maps import public_metadata
 from app.trip_history import require_version
 from app.trip_photos import PhotoId
 
@@ -31,17 +33,24 @@ ITINERARY_TRIP = select(
     Trip.participants,
     Trip.client_note,
     Trip.cover_photo_id,
+    Trip.client_intro_color,
+    Trip.client_background,
 ).with_for_update(read=True)
 
 
 class PublicLink(DTO):
     token: str
     map_warning: str | None = None
+    published_version: int
+    published_at: datetime
 
 
 class PublicLinkStatus(DTO):
     active: bool
     token: str | None
+    published_version: int | None = None
+    published_at: datetime | None = None
+    has_changes: bool = False
 
 
 class PublicPoint(DTO):
@@ -72,8 +81,18 @@ class PublicMovement(DTO):
     duration_seconds: int
 
 
+class PublicStage(DTO):
+    title: str
+    start_time: str | None = None
+    end_time: str | None = None
+    notes: str = ""
+    location: str = ""
+    address: str = ""
+    map_url: str | None = None
+
+
 class PublicItem(DTO):
-    stages: list[EventStage] = []
+    stages: list[PublicStage] = []
     movement: PublicMovement | None = None
     type: ItemType
     subtype: ItemSubtype | None
@@ -85,6 +104,10 @@ class PublicItem(DTO):
     departure_label: str
     arrival_label: str
     client_note: str
+    client_meeting_instructions: str | None = None
+    client_icon: str | None = None
+    client_icon_color: str | None = None
+    client_text_color: str | None = None
     map_place: PublicPoint | None
     map_end_place: PublicPoint | None
     external_url: str | None
@@ -112,6 +135,12 @@ class PublicDay(DTO):
     items: list[PublicItem]
 
 
+class PublicOverviewMap(DTO):
+    width: int
+    height: int
+    labels: list[str]
+
+
 class PublicItinerary(DTO):
     client_title: str
     cover_photo_id: PhotoId | None
@@ -119,80 +148,151 @@ class PublicItinerary(DTO):
     end_date: date
     participants: int
     client_note: str
+    client_intro_color: str | None = None
+    client_background: str | None = None
     days: list[PublicDay]
     general_items: list[PublicItem]
-    overview_map: dict | None = None
+    overview_map: PublicOverviewMap | None = None
+    media_revision: UUID | None = None
 
 
 @router.get(ADMIN_PATH)
 def link_status(trip_id: UUID, user: Admin, db: Database) -> PublicLinkStatus:
-    row = db.execute(select(Trip.public_link_token).where(Trip.id == trip_id)).one_or_none()
-    if row is None:
+    trip = db.scalar(select(Trip).where(Trip.id == trip_id).with_for_update(read=True))
+    if trip is None:
         raise HTTPException(404, "Поездка не найдена")
-    return PublicLinkStatus(active=row.public_link_token is not None, token=row.public_link_token)
+    publication = db.get(PublishedTrip, trip_id)
+    current = public_itinerary(db, trip).model_dump(mode="json") if publication else None
+    if current is not None:
+        current["media_revision"] = publication.document.get("media_revision")
+    changed = bool(publication and current != publication.document)
+    return PublicLinkStatus(active=bool(trip.public_link_token and publication),
+                            token=trip.public_link_token if publication else None,
+                            published_version=publication.source_version if publication else None,
+                            published_at=publication.published_at if publication else None,
+                            has_changes=changed)
 
 
-def save_link(db: Database, trip_id: UUID, value) -> str | None:
-    if value is not None and db.scalar(select(TripImportDraft.id).where(
-        TripImportDraft.trip_id == trip_id, TripImportDraft.unapplied != []
-    ).limit(1)):
-        raise HTTPException(422, "Сначала исправьте неприменённые данные импорта")
-    row = db.execute(
-        update(Trip)
-        .where(Trip.id == trip_id)
-        .values(public_link_token=value, updated_at=Trip.updated_at)
-        .returning(Trip.public_link_token)
-    ).one_or_none()
-    if row is None:
+def locked_link(db: Database, trip_id: UUID, expected_version: int | None) -> Trip:
+    if expected_version is None:
+        raise HTTPException(422, "expected_version is required")
+    trip = db.scalar(select(Trip).where(Trip.id == trip_id).with_for_update())
+    if trip is None:
         raise HTTPException(404, "Поездка не найдена")
-    db.commit()
-    return row.public_link_token
-
-
-def locked_link(db: Database, trip_id: UUID, expected_version: int | None) -> str | None:
-    previous = db.execute(select(Trip.public_link_token, Trip.version).where(Trip.id == trip_id)
-                          .with_for_update()).one_or_none()
-    if previous is None:
-        raise HTTPException(404, "Поездка не найдена")
-    require_version(previous.version, expected_version)
-    return previous.public_link_token
+    require_version(trip.version, expected_version)
+    return trip
 
 
 def publish_link(
-    db: Database, trip_id: UUID, *, rotate: bool, expected_version: int | None,
+    db: Database, trip_id: UUID, *, user, expected_version: int | None,
 ) -> PublicLink:
-    previous = locked_link(db, trip_id, expected_version)
-    value = previous
-    if rotate or value is None:
-        value = secrets.token_urlsafe(32)
-    token = save_link(db, trip_id, value)
-    warning = existing_link_map_warning if previous else link_map_warning
-    return PublicLink(token=token, map_warning=warning(db, trip_id))
+    from app.trips import publication_readiness
+
+    trip = locked_link(db, trip_id, expected_version)
+    readiness = publication_readiness(db, trip)
+    if not readiness["ready"]:
+        raise HTTPException(422, {
+            "code": "PUBLICATION_NOT_READY",
+            "message": "Проверьте замечания перед публикацией",
+            "details": readiness,
+        })
+    document = public_itinerary(db, trip).model_dump(mode="json")
+    media_revision = uuid4()
+    document["media_revision"] = str(media_revision)
+    ids = {document["cover_photo_id"]} | {day["photo_id"] for day in document["days"]}
+    ids = {value for value in ids if value and value.startswith("upload-")}
+    photos = db.execute(select(uploaded_photos.c.id, uploaded_photos.c.content).where(
+        uploaded_photos.c.trip_id == trip_id, uploaded_photos.c.id.in_(ids))).all()
+    if len(photos) != len(ids):
+        raise HTTPException(422, {
+            "code": "PHOTO_UNAVAILABLE", "message": "Не удалось подготовить фотографию",
+        })
+    map_content = None
+    if document["overview_map"]:
+        map_content = db.scalar(select(TripStaticMap.content).where(
+            TripStaticMap.trip_id == trip_id, TripStaticMap.kind == "overview"))
+        if not map_content:
+            document["overview_map"] = None
+    warning = (None if document["overview_map"] else
+               "Обзорная карта недоступна; маршрут опубликован без карты.")
+    publication = db.get(PublishedTrip, trip_id)
+    if publication is None:
+        publication = PublishedTrip(trip_id=trip_id, source_version=trip.version,
+                                    published_by=user.id, document=document)
+        db.add(publication)
+    else:
+        publication.photos.clear()
+        db.flush()
+        publication.source_version = trip.version
+        publication.published_by = user.id
+        publication.document = document
+    publication.published_at = datetime.now(UTC)
+    publication.media_revision = media_revision
+    publication.map_content = map_content
+    publication.photos = [
+        PublishedTripPhoto(photo_id=photo.id, content=photo.content) for photo in photos
+    ]
+    if not trip.public_link_token:
+        trip.public_link_token = secrets.token_urlsafe(32)
+    flag_modified(trip, "updated_at")
+    db.commit()
+    return PublicLink(token=trip.public_link_token, map_warning=warning,
+                      published_version=publication.source_version,
+                      published_at=publication.published_at)
 
 
 @router.post(ADMIN_PATH)
 def issue_link(
     trip_id: UUID, user: Admin, db: Database, expected_version: int | None = None,
 ) -> PublicLink:
-    return publish_link(db, trip_id, rotate=False, expected_version=expected_version)
+    return publish_link(db, trip_id, user=user, expected_version=expected_version)
 
 
 @router.post(ADMIN_PATH + "/rotate")
 def rotate_link(
     trip_id: UUID, user: Admin, db: Database, expected_version: int | None = None,
 ) -> PublicLink:
-    return publish_link(db, trip_id, rotate=True, expected_version=expected_version)
+    trip = locked_link(db, trip_id, expected_version)
+    publication = db.get(PublishedTrip, trip_id)
+    if publication is None or not trip.public_link_token:
+        raise HTTPException(409, "Нет активной публикации")
+    trip.public_link_token = secrets.token_urlsafe(32)
+    flag_modified(trip, "updated_at")
+    db.commit()
+    return PublicLink(token=trip.public_link_token, published_version=publication.source_version,
+                      published_at=publication.published_at)
 
 
 @router.delete(ADMIN_PATH, status_code=204)
 def revoke_link(trip_id: UUID, user: Admin, db: Database, expected_version: int | None = None):
-    locked_link(db, trip_id, expected_version)
-    save_link(db, trip_id, None)
+    trip = locked_link(db, trip_id, expected_version)
+    trip.public_link_token = None
+    flag_modified(trip, "updated_at")
+    db.commit()
     return Response(status_code=204)
 
 
 def public_item(row, dates: dict[UUID, date]) -> PublicItem:
     values = dict(row._mapping)
+    values["title"] = (
+        values["client_title"] if values["client_title"] is not None else values["title"]
+    )
+    values["description"] = (
+        values["client_description"] if values["client_description"] is not None
+        else values["description"]
+    )
+    stages = []
+    for stage in values["stages"] or []:
+        clean = {key: stage.get(key) for key in PublicStage.model_fields if key in stage}
+        try:
+            clean["map_url"] = (
+                ItemInput.valid_external_url(clean.get("map_url"))
+                if values["publish_external_url"] else None
+            )
+        except (ValueError, TypeError):
+            clean["map_url"] = None
+        stages.append(clean)
+    values["stages"] = stages
     values["map_place"] = public_point(values["map_place"])
     values["map_end_place"] = public_point(values["map_end_place"])
     for field in ("external_url", "map_url", "booking_url"):
@@ -580,6 +680,7 @@ def public_itinerary(db: Database, trip) -> PublicItinerary:
             TripDay.city,
             TripDay.place,
             TripDay.title,
+            TripDay.client_title,
             TripDay.client_note,
             TripDay.photo_id,
             TripDay.map_leg_modes,
@@ -606,6 +707,8 @@ def public_itinerary(db: Database, trip) -> PublicItinerary:
             TripItem.airport_before_minutes,
             TripItem.airport_after_minutes,
             TripItem.publish_external_url,
+            TripItem.client_title,
+            TripItem.client_description,
             *item_fields,
         )
         .where(TripItem.trip_id == trip.id)
@@ -635,7 +738,7 @@ def public_itinerary(db: Database, trip) -> PublicItinerary:
                 country=day.country,
                 city=day.city,
                 place=day.place,
-                title=day.title,
+                title=day.client_title if day.client_title is not None else day.title,
                 client_note=day.client_note,
                 photo_id=day.photo_id,
                 items=sorted(by_day[day.id], key=lambda item: day_item_minute(item, day.date)),
@@ -643,6 +746,8 @@ def public_itinerary(db: Database, trip) -> PublicItinerary:
             for day in day_rows
         ],
         general_items=by_day[None],
+        client_intro_color=trip.client_intro_color,
+        client_background=trip.client_background,
         overview_map=public_metadata(db, MapScope(trip.id)),
     )
 
@@ -660,10 +765,11 @@ def preview_public_trip(
 
 
 @router.get("/api/public/trips/{token}")
-def read_public_trip(token: str, db: Database) -> PublicItinerary:
+def read_public_trip(token: str, db: Database, response: Response) -> PublicItinerary:
+    response.headers["Cache-Control"] = "private, no-store"
     if not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
         raise HTTPException(404, "Маршрут недоступен")
-    trip = db.execute(ITINERARY_TRIP.where(Trip.public_link_token == token)).one_or_none()
-    if trip is None:
+    publication = db.scalar(select(PublishedTrip).join(Trip).where(Trip.public_link_token == token))
+    if publication is None:
         raise HTTPException(404, "Маршрут недоступен")
-    return public_itinerary(db, trip)
+    return PublicItinerary.model_validate(publication.document)

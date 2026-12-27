@@ -11,7 +11,7 @@ from sqlalchemy import insert, select
 from starlette.concurrency import run_in_threadpool
 
 from app.auth import Admin, Database
-from app.models import Trip, TripDay
+from app.models import PublishedTrip, PublishedTripPhoto, Trip
 from app.photo_storage import uploaded_photos
 
 router = APIRouter(tags=["day photos"])
@@ -67,7 +67,8 @@ def photo_response(content: bytes | None) -> Response:
     if content is None:
         raise HTTPException(404, "Photo not found")
     return Response(
-        content=content, media_type="image/jpeg", headers={"Content-Disposition": "inline"}
+        content=content, media_type="image/jpeg",
+        headers={"Content-Disposition": "inline", "Cache-Control": "private, no-store"},
     )
 
 
@@ -80,13 +81,15 @@ def admin_photo(trip_id: UUID, photo_id: str, user: Admin, db: Database):
 
 
 @router.get("/api/public/trips/{token}/photos/{photo_id}")
-def public_photo(token: str, photo_id: str, db: Database):
+def public_photo(token: str, photo_id: str, db: Database, revision: UUID | None = None):
     if not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
         raise HTTPException(404, "Photo not found")
-    content = db.scalar(select(uploaded_photos.c.content).join(
-        Trip, Trip.id == uploaded_photos.c.trip_id
-    ).join(TripDay, TripDay.trip_id == Trip.id).where(
-        Trip.public_link_token == token, TripDay.photo_id == uploaded_photos.c.id,
-        uploaded_photos.c.id == photo_id,
+    content = db.scalar(select(PublishedTripPhoto.content).join(
+        PublishedTrip, PublishedTrip.trip_id == PublishedTripPhoto.trip_id
+    ).join(
+        Trip, Trip.id == PublishedTrip.trip_id
+    ).where(
+        Trip.public_link_token == token, PublishedTripPhoto.photo_id == photo_id,
+        PublishedTrip.media_revision == revision,
     ))
     return photo_response(content)
