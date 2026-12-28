@@ -2,6 +2,26 @@ import { act, fireEvent, render, waitFor, within } from "@testing-library/react"
 import { afterEach, expect, test, vi } from "vitest";
 import Page from "./page";
 
+test("renders published client fields in both modes without a print action", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
+    client_title: "Путешествие", client_note: "Вступление", client_background: "cream", client_intro_color: "forest",
+    start_date: "2028-03-01", end_date: "2028-03-01", participants: 1,
+    days: [{ date: "2028-03-01", title: "", city: "Город", client_note: "Описание дня", items: [
+      { type: "activity", title: "Событие клиента", description: "Описание клиента", client_meeting_instructions: "У входа", client_icon: "camera", client_icon_color: "clay", client_text_color: "forest" },
+    ] }], general_items: [],
+  })));
+  const { container } = render(await Page({ params }));
+  const view = within(container);
+  expect(view.getByText("Вступление")).toHaveStyle({ color: "#244e41" });
+  expect(view.getByText("Описание дня")).toBeVisible();
+  expect(view.queryByRole("heading", { name: "Город" })).not.toBeInTheDocument();
+  fireEvent.click(view.getByRole("button", { name: "Практический план" }));
+  expect(view.getByText("Описание клиента")).toHaveStyle({ color: "#244e41" });
+  expect(view.getByText("У входа")).toBeVisible();
+  expect(container.querySelector(".lucide-camera")).not.toBeNull();
+  expect(view.queryByRole("button", { name: /распечатать|pdf/i })).not.toBeInTheDocument();
+});
+
 test("selecting a listed place centers it and reset restores the map", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
     client_title: "Маршрут", start_date: "2028-03-01", end_date: "2028-03-01", participants: 2,

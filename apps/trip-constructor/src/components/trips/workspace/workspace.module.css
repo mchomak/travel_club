@@ -93,3 +93,6 @@
     padding-inline:20px;
   }
 }
+.top[data-trip-workspace="client"] { display:none; }
+:global(.admin-shell:has([data-trip-workspace="client"]) > aside) { display:none; }
+:global(.admin-main:has([data-trip-workspace="client"])) { max-width:none; }

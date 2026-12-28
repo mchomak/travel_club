@@ -25,6 +25,8 @@ The `step` query parameter is an integer from 1 to 6. A missing or invalid value
 
 Switching days, steps or views between the builder and full editor keeps the same draft session and updates the URL without waiting for a server save. Apply or cancel an open form or unfinished map selection first. Client preview reads the saved server version, so opening preview from the editor waits for synchronization.
 
+The v2 client editor shares that draft session and edits client-facing text, presentation and photos independently of working descriptions. The embedded Website preview and its separate tab show the confirmed server revision; viewport controls do not change the trip. Publishing or updating a link is explicit, and the existing public link continues to show its saved snapshot until an update. Browser printing remains available without a dedicated print or PDF action.
+
 ## Calendar and day in v2
 
 Open an existing trip with `?workspace=v2`. The calendar shows one day, three days, a week or the whole trip. Use **Перейти к дате** to move to a date. On touch screens, scroll with a normal swipe and hold an event before dragging it. Use the event form to change complex travel schedules and check time-zone offsets.

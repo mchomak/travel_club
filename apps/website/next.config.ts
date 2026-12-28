@@ -32,6 +32,12 @@ const config: NextConfig = {
         { key: "Cache-Control", value: "private, no-store" },
         { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },
       ],
+    }, {
+      source: "/trip/preview/:id",
+      headers: [
+        { key: "Content-Security-Policy", value: "frame-ancestors 'self'" },
+        { key: "X-Frame-Options", value: "SAMEORIGIN" },
+      ],
     }];
   },
   async rewrites() {

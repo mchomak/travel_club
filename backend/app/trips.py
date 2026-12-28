@@ -562,7 +562,21 @@ def publication_readiness(db, trip: Trip) -> dict:
 
     This is the server-side gate for publication, independent of stored UI status.
     """
-    issues = validate_business_rules(read_input(trip))
+    try:
+        issues = validate_business_rules(read_input(trip))
+    except ValidationError:
+        issue = {
+            "id": str(uuid5(NAMESPACE_URL, f"invalid_saved_trip:{trip.id}")),
+            "code": "invalid_saved_trip", "category": "technical", "severity": "error",
+            "title": "Некорректные данные поездки",
+            "message": "Сохранённые данные поездки не прошли проверку.",
+            "path": "/trip", "day_id": None, "item_id": None, "stage_id": None,
+            "recommendation": "Обратитесь к администратору для исправления данных.",
+            "can_ignore": False, "affects_import": False, "affects_calculation": True,
+            "affects_publication": True,
+        }
+        return {"ready": False, "blockers": [issue], "issues": [issue],
+                "version": trip.version}
     sources = db.scalars(select(TripImportDraft).where(
         TripImportDraft.trip_id == trip.id, TripImportDraft.unapplied != []
     )).all()

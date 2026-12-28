@@ -412,7 +412,9 @@ test("a client sees only published updates until their link is replaced or disab
     await expect(page.getByRole("alert").filter({ hasText: "Поездка изменилась. Вернитесь в редактор" })).toBeVisible();
     await expect(address).toHaveValue(original);
     await page.reload();
+    const publication = page.waitForResponse(response => response.url().includes(`/api/trips/${trip.id}/public-link`) && response.request().method() === "POST");
     await page.getByRole("button", { name: "Обновить публикацию" }).click();
+    expect((await publication).status()).toBe(200);
     await reader.reload();
     await expect(reader.getByRole("heading", { name: updated })).toBeVisible();
     expect(await (await reader.request.get(publicApi)).text()).toContain("Отель Б");

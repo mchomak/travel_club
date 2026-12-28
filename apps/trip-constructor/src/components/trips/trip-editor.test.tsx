@@ -17,7 +17,7 @@ const navigation = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => navigation }));
 const mapsConfig=vi.hoisted(()=>({routing_enabled:false}));
 vi.mock('@/lib/use-maps-config',()=>({useMapsConfig:()=>({config:{maps_key:null,search_enabled:false,routing_enabled:mapsConfig.routing_enabled},error:null,retry:vi.fn()})}));
-afterEach(() => { cleanup(); vi.restoreAllMocks(); mapsConfig.routing_enabled=false; navigation.push.mockReset(); navigation.replace.mockReset(); history.replaceState(null, "", "/"); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); mapsConfig.routing_enabled=false; navigation.push.mockReset(); navigation.replace.mockReset(); history.replaceState(null, "", "/"); });
 vi.mock("./trip-calendar", () => ({ TripCalendar: ({ days, items, calculation, baseCurrency, onCreateRange, onMoveItem, onMoveHotel, onEditDay, onOpenAirport, onOpenItem, onSelectDate }: {
   days: TripInput["days"]; items: TripInput["items"]; calculation: TripDocument["calculation"] | null; baseCurrency: string;
   onCreateRange: (dayId: string, start: string, end: string) => void;
@@ -339,11 +339,20 @@ test("day photo upload uses the open trip in the builder", async () => {
   const doc = { ...input, id: "photo-trip", version: 1, created_at: "", updated_at: "", created_by: "user", calculation: calculateTrip(input) } as TripDocument;
   vi.spyOn(tripApi, "get").mockResolvedValue(doc);
   const upload = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ id: "upload-0123456789abcdef0123456789abcdef" }), { status: 201 }));
+  vi.stubGlobal("createImageBitmap", vi.fn().mockResolvedValue({ width: 800, height: 600, close: vi.fn() }));
+  vi.stubGlobal("URL", class extends URL {
+    static createObjectURL = vi.fn(() => "blob:preview");
+    static revokeObjectURL = vi.fn();
+  });
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ fillRect: vi.fn(), drawImage: vi.fn() } as unknown as CanvasRenderingContext2D);
+  vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(callback => callback(new Blob(["processed"], { type: "image/jpeg" })));
+
   const user = userEvent.setup();
   render(<TripProvider><TripEditor id="photo-trip" mode="builder" initialStep={4} /></TripProvider>);
   await user.click(await screen.findByRole("button", { name: "Детали и заметки дня" }));
   await user.upload(screen.getByLabelText(/JPEG/), new File(["image"], "photo.jpg", { type: "image/jpeg" }));
-  await waitFor(() => expect(upload).toHaveBeenCalledWith("/api/trips/photo-trip/photos", expect.objectContaining({ method: "POST" })));
+  await waitFor(() => expect(upload).toHaveBeenCalledWith("/api/trips/photo-trip/photos", expect.objectContaining({ method: "POST", body: expect.any(Blob) })));
+  await waitFor(() => expect(screen.getByRole("img")).toHaveAttribute("src", "/api/trips/photo-trip/photos/upload-0123456789abcdef0123456789abcdef"));
 });
 
 test('day map immediately follows the calendar and changes date with its selection',async()=>{

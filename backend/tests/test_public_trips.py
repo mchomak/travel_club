@@ -12,6 +12,7 @@ from app.auth import require_admin
 from app.db import Base, engine, get_db
 from app.main import create_app
 from app.models import User
+from app.trips import publication_readiness as real_publication_readiness
 from tests.test_auth import HEADERS
 from tests.test_trips import authenticated as authenticated_fixture
 from tests.test_trips import create_trip, editable
@@ -187,6 +188,10 @@ def test_anonymous_itinerary_is_live_and_allowlisted(authenticated):
             "end_time": "07:00",
             "location": "Central station",
             "client_note": "Platform 2",
+            "client_meeting_instructions": "Meet at the entrance",
+            "client_icon": "museum",
+            "client_icon_color": "forest",
+            "client_text_color": "clay",
             "included": False,
             "departure_city": "Berlin",
             "arrival_city": "Vienna",
@@ -205,7 +210,8 @@ def test_anonymous_itinerary_is_live_and_allowlisted(authenticated):
     assert client.get(path).status_code == 401
     response = client.get(url)
     assert response.status_code == 200
-    assert response.headers["cache-control"] == "no-store"
+    directives = {directive.strip() for directive in response.headers["cache-control"].split(",")}
+    assert {"private", "no-store"} <= directives
     public = response.json()
     assert set(public) == {
         "client_title",
@@ -242,10 +248,10 @@ def test_anonymous_itinerary_is_live_and_allowlisted(authenticated):
             "description": "Sleeper",
             "location": "Central station",
             "client_note": "Platform 2",
-            "client_meeting_instructions": None,
-            "client_icon": None,
-            "client_icon_color": None,
-            "client_text_color": None,
+            "client_meeting_instructions": "Meet at the entrance",
+            "client_icon": "museum",
+            "client_icon_color": "forest",
+            "client_text_color": "clay",
             "departure_city": "",
             "arrival_city": "",
             "departure_label": "Hauptbahnhof",
@@ -573,7 +579,8 @@ def test_two_tabs_issuing_first_link_receive_same_token():
             db.execute(DropSchema(schema, cascade=True))
 
 
-def test_public_points_and_resource_are_safe_and_live(authenticated, db):
+def test_public_points_and_resource_are_safe_and_live(authenticated, db, monkeypatch):
+    from app import trips
     from app.models import TripItem
 
     client = authenticated
@@ -638,7 +645,8 @@ def test_public_points_and_resource_are_safe_and_live(authenticated, db):
     edit = editable(saved.json())
     edit["items"][0]["map_place"] = {**point, "name": "Updated"}
     edit["items"][0]["publish_external_url"] = True
-    assert client.put(path, headers=HEADERS, json=edit).status_code == 200
+    saved = client.put(path, headers=HEADERS, json=edit)
+    assert saved.status_code == 200
     assert publish(client, path).status_code == 200
     item = client.get(url).json()["days"][0]["items"][0]
     assert item["map_place"]["name"] == "Updated"
@@ -652,12 +660,19 @@ def test_public_points_and_resource_are_safe_and_live(authenticated, db):
     stored.map_end_place = {"name": "Bad", "latitude": True, "longitude": 0}
     stored.external_url = "https://user:secret@example.org/"
     db.commit()
-    assert publish(client, path).status_code == 200
+    previous = client.get(url).json()
+    assert previous["days"][0]["items"][0] == item
+    monkeypatch.setattr(trips, "publication_readiness", real_publication_readiness)
+    rejected = client.post(path + "/public-link", headers=HEADERS,
+                           params={"expected_version": saved.json()["version"]})
+    assert rejected.status_code == 422
+    assert rejected.json()["code"] == "PUBLICATION_NOT_READY"
+    assert rejected.json()["details"]["blockers"][0]["code"] == "invalid_saved_trip"
+    assert "secret" not in rejected.text
     response = client.get(url)
     assert response.status_code == 200
-    item = response.json()["days"][0]["items"][0]
-    assert item["map_place"] is None and item["map_end_place"] is None
-    assert item["external_url"] is None and "secret" not in response.text
+    assert response.json() == previous
+    assert "secret" not in response.text
 
 
 def test_public_point_validation_rejects_invalid_and_strips_metadata():

@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Copy, ExternalLink } from "lucide-react";
@@ -11,10 +11,10 @@ import { Confirm, ErrorNotice, Field, Loading, useTripAccount } from "./ui";
 
 type LinkAction = "issue" | "rotate" | "revoke";
 
-export function TripPreview({ id }: { id: string }) {
+export function TripPreview({ id, embedded = false, revision, blocked = false }: { id: string; embedded?: boolean; revision?: number; blocked?: boolean }) {
   const client = useQueryClient();
   const user = useTripAccount();
-  const document = useQuery({ queryKey: ["preview-version", id, user], queryFn: async () => {
+  const document = useQuery({ queryKey: ["preview-version", id, user, revision], enabled: !blocked, queryFn: async () => {
     await requireSynced(user, id);
     const current = await tripApi.get(id, user);
     const editor = user && findDraft(user, id);
@@ -23,6 +23,9 @@ export function TripPreview({ id }: { id: string }) {
   }, gcTime: 0 });
   const key = ["public-link-status", id];
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const blockedRef = useRef(blocked);
+  useLayoutEffect(() => { blockedRef.current = blocked; }, [blocked]);
   const status = useQuery({ queryKey: key, queryFn: () => tripApi.linkStatus(id, user), gcTime: 0, refetchOnWindowFocus: !busy });
   const token = status.data?.token;
   const websiteOrigin = process.env.NEXT_PUBLIC_WEBSITE_URL;
@@ -37,6 +40,8 @@ export function TripPreview({ id }: { id: string }) {
   const [mapWarning, setMapWarning] = useState("");
 
   async function changeLink(action: LinkAction) {
+    if (busyRef.current || blocked) return;
+    busyRef.current = true;
     setBusy(true);
     setError("");
     setBlockers([]);
@@ -46,11 +51,11 @@ export function TripPreview({ id }: { id: string }) {
       if (!document.data) return;
       let version = document.data.version;
       const editor = user && findDraft(user, id);
+      const intended = editor ? JSON.stringify(editor.getSnapshot().draft) : null;
       if (editor) {
         const before = editor.getSnapshot();
         if (Object.keys(before.forms).length) throw new Error("Сначала примените или отмените изменения в открытой форме.");
         if (before.dirty || before.status === "saving") {
-          const intended = JSON.stringify(before.draft);
           const saved = await editor.save();
           if (JSON.stringify(editor.getSnapshot().draft) !== intended) throw new Error("Черновик изменился во время сохранения. Проверьте его перед публикацией.");
           version = saved.version;
@@ -58,6 +63,14 @@ export function TripPreview({ id }: { id: string }) {
       }
       await requireSynced(user, id);
       await client.cancelQueries({ queryKey: key });
+      if (blockedRef.current) throw new Error("Черновик изменился во время подготовки. Проверьте его перед публикацией.");
+      if (editor) {
+        const current = editor.getSnapshot();
+        if (JSON.stringify(current.draft) !== intended || current.dirty || current.status !== "saved" ||
+            current.document.version !== version || Object.keys(current.forms).length) {
+          throw new Error("Черновик изменился во время подготовки. Проверьте его перед публикацией.");
+        }
+      }
       if (action === "revoke") {
         await tripApi.revokeLink(id, version, user);
         await status.refetch();
@@ -78,6 +91,7 @@ export function TripPreview({ id }: { id: string }) {
       await status.refetch();
     } finally {
       setConfirmation(null);
+      busyRef.current = false;
       setBusy(false);
     }
   }
@@ -92,12 +106,13 @@ export function TripPreview({ id }: { id: string }) {
   }
 
   return <section className="new-trip">
-    <Link className="back-link" href={`/admin/trips/${id}`}><ArrowLeft size={17} aria-hidden />К редактированию</Link>
+    {!embedded && <Link className="back-link" href={`/admin/trips/${id}`}><ArrowLeft size={17} aria-hidden />К редактированию</Link>}
     <header className="page-heading"><div><h1>Клиентский вид</h1>
       <p>Клиент видит только опубликованную версию. Доступ есть у каждого, кому передали ссылку.</p>
     </div>{document.data && <a className="secondary-button" href={previewUrl} target="_blank" rel="noopener noreferrer"><ExternalLink size={17} aria-hidden />Предпросмотр черновика</a>}</header>
-    {document.isError ? <ErrorNotice error={document.error} retry={() => void document.refetch()} />
-      : document.isPending || status.isPending ? <Loading>Проверяем ссылку…</Loading>
+    {blocked && <p role="status">Дождитесь сохранения черновика и завершения загрузки фото перед публикацией.</p>}
+    {document.isError && !blocked ? <ErrorNotice error={document.error} retry={() => void document.refetch()} />
+      : (document.isPending && !blocked) || status.isPending ? <Loading>Проверяем ссылку…</Loading>
       : status.isError ? <ErrorNotice error={status.error} retry={() => { void status.refetch(); }} />
       : <div className="grid gap-4">
         <h2 className="text-xl font-semibold">{status.data.active ? "Ссылка действует" : "Доступ по ссылке закрыт"}</h2>
@@ -114,10 +129,10 @@ export function TripPreview({ id }: { id: string }) {
         </>}
         <div className="flex flex-wrap gap-3">
           {status.data.active ? <>
-            <button className="primary-button" disabled={busy} onClick={() => { void changeLink("issue"); }}>Обновить публикацию</button>
-            <button className="secondary-button" disabled={busy} onClick={() => setConfirmation("rotate")}>Заменить ссылку</button>
-            <button className="secondary-button" disabled={busy} onClick={() => setConfirmation("revoke")}>Отключить ссылку</button>
-          </> : <button className="primary-button" disabled={busy} onClick={() => { void changeLink("issue"); }}>Опубликовать</button>}
+            <button className="primary-button" disabled={busy || blocked || !document.data} onClick={() => { void changeLink("issue"); }}>Обновить публикацию</button>
+            <button className="secondary-button" disabled={busy || blocked || !document.data} onClick={() => setConfirmation("rotate")}>Заменить ссылку</button>
+            <button className="secondary-button" disabled={busy || blocked || !document.data} onClick={() => setConfirmation("revoke")}>Отключить ссылку</button>
+          </> : <button className="primary-button" disabled={busy || blocked || !document.data} onClick={() => { void changeLink("issue"); }}>Опубликовать</button>}
         </div>
       </div>}
     {feedback && <p role="status" className="mt-4">{feedback}</p>}

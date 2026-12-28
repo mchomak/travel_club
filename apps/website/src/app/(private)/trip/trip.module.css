@@ -262,6 +262,9 @@
 @media (max-width: 950px) {
   .itinerary, .status { --gutter: var(--tc-container-gutter-tablet); }
 }
+@media (min-width: 951px) and (max-width: 1280px) {
+  .cover h1 { font-size: clamp(3rem, 4.4vw, 3.5rem); }
+}
 @media (max-width: 720px) {
   .itinerary, .status { --gutter: var(--tc-container-gutter-mobile); }
   .cover { grid-template-columns: minmax(0, 1fr); }

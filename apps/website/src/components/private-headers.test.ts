@@ -16,4 +16,16 @@ describe("private page response headers", () => {
       { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },
     ]));
   });
+
+  it("permits preview framing only from the same origin", async () => {
+    const headers = await config.headers!();
+    const rule = headers.find(item => item.source === "/trip/preview/:id");
+    expect(rule?.headers).toEqual(expect.arrayContaining([
+      { key: "Content-Security-Policy", value: "frame-ancestors 'self'" },
+      { key: "X-Frame-Options", value: "SAMEORIGIN" },
+    ]));
+    expect(headers.find(item => item.source === "/trip/:path*")?.headers).not.toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: "X-Frame-Options" }),
+    ]));
+  });
 });

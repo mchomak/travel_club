@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { ArrowDown, ArrowUp, CalendarDays, Map, MapPin, UsersRound } from "lucide-react";
 import photos from "@shared/trip-photos.json";
-import { PrintButton } from "./print-button";
+import { clientColor } from "./client-style";
 import s from "./trip.module.css";
 import { firstMapDay, PracticalPlan, TripOverviewMap, TripResources } from "./practical-plan";
 
@@ -29,6 +29,10 @@ export interface PublicItem {
   check_in_time: string | null;
   check_out_time: string | null;
   client_note: string;
+  client_meeting_instructions?: string | null;
+  client_icon?: string | null;
+  client_icon_color?: string | null;
+  client_text_color?: string | null;
   map_place?: PublicPlace | null;
   map_end_place?: PublicPlace | null;
   external_url?: string | null;
@@ -60,6 +64,8 @@ export interface PublicItinerary {
   client_note: string;
   days: PublicDay[];
   general_items: PublicItem[];
+  client_intro_color?: string | null;
+  client_background?: string | null;
 }
 
 const dateFormat = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
@@ -141,11 +147,12 @@ function Items({ items, day }: { items: PublicItem[]; day?: string }) {
     const location = item.type === "flight" ? "" : item.location;
     return <li key={index}>
       <h4>{item.title}</h4>
-      {item.description && <p>{item.description}</p>}
+      {item.description && <p style={clientColor(item.client_text_color) ? { color: clientColor(item.client_text_color)!.ink } : undefined}>{item.description}</p>}
       {route && <p>{route}</p>}
       {timing && <p className={s.detail}>{timing}</p>}
       {location && <p>{location}</p>}
       {item.client_note && <p className={s.note}>{item.client_note}</p>}
+      {item.client_meeting_instructions?.trim() && <p><strong>Встреча: </strong>{item.client_meeting_instructions}</p>}
     </li>;
   })}</ol>;
 }
@@ -159,7 +166,7 @@ export function ItineraryUnavailable() {
 
 function DayChapter({ day, number, photoBase, mediaRevision }: { day: PublicDay; number: number; photoBase?: string; mediaRevision?: string | null }) {
   const photo = photoFor(day.photo_id, photoBase, mediaRevision);
-  const title = day.title?.trim() || day.city?.trim() || day.place?.trim() || "Программа дня";
+  const title = day.title == null ? day.city?.trim() || day.place?.trim() || "Программа дня" : day.title.trim();
   return <section id={`overview-day-${day.date}`} className={s.day} aria-label={`День ${number}`}>
     <div className={s.chapterBody} data-photo={Boolean(photo)}>
       {photo && <TripPhoto photo={photo} />}
@@ -168,7 +175,7 @@ function DayChapter({ day, number, photoBase, mediaRevision }: { day: PublicDay;
           <b>День {String(number).padStart(2, "0")}</b>
           <time dateTime={day.date}>{date(day.date)}</time>
         </div>
-        <h3>{title}</h3>
+        {title && <h3>{title}</h3>}
         {day.client_note?.trim() && <p className={s.dayNote}>{day.client_note}</p>}
       </div>
     </div>
@@ -249,17 +256,19 @@ export function TripItinerary({ trip, photoBase, overviewMapSrc }: { trip: Publi
   const shorten = firstParagraph.length > 240;
   const intro = shorten ? firstParagraph.slice(0, 239).replace(/\s+\S*$/u, "").trimEnd() + "…" : firstParagraph;
   const about = shorten ? note : rest.join("\n\n");
+  const introColor = clientColor(trip.client_intro_color);
+  const background = clientColor(trip.client_background);
   function changeMode(next: "overview" | "practical") {
     if (next === mode) return;
     modeTarget.current = activeDay;
     setMode(next);
   }
-  return <article id="overview" className={s.itinerary}>
+  return <article id="overview" className={s.itinerary} style={background ? { backgroundColor: background.paper } : undefined}>
     <div className={s.tripBrand}><span className={s.brandImage} aria-label="Travel Club" /><span>Маршрут путешествия</span></div>
     <header className={s.cover} data-photo={Boolean(photo)}>
       <div className={s.coverCopy}>
         <h1>{trip.client_title?.trim() || "Ваше путешествие"}</h1>
-        {intro && <p className={s.intro}>{intro}</p>}
+        {intro && <p className={s.intro} style={introColor ? { color: introColor.ink, backgroundColor: introColor.paper } : undefined}>{intro}</p>}
         <div className={s.coverFacts}>
           <p className={s.range}><CalendarDays aria-hidden="true" />{stableSpaces(dateFormat.formatRange(start, end))}</p>
           <div className={s.numbers}>
@@ -292,7 +301,7 @@ export function TripItinerary({ trip, photoBase, overviewMapSrc }: { trip: Publi
     <section id="about" className={s.about} data-geography={hasGeography}>
       <div>
         <h2>О путешествии</h2>
-        {about && <p className={s.aboutCopy}>{about}</p>}
+        {about && <p className={s.aboutCopy} style={introColor ? { color: introColor.ink } : undefined}>{about}</p>}
         {!places.length && !countries.length && !note && <p className={s.aboutCopy}>Описание путешествия пока не добавлено.</p>}
       </div>
       {hasGeography && <div className={s.geography}>
@@ -312,6 +321,6 @@ export function TripItinerary({ trip, photoBase, overviewMapSrc }: { trip: Publi
     </section>
     </>}
     <TripResources trip={trip} />
-    <div className={s.end}>{mode === "overview" && <button type="button" className={s.primaryAction} onClick={() => setMode("practical")}><Map aria-hidden="true" />Открыть практический план</button>}<a href="#overview">К началу <ArrowUp aria-hidden="true" /></a><PrintButton /></div>
+    <div className={s.end}>{mode === "overview" && <button type="button" className={s.primaryAction} onClick={() => setMode("practical")}><Map aria-hidden="true" />Открыть практический план</button>}<a href="#overview">К началу <ArrowUp aria-hidden="true" /></a></div>
   </article>;
 }

@@ -1,10 +1,13 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { QueryClient } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { tripApi } from "@/lib/trips";
 import type { TripDocument } from "@/lib/contracts";
 import { TripPreview } from "./preview";
 import { TripProvider } from "./ui";
+import * as draftSession from "@/lib/draft-session";
+import * as recentDrafts from "./workspace/recent-drafts";
 
 beforeEach(() => {
   vi.spyOn(tripApi, "get").mockResolvedValue({ id: "example", version: 3 } as TripDocument);
@@ -120,4 +123,33 @@ test("shows readiness blockers without losing the existing link", async () => {
   await user.click(await screen.findByRole("button", { name: "Обновить публикацию" }));
   expect(await screen.findByText("Укажите время события")).toBeVisible();
   expect(screen.getByRole("link", { name: "Открыть опубликованное" })).toBeVisible();
+});
+
+test("keeps the published link available but blocks publication while a draft or photo is pending", async () => {
+  const token = "a".repeat(43);
+  const fetcher = vi.fn(async () => Response.json({ active: true, token, published_version: 3, published_at: "2026-12-01T12:00:00Z", has_changes: true }));
+  vi.stubGlobal("fetch", fetcher);
+  render(<TripProvider><TripPreview id="example" embedded revision={3} blocked /></TripProvider>);
+  expect(await screen.findByRole("link", { name: "Открыть опубликованное" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Обновить публикацию" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Заменить ссылку" })).toBeDisabled();
+  expect(fetcher.mock.calls.length).toBe(1);
+});
+
+test("does not publish an edit made while the request is being prepared", async () => {
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  const snapshot = { draft: { client_title: "Первая версия" }, document: { version: 3 }, dirty: false, status: "saved", forms: {} };
+  vi.spyOn(draftSession, "findDraft").mockReturnValue({ document: { version: 3 }, getSnapshot: () => snapshot } as unknown as draftSession.DraftSession);
+  vi.spyOn(recentDrafts, "requireSynced").mockResolvedValue();
+  vi.spyOn(QueryClient.prototype, "cancelQueries").mockImplementation(() => wait);
+  const fetcher = vi.fn(async (_url: string, options: RequestInit) => options.method === "POST"
+    ? Response.json({ token: "a".repeat(43) }) : Response.json({ active: false }));
+  vi.stubGlobal("fetch", fetcher);
+  render(<TripProvider userId="editor"><TripPreview id="example" embedded revision={3} /></TripProvider>);
+  fireEvent.click(await screen.findByRole("button", { name: "Опубликовать" }));
+  snapshot.draft.client_title = "Новая правка";
+  release();
+  expect(await screen.findByRole("alert")).toHaveTextContent("Черновик изменился во время подготовки");
+  expect(fetcher.mock.calls.some(([, options]) => options.method === "POST")).toBe(false);
 });

@@ -1,4 +1,4 @@
-import { render, within } from "@testing-library/react";
+import { fireEvent, render, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import Page from "./page";
 
@@ -27,7 +27,7 @@ test("renders the itinerary using only the current admin session and the protect
   const view = within(container);
   expect(view.getByRole("heading", { name: "Маршрут для клиента" })).toBeVisible();
   expect(view.getByText("Москва → Осака")).toBeVisible();
-  expect(view.getByRole("button", { name: "Распечатать программу" })).toBeVisible();
+  expect(view.queryByRole("button", { name: /распечатать|pdf/i })).not.toBeInTheDocument();
   expect(container).not.toHaveTextContent("preview-test-session");
   expect(getCookie).toHaveBeenCalledExactlyOnceWith("travel_session");
   expect(fetcher).toHaveBeenCalledOnce();
@@ -62,4 +62,25 @@ test("loads uploaded day photos through the authenticated preview endpoint", asy
   })));
   const { container } = render(await Page({ params }));
   expect(container.querySelector("img")).toHaveAttribute("src", `/api/trips/${id}/photos/${photoId}`);
+});
+
+test("shows client presentation and meeting instructions in the actual preview", async () => {
+  getCookie.mockReturnValue({ name: "travel_session", value: "preview-test-session" });
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
+    client_title: "Клиентское название", client_note: "Вступление", client_intro_color: "forest", client_background: "cream",
+    start_date: "2026-11-20", end_date: "2026-11-20", participants: 1,
+    days: [{ date: "2026-11-20", title: "Клиентский день", client_note: "Описание дня", items: [
+      { type: "activity", title: "Клиентское событие", description: "Клиентское описание", client_note: "Важно", client_meeting_instructions: "У входа", client_icon: "camera", client_icon_color: "clay", client_text_color: "forest" },
+    ] }], general_items: [],
+  })));
+  const { container } = render(await Page({ params, searchParams: Promise.resolve({ expected_version: "3" }) }));
+  const view = within(container);
+  expect(view.getByText("Вступление")).toHaveStyle({ color: "#244e41" });
+  expect(view.getByText("Описание дня")).toBeVisible();
+  fireEvent.click(view.getByRole("button", { name: "Практический план" }));
+  expect(view.getByText("Клиентское описание")).toHaveStyle({ color: "#244e41" });
+  expect(view.getByText("У входа")).toBeVisible();
+  expect(view.getByText("Важно")).toBeVisible();
+  expect(container.querySelector(".lucide-camera")).not.toBeNull();
+  expect(view.queryByRole("button", { name: /распечатать|pdf/i })).not.toBeInTheDocument();
 });

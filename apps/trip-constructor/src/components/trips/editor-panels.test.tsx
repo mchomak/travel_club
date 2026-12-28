@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { DayForm, Finances } from "./editor-panels";
 import { emptyDay, newItem, newTrip } from "@/lib/trip-ui";
@@ -71,11 +71,19 @@ test("uploads a day photo and saves its identifier", async () => {
   const user = userEvent.setup();
   const onSave = vi.fn();
   const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ id: "upload-0123456789abcdef0123456789abcdef" }), { status: 201, headers: { "Content-Type": "application/json" } }));
+  vi.stubGlobal("createImageBitmap", vi.fn().mockResolvedValue({ width: 800, height: 600, close: vi.fn() }));
+  vi.stubGlobal("URL", class extends URL {
+    static createObjectURL = vi.fn(() => "blob:preview");
+    static revokeObjectURL = vi.fn();
+  });
+  const contextMock = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ fillRect: vi.fn(), drawImage: vi.fn() } as unknown as CanvasRenderingContext2D);
+  const blobMock = vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(callback => callback(new Blob(["processed"], { type: "image/jpeg" })));
   try {
     render(<DayForm tripId="trip-1" day={emptyDay("2026-10-01")} onSave={onSave} onCancel={() => {}} />);
     await user.upload(screen.getByLabelText(/JPEG/), new File(["image"], "photo.jpg", { type: "image/jpeg" }));
-    expect(await screen.findByRole("img")).toHaveAttribute("src", "/api/trips/trip-1/photos/upload-0123456789abcdef0123456789abcdef");
+    await waitFor(() => expect(screen.getByRole("img")).toHaveAttribute("src", "/api/trips/trip-1/photos/upload-0123456789abcdef0123456789abcdef"));
+    expect(fetchMock).toHaveBeenCalledWith("/api/trips/trip-1/photos", expect.objectContaining({ method: "POST", body: expect.any(Blob) }));
     await user.click(screen.getByRole("button", { name: /\u0421\u043e\u0445\u0440\u0430\u043d\u0438\u0442\u044c \u0434\u0435\u043d\u044c/ }));
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ photo_id: "upload-0123456789abcdef0123456789abcdef" }));
-  } finally { fetchMock.mockRestore(); }
+  } finally { fetchMock.mockRestore(); contextMock.mockRestore(); blobMock.mockRestore(); vi.unstubAllGlobals(); }
 });

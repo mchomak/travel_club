@@ -109,17 +109,27 @@ def test_v2_fields_remain_private_and_dupe_and_import_remap_work_entry_ids(
 
     exchange = editable(saved)
     del exchange["version"]
-    for response in (
-        authenticated.post(path + "/duplicate", headers=HEADERS),
-        authenticated.post("/api/trips/import", headers=HEADERS,
-                           json={"format": "travel-club-trip", "version": 1, "trip": exchange}),
-    ):
+    responses = (
+        (authenticated.post(path + "/duplicate", headers=HEADERS), False, True),
+        (authenticated.post(path + "/duplicate", headers=HEADERS,
+                            params={"include_tasks": True, "include_contacts": True}), True, True),
+        (authenticated.post("/api/trips/import", headers=HEADERS,
+                            json={"format": "travel-club-trip", "version": 1, "trip": exchange}),
+         True, False),
+    )
+    for response, include_private, is_duplicate in responses:
         assert response.status_code == 201, response.text
         copied = response.json()
-        for collection in ("notes", "tasks", "contacts"):
+        if not include_private:
+            assert copied["tasks"] == copied["contacts"] == []
+        for collection in (("notes", "tasks", "contacts") if include_private else ("notes",)):
+            assert len(saved[collection]) == len(copied[collection]) > 0
             for before, after in zip(saved[collection], copied[collection], strict=True):
                 assert before["id"] != after["id"]
-                assert {**after, "id": before["id"]} == before
+                expected = (
+                    {**before, "done": False} if is_duplicate and collection == "tasks" else before
+                )
+                assert {**after, "id": before["id"]} == expected
         assert {key: copied[key] for key in TRIP_STYLE} == TRIP_STYLE
         assert {key: copied["days"][0][key] for key in DAY_EDITION} == DAY_EDITION
         assert {key: copied["items"][0][key] for key in ITEM_EDITION} == ITEM_EDITION

@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { BedDouble, Bus, Car, ChevronDown, CircleHelp, ExternalLink, FileText, Footprints, Hotel, Info, Landmark, List, MapPin, Plane, RotateCcw, Shield, Ship, Sparkles, TrainFront, Trees, Utensils, type LucideIcon } from "lucide-react";
+import { BedDouble, Bus, Camera, Car, ChevronDown, CircleHelp, ExternalLink, FileText, Footprints, Hotel, Info, Landmark, List, MapPin, Plane, RotateCcw, Shield, Ship, Sparkles, Sun, TrainFront, Trees, Utensils, type LucideIcon } from "lucide-react";
 import { changesUtcOffset, date, localTime, schedule, type PublicDay, type PublicItem, type PublicItinerary, type PublicPlace } from "./trip-itinerary";
+import { clientColor } from "./client-style";
 import s from "./trip.module.css";
 
 type Point = PublicPlace & { number: number; item: number | null; source: PublicItem; endpoint: "start" | "end" };
@@ -12,6 +13,7 @@ const compactTransfer = (item: PublicItem) => item.type === "transfer" && item.s
 const transportIcons: Record<string, LucideIcon> = {
   bus: Bus, train: TrainFront, taxi: Car, car: Car, walk: Footprints, rental: Car, water: Ship, ferry: Ship,
 };
+const clientIcons: Record<string, LucideIcon> = { pin: MapPin, bed: BedDouble, train: TrainFront, meal: Utensils, museum: Landmark, walk: Footprints, sun: Sun, camera: Camera };
 
 function EventIcon({ item }: { item: PublicItem }) {
   let Icon = CircleHelp;
@@ -37,7 +39,9 @@ function EventIcon({ item }: { item: PublicItem }) {
   } else if (item.type === "insurance" || item.subtype === "insurance") {
     Icon = Shield;
   }
-  return <span className={s.eventIcon} data-category={category}><Icon aria-hidden="true" /></span>;
+  if (item.client_icon && Object.hasOwn(clientIcons, item.client_icon)) Icon = clientIcons[item.client_icon];
+  const color = clientColor(item.client_icon_color);
+  return <span className={s.eventIcon} data-category={category} style={color ? { backgroundColor: color.paper, color: color.ink } : undefined}><Icon aria-hidden="true" /></span>;
 }
 
 const normalized = (value: string) => value.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
@@ -210,7 +214,7 @@ function visiblePlaces(item: PublicItem, trip: PublicItinerary): PublicPlace[] {
   });
 }
 
-function Description({ text }: { text: string }) {
+function Description({ text, color }: { text: string; color?: string | null }) {
   const ref = useRef<HTMLParagraphElement>(null);
   const [expanded, setExpanded] = useState(false);
   const [overflow, setOverflow] = useState(false);
@@ -223,7 +227,7 @@ function Description({ text }: { text: string }) {
     observer?.observe(el);
     return () => observer?.disconnect();
   }, [text, expanded]);
-  return <div><p ref={ref} className={expanded ? undefined : s.descriptionClamp}>{text}</p>
+  return <div><p ref={ref} className={expanded ? undefined : s.descriptionClamp} style={clientColor(color) ? { color: clientColor(color)!.ink } : undefined}>{text}</p>
     {(overflow || expanded) && <button type="button" className={s.descriptionToggle} onClick={() => setExpanded(!expanded)}>{expanded ? "Свернуть" : "Показать полностью"}</button>}</div>;
 }
 
@@ -436,8 +440,9 @@ function Event({ item, day, numbers, places, selected = false, select }: { item:
         <span className={s.flightArc} aria-hidden="true"><svg viewBox="0 0 160 36" fill="none" preserveAspectRatio="none"><path d="M3 31 Q80 -8 157 31" stroke="currentColor" strokeWidth="1.5" strokeDasharray="4 4" vectorEffect="non-scaling-stroke" /></svg><Plane /></span>
         <div><b>{item.arrival_city || "Прибытие"}</b>{item.end_date && reliableEndDate(item) && <span>{date(item.end_date)}</span>}{item.end_time && <span>{compactTime(item.end_time, showOffsets ? item.arrival_utc_offset_minutes : null)}</span>}</div>
       </div> : null}
-      {item.description?.trim() && <Description text={item.description} />}
+      {item.description?.trim() && <Description text={item.description} color={item.client_text_color} />}
       {item.client_note?.trim() && <div className={s.important}><Info aria-hidden="true" /><div><strong>Важная информация</strong><p>{item.client_note}</p></div></div>}
+      {item.client_meeting_instructions?.trim() && <div className={s.important}><MapPin aria-hidden="true" /><div><strong>Инструкция встречи</strong><p>{item.client_meeting_instructions}</p></div></div>}
       {item.stages && stageCount > 0 && <details className={s.stageDetails}><summary><List aria-hidden="true" /><span>Программа {item.type === "excursion" ? "экскурсии" : "события"} · {stageCount} {stageForm === "one" ? "этап" : stageForm === "few" ? "этапа" : "этапов"}</span><ChevronDown aria-hidden="true" /></summary><ol className={s.stages}>{item.stages.map((stage, index) => <li key={index}>
         {(stage.start_time || stage.end_time) && <p className={s.stageTime}>{[localTime(stage.start_time, null), localTime(stage.end_time, null)].filter(Boolean).join(" — ")}</p>}
         {stage.notes ? <details className={s.stageNote}><summary><strong>{stage.title}</strong><ChevronDown aria-hidden="true" /></summary><p>{stage.notes}</p></details> : <strong>{stage.title}</strong>}
@@ -490,7 +495,7 @@ function PracticalDay({ day, trip, number, mapTarget }: { day: PublicDay; trip: 
     });
   });
   events.sort((a, b) => a.time.localeCompare(b.time) || a.order - b.order);
-  const title = day.title?.trim() || day.city?.trim() || day.place?.trim();
+  const title = day.title == null ? day.city?.trim() || day.place?.trim() : day.title.trim();
   const places = [...new Set([day.country, day.city, day.place].filter(place => place?.trim() && place !== title))];
   return <section id={`practical-day-${day.date}`} className={s.practicalDay} aria-label={`Практический план: день ${number}`}>
     <div className={s.overviewDayHead}><b>День {String(number).padStart(2, "0")}</b><time dateTime={day.date}>{date(day.date)} · {new Intl.DateTimeFormat("ru-RU", { weekday: "short", timeZone: "UTC" }).format(new Date(`${day.date}T00:00:00Z`))}</time></div>

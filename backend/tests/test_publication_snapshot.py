@@ -63,8 +63,8 @@ def test_validation_limit_blocks_publication(authenticated, monkeypatch):  # noq
                for issue in result.json()["details"]["blockers"])
 
 
-def test_published_photo_is_copied_and_token_protected(  # noqa: F811
-    authenticated, db, monkeypatch,
+def test_published_photo_is_copied_and_token_protected(
+    authenticated, db, monkeypatch,  # noqa: F811
 ):
     from app import trips
     from app.photo_storage import uploaded_photos
