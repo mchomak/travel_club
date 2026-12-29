@@ -1,6 +1,8 @@
 .view {
   display: grid;
   gap: 16px;
+  max-width: 1100px;
+  margin-inline: auto;
 }
 .heading, .actions, .boundary, .gap, .reorder {
   display: flex;

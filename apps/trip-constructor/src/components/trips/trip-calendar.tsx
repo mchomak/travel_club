@@ -374,7 +374,7 @@ export function TripCalendar({ days, items, calculation, baseCurrency, onOpenIte
   const gridLine = compact || preferenceKey ? "#e4e6e2" : "#395064";
   if (!visibleDays.length) return <section className="trip-calendar trip-calendar-empty" aria-label={accessibleLabel}><p>Добавьте даты поездки, чтобы увидеть календарь.</p></section>;
 
-  return <section className={`trip-calendar${preferenceKey ? ` ${styles.workspace}` : ""}`} aria-label={accessibleLabel} style={{ color: "#edf4f8", background: "#142333", borderRadius: 16, padding: 16 }}>
+  return <section className={`trip-calendar${preferenceKey ? ` ${styles.workspace}${scale === "1" ? ` ${styles.oneDay}` : scale === "3" ? ` ${styles.threeDays}` : ""}` : ""}`} aria-label={accessibleLabel} style={{ color: "#edf4f8", background: "#142333", borderRadius: 16, padding: 16 }}>
     {title && <h2>{title}</h2>}
     {preferenceKey && !visibleDayId && <div className={styles.controls}>
       <h2>Календарь поездки</h2>

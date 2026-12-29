@@ -2,11 +2,13 @@
 .back { display:flex; align-items:center; gap:6px; flex:none; font-size:14px; font-weight:600; }
 .title { min-width:0; flex:1; display:flex; flex-direction:column; gap:3px; }
 .title button { text-align:left; font-size:16px; line-height:1.2; font-weight:720; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.title span { color:var(--color-muted); font-size:11px; }
+.title span { color:var(--color-muted); font-size:11px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .top:is([data-trip-workspace="map"], [data-trip-workspace="notes"]) .title span {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
   overflow: hidden;
 }
 .actions { display:flex; align-items:center; flex-wrap:wrap; justify-content:flex-end; gap:8px; }
@@ -99,7 +101,7 @@ body:has(.top) :global(.modal-panel .trip-form .form-actions) {
 @media (max-width: 640px) { .back span { display:none; } .back img { width:58px; } }
 
 /* The event panel follows the prototype while preserving the real form and its sticky actions. */
-body:has(.top) :global(.modal-panel) { top:14px; right:max(14px, calc((100vw - 1300px) / 2)); width:min(540px, calc(100vw - 28px)); height:calc(100dvh - 28px); max-height:calc(100dvh - 28px); border:1px solid var(--color-line); border-radius:14px; }
+body:has(.top) :global(.modal-panel) { top:14px; right:max(24px, calc((100vw - 1560px) / 2 + 24px)); width:min(540px, calc(100vw - 28px)); height:calc(100dvh - 28px); max-height:calc(100dvh - 28px); border:1px solid var(--color-line); border-radius:14px; }
 body:has(.top) :global(.modal-panel .modal-header) { padding:10px 16px; align-items:center; }
 body:has(.top) :global(.modal-panel .modal-header h2) { font-size:21px; line-height:1.2; }
 @media (max-width: 640px) { body:has(.top) :global(.modal-panel) { top:auto; bottom:0; right:0; width:100%; height:auto; max-height:calc(100dvh - 12px); border-radius:14px 14px 0 0; } }
@@ -107,9 +109,12 @@ body:has(.top) :global(.modal-panel .modal-header h2) { font-size:21px; line-hei
 .editorDirty { padding:6px 16px; color:var(--color-muted); font-size:12px; }
 
 .toolbar { flex:none; min-width:0; }
-.toolbar :global([data-testid="draft-status"]) { white-space:nowrap; font-size:12px; }
+.toolbar :global([data-testid="draft-status"]) { max-width:180px; min-width:0; font-size:12px; }
+.toolbar :global([data-testid="draft-status"] svg) { flex:none; }
+.toolbar :global([data-testid="draft-status"] span) { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .financeNotice { min-height:44px; padding:6px 10px; border-radius:8px; background:var(--constructor-warning-surface); color:var(--constructor-warning-ink); font-size:12px; font-weight:600; }
 @media (max-width: 1100px) { .top { flex-wrap:wrap; } .toolbar { order:3; flex:1 1 100%; } }
 
-:global(.admin-main):has(.top) { max-width:none; padding:8px 24px 24px; }
+:global(.admin-main):has(.top) { width:100%; max-width:1560px; padding:8px 24px 24px; }
+.content :global(.unscheduled-section), .content :global(.add-item-section) { max-width:1100px; margin-inline:auto; }
 @media (max-width:640px) { :global(.admin-main):has(.top) { padding:8px 12px 12px; } }
