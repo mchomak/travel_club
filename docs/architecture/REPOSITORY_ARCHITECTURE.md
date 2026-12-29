@@ -7,7 +7,7 @@
 | Приложение | Локальный dev-порт | Собственные маршруты | Дизайн-система и стили |
 |---|---:|---|---|
 | Website | 3100 | `/`, `/formats`, `/services/route`, `/services/turnkey`, `/tours`, `/payment`, `/archive`, `/start`, `/thanks`, `/legal`, `/privacy`, `/personal-data`, `/trip/[token]`; эксперименты `/test_1`, `/test_2`, `/test_3` | `apps/website/src/styles/travel-club-design-system.css`, `src/app/globals.css`, локальные компоненты и CSS modules. Основной шрифт системы — Lato. |
-| Trip Constructor | 3101 | `/home`, `/admin/login`, `/admin/trips`, `/admin/trips/new`, `/admin/trips/[id]`, `/admin/trips/[id]/builder`, `/admin/trips/[id]/preview`, `/admin/account` | `apps/trip-constructor/src/design-system/tokens.css`, `src/app/globals.css`, собственные компоненты и CSS modules. |
+| Trip Constructor | 3101 | `/home`, `/admin/login`, `/admin/trips`, `/admin/trips/new`, `/admin/trips/[id]`, `/admin/trips/[id]/builder` and `/admin/trips/[id]/preview` (legacy redirects), `/admin/account` | `apps/trip-constructor/src/design-system/tokens.css`, `src/app/globals.css`, собственные компоненты и CSS modules. |
 | Interviews | 3102 | `/`, `/admin/login`, `/research`, `/research/new`, `/research/[id]` | `apps/interviews/src/styles/globals.css` и локальные компоненты/CSS. Отдельная централизованная таблица токенов пока не выделена. |
 
 Порты 3100–3102 заданы приложениями для локального dev/standalone. В обычном Docker Compose приложения доступны внутри сети; на host публикуются gateway, backend и PostgreSQL. Веб-приложения не импортируют визуальные компоненты, шрифты или токены друг друга.

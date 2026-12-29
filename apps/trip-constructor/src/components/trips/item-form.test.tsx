@@ -1,3 +1,4 @@
+import { nativeSelect, selectBrandOption } from "./brand-fields-test";
 import { afterEach, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -66,8 +67,8 @@ test('a westbound flight keeps both UTC offsets and same-day arrival through sub
  const item={...newItem('flight',day,'RUB',day.date),start_time:'12:00',end_time:'10:00',departure_utc_offset_minutes:180,arrival_utc_offset_minutes:-240};
  const trip={...newTrip(),start_date:day.date,end_date:day.date,days:[day],items:[],rates:[]};
  render(<ItemForm initial={item} trip={trip} onSubmit={onSubmit} onCancel={()=>{}}/>);
- expect(screen.getByLabelText('UTC при отправлении')).toHaveValue('180');
- expect(screen.getByLabelText('UTC при прибытии')).toHaveValue('-240');
+ expect(nativeSelect(screen.getByLabelText('UTC при отправлении'))).toHaveValue('180');
+ expect(nativeSelect(screen.getByLabelText('UTC при прибытии'))).toHaveValue('-240');
  await user.click(screen.getByRole('button',{name:/Сохранить (элемент|перелёт)/}));
  expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({end_day_id:null,start_time:'12:00',end_time:'10:00',departure_utc_offset_minutes:180,arrival_utc_offset_minutes:-240}),undefined);
  const saved=onSubmit.mock.calls[0][0],calculation=calculateTrip({...trip,items:[saved]});
@@ -116,14 +117,14 @@ test('untouched new names are numbered and a pending taxi requires an explicit p
  const item={...old,id:crypto.randomUUID(),title:'Такси',price_pending:true,included:false};
  const trip={...newTrip(),start_date:day.date,end_date:day.date,days:[day],items:[old],rates:[]};
  const view=render(<ItemForm initial={item} trip={trip} onSubmit={onSubmit} onCancel={()=>{}}/>);
- expect(screen.getByLabelText('Название элемента')).toHaveValue('Такси 5');
- expect(screen.getByLabelText('Цена машины')).toHaveValue('');
+ expect(nativeSelect(screen.getByLabelText('Название элемента'))).toHaveValue('Такси 5');
+ expect(nativeSelect(screen.getByLabelText('Цена машины'))).toHaveValue('');
  expect(screen.getByText('Стоимость не указана')).toBeVisible();
  await user.click(screen.getByRole('button',{name:/Сохранить (элемент|перелёт)/}));
  expect(onSubmit).toHaveBeenLastCalledWith(expect.objectContaining({price_pending:true,included:false,unit_price:'0',title:'Такси 5'}),undefined);
  await user.type(screen.getByLabelText('Цена машины'),'0');
  expect(screen.getByText('Стоимость не указана')).toBeVisible();
- await user.selectOptions(screen.getByLabelText('Статус стоимости'),'known');
+ await selectBrandOption(user, screen.getByLabelText('Статус стоимости'), 'known');
  await user.click(screen.getByRole('button',{name:/Сохранить (элемент|перелёт)/}));
  expect(onSubmit).toHaveBeenLastCalledWith(expect.objectContaining({price_pending:false,included:false,unit_price:'0'}),undefined);
  view.unmount();
@@ -147,8 +148,8 @@ test('flight country and custom city choices survive submit and editable documen
  const converted=tripInput(document);
  expect(converted.items[0]).toEqual(expect.objectContaining({departure_city:'Мой город',arrival_city:'Токио',departure_country_code:'RU'}));
  view.rerender(<ItemForm key="reopened-geography" initial={converted.items[0]} trip={converted} onSubmit={onSubmit} onCancel={()=>{}}/>);
- expect(screen.getByRole('combobox',{name:'Вылет — город'})).toHaveValue('Мой город');
- expect(screen.getByRole('combobox',{name:'Прилёт — страна'})).toHaveValue('Япония');
+ expect(nativeSelect(screen.getByRole('combobox',{name:'Вылет — город'}))).toHaveValue('Мой город');
+ expect(nativeSelect(screen.getByRole('combobox',{name:'Прилёт — страна'}))).toHaveValue('Япония');
 });
 
 test('flight history fills the structured place fields while the legacy route stays hidden and preserved',async()=>{
@@ -172,7 +173,7 @@ test('custom transport endpoints and manually typed names survive subtype change
  const view=render(<ItemForm initial={item} trip={trip} onSubmit={onSubmit} onCancel={()=>{}}/>);
  await user.clear(screen.getByLabelText('Название элемента'));
  await user.type(screen.getByLabelText('Название элемента'),'Дорога к друзьям');
- await user.selectOptions(screen.getByRole('combobox',{name:'Подвид'}),'car');
+ await selectBrandOption(user, screen.getByRole('combobox',{name:'Подвид'}), 'car');
  for(const [label,value] of [['Откуда','У вокзала'],['Куда','Дом друзей']]){
   fireEvent.change(screen.getByRole('combobox',{name:label}),{target:{value}});
   fireEvent.click(screen.getByRole('option',{name:new RegExp(`Использовать «${value}»`)}));
@@ -181,10 +182,10 @@ test('custom transport endpoints and manually typed names survive subtype change
  expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({title:'Дорога к друзьям',subtype:'car',departure_label:'У вокзала',arrival_label:'Дом друзей',map_place:null,map_end_place:null}),undefined);
  const saved=onSubmit.mock.calls[0][0];
  view.rerender(<ItemForm key="saved-transport" initial={saved} trip={{...trip,items:[saved]}} onSubmit={onSubmit} onCancel={()=>{}}/>);
- await user.selectOptions(screen.getByRole('combobox',{name:'Подвид'}),'taxi');
- expect(screen.getByLabelText('Название элемента')).toHaveValue('Дорога к друзьям');
- expect(screen.getByRole('combobox',{name:'Откуда'})).toHaveValue('У вокзала');
- expect(screen.getByRole('combobox',{name:'Куда'})).toHaveValue('Дом друзей');
+ await selectBrandOption(user, screen.getByRole('combobox',{name:'Подвид'}), 'taxi');
+ expect(nativeSelect(screen.getByLabelText('Название элемента'))).toHaveValue('Дорога к друзьям');
+ expect(nativeSelect(screen.getByRole('combobox',{name:'Откуда'}))).toHaveValue('У вокзала');
+ expect(nativeSelect(screen.getByRole('combobox',{name:'Куда'}))).toHaveValue('Дом друзей');
 });
 
 test('inline place editing saves departure and arrival without changing legacy fields', async () => {
@@ -216,8 +217,8 @@ test("flight form saves and restores custom airport durations, including a hidde
   await user.click(screen.getByText("Время в аэропорту", { selector: "summary span" }));
   await user.click(screen.getByText("Своё значение до вылета"));
   await user.click(screen.getByText("Своё значение после прилёта"));
-  expect(screen.getByLabelText("До вылета в аэропорту, минут")).toHaveValue(180);
-  expect(screen.getByLabelText("После прилёта в аэропорту, минут")).toHaveValue(60);
+  expect(nativeSelect(screen.getByLabelText("До вылета в аэропорту, минут"))).toHaveValue(180);
+  expect(nativeSelect(screen.getByLabelText("После прилёта в аэропорту, минут"))).toHaveValue(60);
   await user.clear(screen.getByLabelText("До вылета в аэропорту, минут"));
   await user.type(screen.getByLabelText("До вылета в аэропорту, минут"), "0");
   await user.clear(screen.getByLabelText("После прилёта в аэропорту, минут"));
@@ -226,8 +227,8 @@ test("flight form saves and restores custom airport durations, including a hidde
   expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ airport_before_minutes: 0, airport_after_minutes: 120 }), undefined);
   const saved = onSubmit.mock.calls[0][0];
   view.rerender(<ItemForm key="reopened-flight" initial={saved} trip={{ ...trip, items: [saved] }} onSubmit={onSubmit} onCancel={() => {}} />);
-  expect(screen.getByLabelText("До вылета в аэропорту, минут")).toHaveValue(0);
-  expect(screen.getByLabelText("После прилёта в аэропорту, минут")).toHaveValue(120);
+  expect(nativeSelect(screen.getByLabelText("До вылета в аэропорту, минут"))).toHaveValue(0);
+  expect(nativeSelect(screen.getByLabelText("После прилёта в аэропорту, минут"))).toHaveValue(120);
 });
 
 test("invalid post-arrival duration marks the post-arrival field", async () => {
@@ -252,12 +253,12 @@ test.each(["train", "ferry"])("transport subtype %s is saved and shown again whe
   const onSubmit = vi.fn();
   const item = newItem("transfer", day, "RUB", day.date);
   const { rerender } = render(<ItemForm initial={item} trip={trip} onSubmit={onSubmit} onCancel={() => {}} />);
-  await user.selectOptions(screen.getByRole("combobox", { name: "Подвид" }), subtype);
+  await selectBrandOption(user, screen.getByRole("combobox", { name: "Подвид" }), subtype);
   await user.click(screen.getByRole("button", { name: /Сохранить (элемент|перелёт)/ }));
   expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ type: "transfer", subtype }), undefined);
   const saved = onSubmit.mock.calls[0][0];
   rerender(<ItemForm key={saved.id + "-reopen"} initial={saved} trip={{ ...trip, items: [saved] }} onSubmit={onSubmit} onCancel={() => {}} />);
-  expect(screen.getByRole("combobox", { name: "Подвид" })).toHaveValue(subtype);
+  expect(nativeSelect(screen.getByRole("combobox", { name: "Подвид" }))).toHaveValue(subtype);
 });
 
 test("invalid end time stays editable and blocks saving", async () => {
@@ -268,16 +269,16 @@ test("invalid end time stays editable and blocks saving", async () => {
   const onSubmit = vi.fn();
   render(<ItemForm initial={item} trip={trip} onSubmit={onSubmit} onCancel={() => {}} />);
 
-  await user.selectOptions(screen.getByLabelText("Дата прилёта"), days[0].id);
+  await selectBrandOption(user, screen.getByLabelText("Дата прилёта"), days[0].id);
   await user.clear(screen.getByLabelText("Прилёт по местному времени"));
   await user.type(screen.getByLabelText("Прилёт по местному времени"), "17:00");
   await user.click(screen.getByRole("button", { name: /Сохранить (элемент|перелёт)/ }));
 
   expect(onSubmit).not.toHaveBeenCalled();
   expect(screen.getByText("Окончание должно быть позже начала")).toBeInTheDocument();
-  expect(screen.getByLabelText("Прилёт по местному времени")).toHaveValue("17:00");
+  expect(nativeSelect(screen.getByLabelText("Прилёт по местному времени"))).toHaveValue("17:00");
 
-  await user.selectOptions(screen.getByLabelText("Дата прилёта"), days[1].id);
+  await selectBrandOption(user, screen.getByLabelText("Дата прилёта"), days[1].id);
   await user.click(screen.getByRole("button", { name: /Сохранить (элемент|перелёт)/ }));
   expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ end_day_id: days[1].id, start_time: "18:00", end_time: "17:00" }), undefined);
 });
@@ -292,11 +293,11 @@ test("new overnight flight suggests the next trip day and preserves a chosen end
 
   await user.type(screen.getByLabelText("Вылет по местному времени"), "22:00");
   await user.type(screen.getByLabelText("Прилёт по местному времени"), "05:00");
-  expect(screen.getByLabelText("Дата прилёта")).toHaveValue(days[1].id);
-  await user.selectOptions(screen.getByLabelText("Дата прилёта"), days[2].id);
+  expect(nativeSelect(screen.getByLabelText("Дата прилёта"))).toHaveValue(days[1].id);
+  await selectBrandOption(user, screen.getByLabelText("Дата прилёта"), days[2].id);
   await user.clear(screen.getByLabelText("Прилёт по местному времени"));
   await user.type(screen.getByLabelText("Прилёт по местному времени"), "06:00");
-  expect(screen.getByLabelText("Дата прилёта")).toHaveValue(days[2].id);
+  expect(nativeSelect(screen.getByLabelText("Дата прилёта"))).toHaveValue(days[2].id);
   await user.click(screen.getByRole("button", { name: /Сохранить (элемент|перелёт)/ }));
   expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ end_day_id: days[2].id, start_time: "22:00", end_time: "06:00" }), undefined);
 });
@@ -311,12 +312,12 @@ test("new overnight flight beyond the trip keeps entered times for correction", 
 
   await user.type(screen.getByLabelText("Вылет по местному времени"), "22:00");
   await user.type(screen.getByLabelText("Прилёт по местному времени"), "05:00");
-  expect(screen.getByLabelText("Дата прилёта")).toHaveValue("");
+  expect(nativeSelect(screen.getByLabelText("Дата прилёта"))).toHaveValue("");
   expect(screen.getByText(/2 октября.*за пределами поездки/)).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: /Сохранить (элемент|перелёт)/ }));
   expect(onSubmit).not.toHaveBeenCalled();
-  expect(screen.getByLabelText("Вылет по местному времени")).toHaveValue("22:00");
-  expect(screen.getByLabelText("Прилёт по местному времени")).toHaveValue("05:00");
+  expect(nativeSelect(screen.getByLabelText("Вылет по местному времени"))).toHaveValue("22:00");
+  expect(nativeSelect(screen.getByLabelText("Прилёт по местному времени"))).toHaveValue("05:00");
 });
 
 test("existing hotel keeps unspecified times until the user chooses them", async () => {
@@ -327,8 +328,8 @@ test("existing hotel keeps unspecified times until the user chooses them", async
   const onSubmit = vi.fn();
   render(<ItemForm initial={item} trip={trip} onSubmit={onSubmit} onCancel={() => {}} />);
 
-  expect(screen.getByLabelText("Время заселения")).toHaveValue("");
-  expect(screen.getByLabelText("Время выселения")).toHaveValue("");
+  expect(nativeSelect(screen.getByLabelText("Время заселения"))).toHaveValue("");
+  expect(nativeSelect(screen.getByLabelText("Время выселения"))).toHaveValue("");
   await user.click(screen.getByRole("button", { name: /Сохранить (элемент|перелёт)/ }));
   expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ check_in_time: null, check_out_time: null }), undefined);
 
@@ -389,8 +390,8 @@ test("new hotel suggests times and submits the edited check-in and check-out hou
   const trip = { ...newTrip(), start_date: day.date, end_date: day.date, days: [day], items: [], rates: [] };
   const onSubmit = vi.fn();
   render(<ItemForm initial={item} trip={trip} onSubmit={onSubmit} onCancel={() => {}} />);
-  expect(screen.getByLabelText("Время заселения")).toHaveValue("15:00");
-  expect(screen.getByLabelText("Время выселения")).toHaveValue("11:00");
+  expect(nativeSelect(screen.getByLabelText("Время заселения"))).toHaveValue("15:00");
+  expect(nativeSelect(screen.getByLabelText("Время выселения"))).toHaveValue("11:00");
   await user.clear(screen.getByLabelText("Время заселения"));
   await user.type(screen.getByLabelText("Время заселения"), "14:30");
   await user.clear(screen.getByLabelText("Время выселения"));
@@ -433,15 +434,15 @@ test("grid creation requires category before editing and retains the selected in
   const item = { ...newItem("other", day, "RUB", day.date), start_time: "09:15", end_time: "10:45" };
   render(<ItemForm initial={item} trip={trip} requireTypeChoice onSubmit={onSubmit} onCancel={() => {}} />);
 
-  expect(screen.getByRole("combobox", { name: "Тип события" })).toHaveValue("");
+  expect(nativeSelect(screen.getByRole("combobox", { name: "Тип события" }))).toHaveValue("");
   expect(screen.getByRole("group", { name: "Общие данные" })).toBeDisabled();
   expect(screen.getByRole("button", { name: /Сохранить (элемент|перелёт)/ })).toBeDisabled();
-  await user.selectOptions(screen.getByRole("combobox", { name: "Тип события" }), "flight");
+  await selectBrandOption(user, screen.getByRole("combobox", { name: "Тип события" }), "flight");
   expect(screen.getByLabelText("Название перелёта")).toBeEnabled();
   expect(screen.getByLabelText("Название перелёта")).toHaveFocus();
-  expect(screen.getByLabelText(/Вылет.*местному времени/)).toHaveValue("09:15");
-  expect(screen.getByLabelText(/Прилёт.*местному времени/)).toHaveValue("10:45");
-  expect(screen.getByRole("combobox", { name: "Правило расчёта" })).toHaveValue("per_person");
+  expect(nativeSelect(screen.getByLabelText(/Вылет.*местному времени/))).toHaveValue("09:15");
+  expect(nativeSelect(screen.getByLabelText(/Прилёт.*местному времени/))).toHaveValue("10:45");
+  expect(nativeSelect(screen.getByRole("combobox", { name: "Правило расчёта" }))).toHaveValue("per_person");
   await user.click(screen.getByRole("button", { name: /Сохранить (элемент|перелёт)/ }));
   expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ type: "flight", title: "Перелёт 1", start_time: "09:15", end_time: "10:45" }), undefined);
 });
@@ -453,7 +454,7 @@ test("grid creation switched to hotel clears the hidden generic schedule", async
   const item = { ...newItem("other", day, "RUB", day.date), start_time: "09:15", end_time: "10:45" };
   const onSubmit = vi.fn();
   render(<ItemForm initial={item} trip={trip} requireTypeChoice onSubmit={onSubmit} onCancel={() => {}} />);
-  await user.selectOptions(screen.getByRole("combobox", { name: "Тип события" }), "hotel");
+  await selectBrandOption(user, screen.getByRole("combobox", { name: "Тип события" }), "hotel");
   expect(screen.queryByLabelText(/Начало по местному времени/)).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: /Сохранить (элемент|перелёт)/ }));
   expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
@@ -469,11 +470,11 @@ test("grid creation restores its selected interval after switching away from hot
   const item = { ...newItem("other", days[0], "RUB", days[0].date), start_time: "23:15", end_time: "01:45", end_day_id: days[2].id };
   const onSubmit = vi.fn();
   render(<ItemForm initial={item} trip={trip} requireTypeChoice onSubmit={onSubmit} onCancel={() => {}} />);
-  await user.selectOptions(screen.getByRole("combobox", { name: "Тип события" }), "hotel");
-  await user.selectOptions(screen.getByRole("combobox", { name: "Тип события" }), "flight");
-  expect(screen.getByLabelText("Вылет по местному времени")).toHaveValue("23:15");
-  expect(screen.getByLabelText("Прилёт по местному времени")).toHaveValue("01:45");
-  expect(screen.getByLabelText("Дата прилёта")).toHaveValue(days[2].id);
+  await selectBrandOption(user, screen.getByRole("combobox", { name: "Тип события" }), "hotel");
+  await selectBrandOption(user, screen.getByRole("combobox", { name: "Тип события" }), "flight");
+  expect(nativeSelect(screen.getByLabelText("Вылет по местному времени"))).toHaveValue("23:15");
+  expect(nativeSelect(screen.getByLabelText("Прилёт по местному времени"))).toHaveValue("01:45");
+  expect(nativeSelect(screen.getByLabelText("Дата прилёта"))).toHaveValue(days[2].id);
   await user.click(screen.getByRole("button", { name: /Сохранить (элемент|перелёт)/ }));
   expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
     type: "flight", start_time: "23:15", end_time: "01:45", end_day_id: days[2].id,
@@ -485,8 +486,8 @@ test("hotel uses only check-in and check-out time fields and keeps notes visible
   const day = emptyDay("2026-10-01");
   const trip = { ...newTrip(), start_date: day.date, end_date: day.date, days: [day], items: [], rates: [] };
   render(<ItemForm initial={newItem("hotel", day, "RUB", day.date)} trip={trip} onSubmit={() => {}} onCancel={() => {}} />);
-  expect(screen.getByLabelText("Заезд — дата")).toHaveValue(day.date);
-  expect(screen.getByLabelText("Выезд — дата")).toHaveValue("2026-10-02");
+  expect(nativeSelect(screen.getByLabelText("Заезд — дата"))).toHaveValue(day.date);
+  expect(nativeSelect(screen.getByLabelText("Выезд — дата"))).toHaveValue("2026-10-02");
   expect(screen.getByLabelText("Время заселения")).toBeInTheDocument();
   expect(screen.getByLabelText("Время выселения")).toBeInTheDocument();
   expect(screen.queryByLabelText("Начало по местному времени")).not.toBeInTheDocument();
@@ -521,12 +522,12 @@ test("hotel calculation is unavailable to other types and legacy values require 
 
   const legacy = { ...normal, id: crypto.randomUUID(), calculation_mode: "hotel" as const };
   rerender(<ItemForm key={legacy.id} initial={legacy} trip={trip} onSubmit={onSubmit} onCancel={() => {}} />);
-  expect(screen.getByRole("combobox", { name: "Правило расчёта" })).toHaveValue("hotel");
+  expect(nativeSelect(screen.getByRole("combobox", { name: "Правило расчёта" }))).toHaveValue("hotel");
   expect(screen.queryByLabelText("Заезд — дата")).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: /Сохранить (элемент|перелёт)/ }));
   expect(onSubmit).not.toHaveBeenCalled();
   expect(screen.getByText("Режим «Номер за ночь» доступен только для проживания. Выберите другое правило расчёта.")).toBeInTheDocument();
-  await user.selectOptions(screen.getByRole("combobox", { name: "Правило расчёта" }), "per_person");
+  await selectBrandOption(user, screen.getByRole("combobox", { name: "Правило расчёта" }), "per_person");
   await user.click(screen.getByRole("button", { name: /Сохранить (элемент|перелёт)/ }));
   expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ calculation_mode: "per_person" }), undefined);
 });
@@ -574,7 +575,7 @@ test('choosing excursion under activities opens its editor and saves the activit
   const item = newItem('activity', day, 'RUB', day.date);
   const trip = { ...newTrip(), start_date: day.date, end_date: day.date, days: [day], items: [], rates: [] };
   render(<ItemForm initial={item} trip={trip} onSubmit={onSubmit} onCancel={() => {}} />);
-  await user.selectOptions(screen.getByRole('combobox', { name: 'Подвид' }), 'excursion');
+  await selectBrandOption(user, screen.getByRole('combobox', { name: 'Подвид' }), 'excursion');
   expect(screen.getByRole('group', { name: 'Сводка экскурсии' })).toBeVisible();
   await user.click(screen.getByRole('button', { name: 'Добавить этап' }));
   await user.type(screen.getByLabelText('Название этапа 1'), 'Остров');
@@ -681,7 +682,7 @@ test('stage time accepts minutes and retains an imported seconds value until edi
   render(<ItemForm initial={item} trip={trip} onSubmit={onSubmit} onCancel={() => {}} />);
   await user.click(screen.getByText('Причал'));
   const start = screen.getByLabelText('Начало этапа 1');
-  expect(start).toHaveValue('09:00:15');
+  expect(nativeSelect(start)).toHaveValue('09:00:15');
   await user.type(screen.getByLabelText('Описание этапа 1'), 'Заметка');
   await user.click(screen.getByRole('button', { name: 'Сохранить экскурсию' }));
   expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ stages: [{ ...stage, notes: 'Заметка' }] }), undefined);
@@ -733,8 +734,8 @@ test('excursion selects existing trip places for meeting and ending and preserve
   expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ location: 'Причал', map_place: meeting, map_end_place: ending }), undefined);
   const saved = onSubmit.mock.calls[0][0];
   view.rerender(<ItemForm key="reopened-excursion" initial={saved} trip={{ ...trip, items: [first, second, saved] }} onSubmit={onSubmit} onCancel={() => {}} />);
-  expect(screen.getByRole('combobox', { name: 'Место встречи' })).toHaveValue('Причал');
-  expect(screen.getByRole('combobox', { name: 'Место окончания' })).toHaveValue('Музей');
+  expect(nativeSelect(screen.getByRole('combobox', { name: 'Место встречи' }))).toHaveValue('Причал');
+  expect(nativeSelect(screen.getByRole('combobox', { name: 'Место окончания' }))).toHaveValue('Музей');
 });
 
 test('typing a meeting place saves it without requiring an option selection', async () => {
@@ -806,7 +807,7 @@ test("the flight map link can explicitly reuse a route point without changing ei
   await user.click(screen.getByText("Ссылки и бронирование", { selector: "summary span" }));
   await user.click(screen.getByText("Добавить ссылку на карту"));
   await user.click(screen.getByRole("button", { name: "Использовать ссылку места прибытия" }));
-  expect(screen.getByLabelText("Карта")).toHaveValue(map_end_place.source_url);
+  expect(nativeSelect(screen.getByLabelText("Карта"))).toHaveValue(map_end_place.source_url);
   expect(screen.getAllByRole("link", { name: "Открыть ссылку «Карта»" })).toHaveLength(1);
   expect(screen.getAllByRole("checkbox", { name: "Показывать клиенту" })).toHaveLength(1);
   await user.click(screen.getByRole("checkbox", { name: "Показывать клиенту" }));
@@ -829,8 +830,8 @@ test('flight editor groups secondary details without changing saved hidden value
  expect(onSubmit).toHaveBeenCalledWith(item, undefined);
  await user.click(screen.getByText('Описание и заметки', { selector: 'summary span' }));
  const notes = within(screen.getByRole('group', { name: 'Описание и заметки' }));
- expect(notes.getByLabelText('Описание события')).toHaveValue('Описание');
- expect(notes.getByLabelText('Важная информация для клиента')).toHaveValue('Условия перелёта');
+ expect(nativeSelect(notes.getByLabelText('Описание события'))).toHaveValue('Описание');
+ expect(nativeSelect(notes.getByLabelText('Важная информация для клиента'))).toHaveValue('Условия перелёта');
  const internalNote = notes.getByLabelText('Внутренняя заметка');
  expect(internalNote).toHaveAccessibleDescription('Только команда');
  await user.clear(internalNote);
@@ -900,7 +901,7 @@ test('entering a price after marking a known flight price pending saves the ente
  const trip={...newTrip(),start_date:day.date,end_date:day.date,days:[day],items:[item],rates:[]};
  render(<ItemForm initial={item} trip={trip} onSubmit={onSubmit} onCancel={()=>{}}/>);
  await user.click(screen.getByText('Стоимость', {selector:'summary span'}));
- await user.selectOptions(screen.getByLabelText('Статус стоимости'),'pending');
+ await selectBrandOption(user, screen.getByLabelText('Статус стоимости'), 'pending');
  await user.clear(screen.getByLabelText('Цена билета'));
  await user.type(screen.getByLabelText('Цена билета'),'250');
  await user.click(screen.getByRole('button',{name:/Сохранить (элемент|перелёт)/}));
@@ -913,8 +914,8 @@ test.each([true, false])('toggling unknown price off restores the previous inclu
  const trip={...newTrip(),start_date:day.date,end_date:day.date,days:[day],items:[item],rates:[]};
  render(<ItemForm initial={item} trip={trip} onSubmit={onSubmit} onCancel={()=>{}}/>);
  await user.click(screen.getByText('Стоимость', {selector:'summary span'}));
- await user.selectOptions(screen.getByLabelText('Статус стоимости'),'pending');
- await user.selectOptions(screen.getByLabelText('Статус стоимости'),'known');
+ await selectBrandOption(user, screen.getByLabelText('Статус стоимости'), 'pending');
+ await selectBrandOption(user, screen.getByLabelText('Статус стоимости'), 'known');
  await user.click(screen.getByRole('button',{name:/Сохранить (элемент|перелёт)/}));
  expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({unit_price:'100',price_pending:false,included}),undefined);
 });
@@ -927,7 +928,7 @@ test('flight duration requires both UTC offsets and calculates actual elapsed ti
  const summary=within(screen.getByRole('group',{name:'Сводка перелёта'}));
  expect(summary.getByText(/5 ч 0 мин/)).toBeVisible();
  await user.click(screen.getByText('Часовые пояса'));
- await user.selectOptions(screen.getByLabelText('UTC при прибытии'),'');
+ await selectBrandOption(user, screen.getByLabelText('UTC при прибытии'), '');
  expect(screen.queryByText(/5 ч 0 мин/)).not.toBeInTheDocument();
  expect(screen.getByText(/Укажите оба смещения UTC для расчёта длительности/)).toBeVisible();
 });
@@ -949,7 +950,7 @@ test('entering a price after marking an excluded flight pending keeps it exclude
  const trip={...newTrip(),start_date:day.date,end_date:day.date,days:[day],items:[item],rates:[]};
  render(<ItemForm initial={item} trip={trip} onSubmit={onSubmit} onCancel={()=>{}}/>);
  await user.click(screen.getByText('Стоимость', {selector:'summary span'}));
- await user.selectOptions(screen.getByLabelText('Статус стоимости'),'pending');
+ await selectBrandOption(user, screen.getByLabelText('Статус стоимости'), 'pending');
  await user.clear(screen.getByLabelText('Цена билета'));
  await user.type(screen.getByLabelText('Цена билета'),'250');
  await user.click(screen.getByRole('button',{name:/Сохранить (элемент|перелёт)/}));
@@ -964,7 +965,7 @@ test('editing a resolved pending price does not undo a manual exclusion', async 
  await user.click(screen.getByText('Стоимость', {selector:'summary span'}));
  const price=screen.getByLabelText('Цена билета');
  await user.type(price,'100');
- await user.selectOptions(screen.getByLabelText('Статус стоимости'),'known');
+ await selectBrandOption(user, screen.getByLabelText('Статус стоимости'), 'known');
  expect(screen.getByLabelText('Учитывать в стоимости поездки')).not.toBeChecked();
  await user.type(price,'0');
  await user.click(screen.getByRole('button',{name:/Сохранить (элемент|перелёт)/}));
@@ -976,11 +977,11 @@ test('switching from flight to transport and back preserves flight fields and no
  const item={...newItem('flight',day,'RUB',day.date),departure_country_code:'RU',departure_city:'Москва',arrival_country_code:'JP',arrival_city:'Токио',departure_label:'Шереметьево',start_time:'10:00',end_time:'12:00',internal_note:'Сохранить'};
  const trip={...newTrip(),start_date:day.date,end_date:day.date,days:[day],items:[item],rates:[]};
  render(<ItemForm initial={item} trip={trip} onSubmit={onSubmit} onCancel={()=>{}}/>);
- await user.selectOptions(screen.getByLabelText('Тип события'),'transfer');
+ await selectBrandOption(user, screen.getByLabelText('Тип события'), 'transfer');
  await user.click(within(screen.getByRole('dialog')).getByRole('button',{name:'Изменить тип'}));
- await user.selectOptions(screen.getByLabelText('Тип события'),'flight');
- expect(screen.getByLabelText('Место вылета')).toHaveValue('Шереметьево');
- expect(screen.getByRole('combobox',{name:'Вылет — город'})).toHaveValue('Москва');
+ await selectBrandOption(user, screen.getByLabelText('Тип события'), 'flight');
+ expect(nativeSelect(screen.getByLabelText('Место вылета'))).toHaveValue('Шереметьево');
+ expect(nativeSelect(screen.getByRole('combobox',{name:'Вылет — город'}))).toHaveValue('Москва');
  await user.click(screen.getByRole('button',{name:/Сохранить (элемент|перелёт)/}));
  expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({departure_city:'Москва',arrival_city:'Токио',departure_label:'Шереметьево',start_time:'10:00',end_time:'12:00',internal_note:'Сохранить'}),undefined);
 });
@@ -993,10 +994,10 @@ test.each([
  const trip = { ...newTrip(), participants: 8, start_date: day.date, end_date: day.date, days: [day], items: isNew ? [] : [item], rates: [] };
  render(<ItemForm initial={item} trip={trip} onSubmit={onSubmit} onCancel={() => {}} />);
  await user.click(screen.getByText('Дополнительные действия'));
- await user.selectOptions(screen.getByLabelText('Тип события'), 'transfer');
+ await selectBrandOption(user, screen.getByLabelText('Тип события'), 'transfer');
  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Изменить тип' }));
- await user.selectOptions(screen.getByLabelText('Тип события'), 'flight');
- expect(screen.getByLabelText('Правило расчёта')).toHaveValue(calculation_mode);
+ await selectBrandOption(user, screen.getByLabelText('Тип события'), 'flight');
+ expect(nativeSelect(screen.getByLabelText('Правило расчёта'))).toHaveValue(calculation_mode);
  await user.click(screen.getByRole('button', { name: 'Сохранить перелёт' }));
  expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ calculation_mode, capacity: 7 }), undefined);
  expect(calculateTrip({ ...trip, items: [onSubmit.mock.calls[0][0]] }).items[0].normalized_amount).toBe(calculation_mode === 'fixed' ? '100.00' : '200.00');
@@ -1010,7 +1011,7 @@ test('flight airport controls are collapsed and retain custom minutes', async ()
  const summary=screen.getByText('Время в аэропорту',{selector:'summary span'});
  expect(summary.closest('details')).not.toHaveAttribute('open');
  await user.click(summary);
- expect(screen.getByLabelText('До вылета в аэропорту, минут')).toHaveValue(125);
+ expect(nativeSelect(screen.getByLabelText('До вылета в аэропорту, минут'))).toHaveValue(125);
  await user.click(screen.getByRole('button',{name:'Сохранить перелёт'}));
  expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({airport_before_minutes:125}),undefined);
 });
@@ -1065,12 +1066,12 @@ test('changing a flight category requires confirmation and cancellation preserve
  const item={...newItem('flight',day,'RUB',day.date),departure_label:'Терминал',departure_utc_offset_minutes:180,arrival_utc_offset_minutes:180};
  const trip={...newTrip(),start_date:day.date,end_date:day.date,days:[day],items:[item],rates:[]};
  render(<ItemForm initial={item} trip={trip} onSubmit={()=>{}} onCancel={()=>{}}/>);
- await user.selectOptions(screen.getByLabelText('Тип события'),'hotel');
+ await selectBrandOption(user, screen.getByLabelText('Тип события'), 'hotel');
  expect(screen.getByRole('dialog',{name:'Изменить тип события?'})).toBeVisible();
  await user.click(within(screen.getByRole('dialog')).getByRole('button',{name:'Отмена'}));
- expect(screen.getByLabelText('Тип события')).toHaveValue('flight');
- expect(screen.getByLabelText('Место вылета')).toHaveValue('Терминал');
- expect(screen.getByLabelText('UTC при отправлении')).toHaveValue('180');
+ expect(nativeSelect(screen.getByLabelText('Тип события'))).toHaveValue('flight');
+ expect(nativeSelect(screen.getByLabelText('Место вылета'))).toHaveValue('Терминал');
+ expect(nativeSelect(screen.getByLabelText('UTC при отправлении'))).toHaveValue('180');
 });
 
 test('returning to flight before saving restores incompatible UTC offsets', async () => {
@@ -1078,12 +1079,12 @@ test('returning to flight before saving restores incompatible UTC offsets', asyn
  const item={...newItem('flight',day,'RUB',day.date),departure_utc_offset_minutes:180,arrival_utc_offset_minutes:240,start_time:'09:00',end_time:'12:00'};
  const trip={...newTrip(),start_date:day.date,end_date:day.date,days:[day],items:[item],rates:[]};
  render(<ItemForm initial={item} trip={trip} onSubmit={()=>{}} onCancel={()=>{}}/>);
- await user.selectOptions(screen.getByLabelText('Тип события'),'hotel');
+ await selectBrandOption(user, screen.getByLabelText('Тип события'), 'hotel');
  await user.click(within(screen.getByRole('dialog')).getByRole('button',{name:'Изменить тип'}));
- await user.selectOptions(screen.getByLabelText('Тип события'),'flight');
- expect(screen.getByLabelText('UTC при отправлении')).toHaveValue('180');
- expect(screen.getByLabelText('UTC при прибытии')).toHaveValue('240');
- expect(screen.getByLabelText('Вылет по местному времени')).toHaveValue('09:00');
+ await selectBrandOption(user, screen.getByLabelText('Тип события'), 'flight');
+ expect(nativeSelect(screen.getByLabelText('UTC при отправлении'))).toHaveValue('180');
+ expect(nativeSelect(screen.getByLabelText('UTC при прибытии'))).toHaveValue('240');
+ expect(nativeSelect(screen.getByLabelText('Вылет по местному времени'))).toHaveValue('09:00');
 });
 
 test('hotel dates drive per-person nightly pricing and invalid stays cannot be saved', async () => {
@@ -1091,7 +1092,7 @@ test('hotel dates drive per-person nightly pricing and invalid stays cannot be s
   const trip = { ...newTrip(), participants: 3, start_date: days[0].date, end_date: days[2].date, days, items: [], rates: [] };
   const onSubmit = vi.fn();
   render(<ItemForm initial={newItem('hotel', days[0], 'RUB', days[0].date)} trip={trip} onSubmit={onSubmit} onCancel={() => {}} />);
-  await user.selectOptions(screen.getByLabelText('Правило расчёта'), 'per_person_per_day');
+  await selectBrandOption(user, screen.getByLabelText('Правило расчёта'), 'per_person_per_day');
   fireEvent.change(screen.getByLabelText('Выезд — дата'), { target: { value: '2026-10-03' } });
   fireEvent.change(screen.getByLabelText('Цена за человека за ночь'), { target: { value: '100' } });
   await user.click(screen.getByRole('button', { name: /Сохранить элемент/ }));
@@ -1119,12 +1120,12 @@ test('hotel room count switches between automatic and remembered manual values',
   const trip = { ...newTrip(), participants: 5, start_date: day.date, end_date: day.date, days: [day], items: [], rates: [] }, onSubmit = vi.fn();
   render(<ItemForm initial={newItem('hotel', day, 'RUB', day.date)} trip={trip} onSubmit={onSubmit} onCancel={() => {}} />);
   expect(screen.getByText('Автоматически: 3 номеров')).toBeVisible();
-  await user.selectOptions(screen.getByLabelText('Расчёт числа номеров'), 'manual');
+  await selectBrandOption(user, screen.getByLabelText('Расчёт числа номеров'), 'manual');
   fireEvent.change(screen.getByLabelText('Число номеров вручную'), { target: { value: '4' } });
-  await user.selectOptions(screen.getByLabelText('Расчёт числа номеров'), 'auto');
+  await selectBrandOption(user, screen.getByLabelText('Расчёт числа номеров'), 'auto');
   expect(screen.getByText('Автоматически: 3 номеров')).toBeVisible();
-  await user.selectOptions(screen.getByLabelText('Расчёт числа номеров'), 'manual');
-  expect(screen.getByLabelText('Число номеров вручную')).toHaveValue(4);
+  await selectBrandOption(user, screen.getByLabelText('Расчёт числа номеров'), 'manual');
+  expect(nativeSelect(screen.getByLabelText('Число номеров вручную'))).toHaveValue(4);
   await user.click(screen.getByRole('button', { name: 'Сохранить элемент' }));
   expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ rooms_override: 4 }), undefined);
 });
@@ -1139,9 +1140,9 @@ test('hotel can reuse a trip place and explicitly apply its name', async () => {
   fireEvent.change(title, { target: { value: 'Моё название' } });
   await user.click(screen.getByRole('combobox', { name: 'Объект из поездки' }));
   await user.click(screen.getByRole('option', { name: /Старый отель/ }));
-  expect(title).toHaveValue('Моё название');
+  expect(nativeSelect(title)).toHaveValue('Моё название');
   await user.click(screen.getByRole('button', { name: 'Использовать название объекта' }));
-  expect(title).toHaveValue('Отель Море · номеров: 1 · ночей: 1');
+  expect(nativeSelect(title)).toHaveValue('Отель Море · номеров: 1 · ночей: 1');
   await user.click(screen.getByRole('button', { name: 'Сохранить элемент' }));
   expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ title: 'Отель Море · номеров: 1 · ночей: 1', map_place: place }), undefined);
 });
@@ -1153,7 +1154,7 @@ test('hotel occupancy remains editable for a total stay price and preserves gene
   render(<ItemForm initial={item} trip={trip} onSubmit={onSubmit} onCancel={() => {}} />);
   expect(screen.getByLabelText('Гостей в номере')).toBeVisible();
   expect(screen.getByLabelText('Участники элемента')).toBeVisible();
-  await user.selectOptions(screen.getByLabelText('Расчёт числа номеров'), 'manual');
+  await selectBrandOption(user, screen.getByLabelText('Расчёт числа номеров'), 'manual');
   fireEvent.change(screen.getByLabelText('Число номеров вручную'), { target: { value: '3' } });
   fireEvent.change(screen.getByLabelText('Выезд — дата'), { target: { value: '2026-10-03' } });
   fireEvent.change(screen.getByLabelText('Заезд — дата'), { target: { value: '2026-10-02' } });
@@ -1167,8 +1168,49 @@ test('changing a legacy hotel mode keeps its original option and aligns the pric
   const trip = { ...newTrip(), start_date: days[0].date, end_date: days[1].date, days, items: [item], rates: [] }, onSubmit = vi.fn();
   render(<ItemForm initial={item} trip={trip} onSubmit={onSubmit} onCancel={() => {}} />);
   const mode = screen.getByLabelText('Правило расчёта');
-  await user.selectOptions(mode, 'per_person_per_day');
-  expect(within(mode).getByRole('option', { name: /За всю группу \(сохранённое правило\)/ })).toBeInTheDocument();
+  await selectBrandOption(user, mode, 'per_person_per_day');
+  await user.click(mode);
+  expect(screen.getByRole('option', { name: /За всю группу \(сохранённое правило\)/ })).toBeInTheDocument();
+  await user.keyboard('{Escape}');
   await user.click(screen.getByRole('button', { name: 'Сохранить элемент' }));
   expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ calculation_mode: 'per_person_per_day', day_id: days[1].id, duration_days: 1 }), undefined);
+});
+
+test("compact editor navigation opens the selected section", async () => {
+  const day = emptyDay("2026-10-01");
+  const item = newItem("activity", day, "RUB", day.date);
+  const trip = { ...newTrip(), start_date: day.date, end_date: day.date, days: [day], items: [item], rates: [] };
+  render(<ItemForm initial={item} trip={trip} playgroundCompact onSubmit={vi.fn()} onCancel={() => {}} />);
+  const nav = screen.getByRole("tablist", { name: "Разделы редактора" });
+  await userEvent.click(within(nav).getByRole("tab", { name: "Основное" }));
+  expect(screen.getByLabelText("Название события")).toBeVisible();
+  await userEvent.clear(screen.getByLabelText("Название события"));
+  await userEvent.type(screen.getByLabelText("Название события"), "Тест");
+  await userEvent.click(within(nav).getByRole("tab", { name: "Стоимость" }));
+  expect(screen.getByText("Правило расчёта")).toBeVisible();
+  expect(screen.queryByLabelText("Название события")).not.toBeVisible();
+  await userEvent.click(within(nav).getByRole("tab", { name: "Основное" }));
+  expect(screen.getByLabelText("Название события")).toHaveValue("Тест");
+  await userEvent.keyboard("{ArrowRight}");
+  expect(within(nav).getByRole("tab", { name: "Расписание" })).toHaveAttribute("aria-selected", "true");
+});
+
+test("compact editor reveals the cost tab for a validation issue", async () => {
+  const day = emptyDay("2026-10-01");
+  const item = newItem("activity", day, "RUB", day.date);
+  const trip = { ...newTrip(), start_date: day.date, end_date: day.date, days: [day], items: [item], rates: [] };
+  const issue = { id: "price", code: "price", category: "finance", severity: "warning", title: "Стоимость", message: "Уточните стоимость", path: "/trip/items/0/unit_price" };
+  render(<ValidationIssueContext issue={issue} location={{ section: "cost", field: "unit_price" }} stale={false}><ItemForm initial={item} trip={trip} playgroundCompact onSubmit={vi.fn()} onCancel={() => {}} /></ValidationIssueContext>);
+  await waitFor(() => expect(screen.getByLabelText("Цена на человека")).toHaveFocus());
+  expect(screen.getByLabelText("Цена на человека")).toHaveAccessibleDescription(/Уточните стоимость/);
+});
+
+test("compact tabs show their fields immediately", async () => {
+  const day = emptyDay("2026-10-01");
+  const item = newItem("activity", day, "RUB", day.date);
+  const trip = { ...newTrip(), start_date: day.date, end_date: day.date, days: [day], items: [item], rates: [] };
+  render(<ItemForm initial={item} trip={trip} playgroundCompact onSubmit={vi.fn()} onCancel={() => {}} />);
+  expect(screen.getByLabelText("Название события")).toBeVisible();
+  await userEvent.click(screen.getByRole("tab", { name: "Расписание" }));
+  expect(screen.getByRole("group", { name: "Начало" })).toBeVisible();
 });

@@ -1,3 +1,4 @@
+import { selectBrand } from "./brand-select";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { randomBytes } from "node:crypto";
 import type { TripDocument } from "../src/lib/contracts";
@@ -48,7 +49,7 @@ for (const item of cases) {
     const dialog = page.getByRole("dialog");
     if (!item.expense) {
       await dialog.getByRole("button", { name: "Изменить категорию" }).click();
-      await dialog.getByLabel("Подкатегория").selectOption(item.subtype);
+      await selectBrand(dialog.getByRole("combobox", { name: "Подкатегория", exact: true }), item.subtype);
       await dialog.getByRole("button", { name: "Применить категорию" }).click();
       const start = dialog.locator('input[name="start_time"]');
       if (!await start.isVisible()) await dialog.locator('details[data-editor-section="schedule"] > summary').click();
@@ -58,8 +59,8 @@ for (const item of cases) {
     if (!await dialog.getByLabel("Название события").isVisible()) await dialog.locator("summary").getByText("Маршрут", { exact: true }).click();
     const title = `E2E ${item.type} ${item.subtype}`;
     await dialog.getByLabel("Название события").fill(title);
-    if (!await dialog.getByLabel("Правило расчёта").isVisible()) await dialog.locator("summary").getByText("Стоимость", { exact: true }).click();
-    await dialog.getByLabel("Правило расчёта").selectOption("fixed");
+    if (!await dialog.getByRole("combobox", { name: "Правило расчёта" }).isVisible()) await dialog.locator("summary").getByText("Стоимость", { exact: true }).click();
+    await selectBrand(dialog.getByRole("combobox", { name: "Правило расчёта", exact: true }), "fixed");
     const price = dialog.locator('input[name="unit_price"]');
     await price.fill("123");
     await dialog.getByRole("button", { name: "Сохранить", exact: true }).click();
@@ -70,7 +71,7 @@ for (const item of cases) {
     expect(persisted.items.find(entry => entry.title === title)).toMatchObject({ type: item.type, subtype: item.subtype, unit_price: "123.00", calculation_mode: "fixed" });
     await list.getByRole("button", { name: new RegExp(title) }).click();
     await dialog.getByRole("button", { name: "Изменить категорию" }).click();
-    await expect(dialog.getByLabel("Подкатегория")).toHaveValue(item.subtype);
+    await expect(dialog.getByRole("combobox", { name: "Подкатегория" }).locator("..").locator("select")).toHaveValue(item.subtype);
     await dialog.getByRole("button", { name: "Применить категорию" }).click();
     if (!await dialog.getByLabel("Название события").isVisible()) await dialog.locator("summary").getByText("Маршрут", { exact: true }).click();
     await expect(dialog.getByLabel("Название события")).toHaveValue(title);

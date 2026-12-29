@@ -1,17 +1,22 @@
 import { useMemo } from "react";
+import { BedDouble, BusFront, CarFront, Coffee, Footprints, Landmark, Plane, Plus, Shield, Utensils, ChevronRight } from "lucide-react";
 import type { Calculation, ItemInput, TripInput } from "@/lib/contracts";
 import { minuteOfTime, timeOfMinute } from "@/lib/calendar-interaction";
 import { getDayProgram, reviewTrip } from "@/lib/day-program";
 import { formatDate, formatMoney, itemDisplayLabel } from "@/lib/trip-ui";
 import styles from "./day-view.module.css";
 
-export function DayView({ trip, dayId, calculation, selectedItemId, onOpen, onDetails, onFreeTime, onReorder }: {
+const icons = { flight: Plane, train_bus: BusFront, transfer: CarFront, hotel: BedDouble, excursion: Landmark,
+  activity: Footprints, rental: CarFront, insurance: Shield, meal: Utensils, other: Coffee };
+
+export function DayView({ trip, dayId, calculation, selectedItemId, onOpen, onDetails, onFreeTime, onReorder, onAddEvent }: {
   trip: TripInput;
   dayId: string;
   calculation?: Calculation | null;
   selectedItemId: string | null;
   onOpen: (id: string) => void;
   onDetails: () => void;
+  onAddEvent?: () => void;
   onFreeTime: (start: string, end: string) => void;
   onReorder: (orderedIds: string[]) => void;
 }) {
@@ -45,7 +50,7 @@ export function DayView({ trip, dayId, calculation, selectedItemId, onOpen, onDe
   return <section className={styles.view} aria-label="Программа дня">
     <header className={styles.heading}>
       <div><span>{formatDate(day.date, true)}</span><h2>{day.title || city || "Программа дня"}</h2>{day.title && city && <p>{city}</p>}</div>
-      <div className={styles.actions}>{total && <strong>{formatMoney(total, trip.base_currency)}</strong>}<button type="button" className="secondary-button" onClick={onDetails}>Детали дня</button></div>
+      <div className={styles.actions}>{total && <strong>{formatMoney(total, trip.base_currency)}</strong>}<button type="button" className="secondary-button" onClick={onDetails}>Детали дня</button>{onAddEvent && <button type="button" className={styles.add} onClick={onAddEvent}><Plus size={18} aria-hidden />Добавить событие</button>}</div>
     </header>
     {(day.client_note || day.internal_note) && <div className={styles.notes}>{day.client_note && <p>{day.client_note}</p>}{day.internal_note && <p><strong>Внутренняя заметка · </strong>{day.internal_note}</p>}</div>}
     {warnings.some(warning => warning.code !== "blank_day") && <ul className={styles.warnings}>{warnings.filter(warning => warning.code !== "blank_day").map((warning, index) => <li key={index}>{warning.message}</li>)}</ul>}
@@ -54,6 +59,7 @@ export function DayView({ trip, dayId, calculation, selectedItemId, onOpen, onDe
     <ol className={styles.timeline}>
       {entries.map(entry => {
         const { item } = entry;
+        const Icon = icons[item.type];
         const gap = gaps.get(item.id);
         const price = calculation?.items.find(row => row.id === item.id)?.normalized_amount;
         const order = item.day_id === dayId && item.type !== "hotel" ? peers(item) : [];
@@ -64,14 +70,15 @@ export function DayView({ trip, dayId, calculation, selectedItemId, onOpen, onDe
           : `${formatClock(entry.startTime)}–${formatClock(entry.endTime)}`;
         return <li key={item.id}>
           {gap && <div className={styles.gap}><span>{gap.start}–{gap.end} · свободный промежуток</span><button type="button" className="secondary-button" onClick={() => onFreeTime(gap.start, gap.end)}>Добавить свободное время</button></div>}
-          <div className={styles.entry} data-selected={selectedItemId === item.id}>
+          <div className={styles.entry} data-type={item.type} data-selected={selectedItemId === item.id}>
             <button type="button" className={styles.event} onClick={() => onOpen(item.id)}>
               <span className={styles.time}>{time}{entry.overnight && entry.endDate && <small>{formatDate(entry.endDate)}</small>}</span>
+              <span className={styles.icon}><Icon size={19} aria-hidden /></span>
               <span><strong>{item.title}</strong><small>{itemDisplayLabel(item)}{entry.address && ` · ${entry.address}`}</small>
                 {item.description && <small>{item.description}</small>}
                 {(!entry.startTime || !entry.endTime) && <small className={styles.incomplete}>Уточнить время в форме</small>}
               </span>
-              <span>{item.price_pending ? "Уточнить цену" : price && item.included ? formatMoney(price, trip.base_currency) : "—"}</span>
+              <span>{item.price_pending ? "Уточнить цену" : price && item.included ? formatMoney(price, trip.base_currency) : "—"}</span><ChevronRight aria-hidden size={18} />
             </button>
             {!!item.stages?.length && <ul className={styles.stages}>{item.stages.map(stage => <li key={stage.id}>{stage.start_time?.slice(0, 5)} {stage.title}</li>)}</ul>}
             {order.length > 1 && <div className={styles.reorder}>

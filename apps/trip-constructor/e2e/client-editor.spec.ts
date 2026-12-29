@@ -1,3 +1,5 @@
+import { recordSynthetic } from "./synthetic-fixture";
+import { selectBrand } from "./brand-select";
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import { randomBytes } from "node:crypto";
 import type { TripDocument } from "../src/lib/contracts";
@@ -23,6 +25,7 @@ test.beforeAll(async ({ playwright }) => {
 });
 
 test.afterAll(() => {
+  if (process.env.CONSTRUCTOR_UI_COMPARE_KEEP === "1") return;
   database("import json,sys; from sqlalchemy import select,delete; from app.db import SessionLocal; from app.models import User,Trip,LoginAttempt; p=json.load(sys.stdin); db=SessionLocal(); user=db.scalar(select(User).where(User.login==p['login'])); db.execute(delete(Trip).where(Trip.created_by==user.id)) if user else None; db.delete(user) if user else None; db.execute(delete(LoginAttempt).where(LoginAttempt.login==p['login'])); db.commit(); db.close()", { login });
 });
 
@@ -32,6 +35,7 @@ test("client edits persist and the real preview matches an explicitly published 
   const created = await page.request.post("/api/trips", { headers, data: { ...newTrip(), internal_title: "E2E редакция", start_date: "2028-05-01", end_date: "2028-05-02" } });
   expect(created.ok()).toBe(true);
   const trip = await created.json() as TripDocument;
+  if (process.env.CONSTRUCTOR_UI_COMPARE_KEEP === "1") await recordSynthetic("client-editor.spec.ts", login, trip.id);
   const input = tripInput(trip);
   input.internal_note = "PRIVATE_CLIENT_E2E_TRIP";
   input.days[0].title = "Рабочее название дня";
@@ -41,6 +45,12 @@ test("client edits persist and the real preview matches an explicitly published 
 
   await page.goto(`/admin/trips/${trip.id}?workspace=v2&section=client`);
   const editor = page.getByRole("region", { name: "Клиентская редакция" });
+  await editor.getByText("Настройки страницы", { exact: true }).click();
+  await selectBrand(editor.getByRole("combobox", { name: "Цвет вступления" }), "forest");
+  await expect.poll(async () => {
+    const response = await page.request.get(`/api/trips/${trip.id}`);
+    return response.ok() ? (await response.json() as TripDocument).client_intro_color : null;
+  }, { timeout: 20000 }).toBe("forest");
   await editor.getByLabel("Изменить: Обложка").click();
   const coverEditor = editor.getByLabel("Изменить: Обложка").locator("xpath=..");
   const imageBase64 = await page.evaluate(() => {
@@ -81,7 +91,7 @@ test("client edits persist and the real preview matches an explicitly published 
     return { clientTitle: value.client_title, cover: value.cover_photo_id };
   }, { timeout: 20000 }).toEqual({ clientTitle: "Поездка для клиента", cover: uploadedPhotoId });
   await editor.getByLabel("Изменить: Вступление").click();
-  await editor.getByLabel("Вступление", { exact: true }).fill("Вступление для клиента");
+  await editor.getByLabel("Изменить: Вступление").locator("..").locator("textarea").fill("Вступление для клиента");
   await editor.getByLabel("Изменить: Название дня 1").click();
   await editor.getByLabel("Название дня 1", { exact: true }).fill("Клиентский день");
   await editor.getByLabel("Изменить: Описание события Рабочее название события").click();
@@ -94,10 +104,10 @@ test("client edits persist and the real preview matches an explicitly published 
   await editor.getByLabel("Изменить: Название события Рабочее название события").click();
   await editor.getByLabel("Название события Рабочее название события", { exact: true }).fill("Клиентское событие");
   await editor.getByLabel("Изменить иконку: Рабочее название события").click();
-  await editor.getByRole("combobox", { name: "Иконка", exact: true }).selectOption("camera");
+  await selectBrand(editor.getByRole("combobox", { name: "Иконка", exact: true }), "camera");
   const coverSelect = coverEditor.getByLabel("Обложка", { exact: true });
   if (!await coverSelect.isVisible()) await editor.getByLabel("Изменить: Обложка").click();
-  await coverSelect.selectOption("shanghai-night");
+  await selectBrand(coverSelect, "shanghai-night");
 
   await expect(page.getByTestId("draft-status")).toContainText("На сервере", { timeout: 20000 });
   await expect.poll(async () => {
@@ -114,6 +124,8 @@ test("client edits persist and the real preview matches an explicitly published 
   await page.reload();
   await expect(editor.getByLabel("Изменить: Название дня 1")).toContainText("Клиентский день");
   await expect(editor.getByLabel("Изменить: Описание события Рабочее название события")).toContainText("Клиентское описание события");
+  const showPreview = editor.getByRole("button", { name: "Показать предпросмотр" });
+  if (await showPreview.isVisible()) await showPreview.click();
   const preview = page.frameLocator('iframe[title="Предпросмотр клиентской программы"]');
   await expect(preview.getByRole("heading", { name: "Поездка для клиента" })).toBeVisible();
   await expect(preview.getByRole("heading", { name: "Клиентский день" })).toBeVisible();
@@ -140,17 +152,23 @@ test("client edits persist and the real preview matches an explicitly published 
   const anonymous = await browser.newContext({ baseURL: requirePlaywrightBaseURL(process.env.PLAYWRIGHT_BASE_URL) });
   try {
     const reader = await anonymous.newPage();
+    const forbiddenTrip = await reader.request.get(`/api/trips/${trip.id}`);
+    expect([401, 403, 404]).toContain(forbiddenTrip.status());
+    await reader.goto(`/admin/trips/${trip.id}`);
+    await expect(reader).toHaveURL(/\/admin\/login(?:\?|$)/);
+    expect(await reader.content()).not.toContain("PRIVATE_CLIENT_E2E_TRIP");
     const forbiddenPreview = await reader.request.get(`/api/trips/${trip.id}/public-preview?expected_version=${stored.version}`);
     expect([401, 403, 404]).toContain(forbiddenPreview.status());
     const privatePage = await reader.goto(`/trip/preview/${trip.id}?expected_version=${stored.version}`);
     expect(privatePage?.status()).toBe(404);
-    await reader.goto(url);
+    await reader.goto(url).catch(() => { throw new Error("Не удалось открыть опубликованную программу."); });
     await expect(reader.getByRole("heading", { name: "Поездка для клиента" })).toBeVisible();
     await expect(reader.getByRole("heading", { name: "Клиентский день" })).toBeVisible();
     await reader.getByRole("button", { name: "Практический план", exact: true }).click();
     await expect(reader.getByText("Клиентское описание события")).toBeVisible();
     const publicPath = new URL(`/api/public/trips/${new URL(url).pathname.split("/").pop()}`, url).href;
-    const publicResponse = await reader.request.get(publicPath);
+    const publicGet = async (path: string) => reader.request.get(path).catch(() => { throw new Error("Не удалось получить опубликованную программу."); });
+    const publicResponse = await publicGet(publicPath);
     expect(publicResponse.ok()).toBe(true);
     const published = await publicResponse.json();
     expect(published.client_title).toBe(previewData.client_title);
@@ -162,7 +180,7 @@ test("client edits persist and the real preview matches an explicitly published 
       expect(await reader.content()).not.toContain(secret);
     }
 
-    const intro = editor.getByRole("textbox", { name: "Вступление", exact: true });
+    const intro = editor.getByLabel("Изменить: Вступление").locator("..").locator("textarea");
     if (!await intro.isVisible()) await editor.getByLabel("Изменить: Вступление").click();
     await intro.fill("Изменённое вступление");
     await expect.poll(async () => {
@@ -175,13 +193,23 @@ test("client edits persist and the real preview matches an explicitly published 
     await expect(reader.getByText("Вступление для клиента")).toBeVisible();
     await expect(preview.getByText("Изменённое вступление")).toBeVisible();
     await page.getByRole("button", { name: "Обновить публикацию" }).click();
-    await expect(address).toHaveValue(url);
+    expect((await address.inputValue()) === url).toBe(true);
     await expect.poll(async () => {
-      const response = await reader.request.get(publicPath);
+      const response = await publicGet(publicPath);
       return response.ok() ? (await response.json()).client_note : "";
     }, { timeout: 20000 }).toBe("Изменённое вступление");
     const latestPreview = await page.request.get(`/api/trips/${trip.id}/public-preview?expected_version=${stored.version}`);
     expect(latestPreview.ok()).toBe(true);
     expect((await latestPreview.json()).client_note).toBe("Изменённое вступление");
+    await page.getByRole("button", { name: "Заменить ссылку" }).click();
+    await page.getByRole("button", { name: "Заменить", exact: true }).click();
+    await expect.poll(async () => { const next = await address.inputValue(); return !!next && next !== url; }, { timeout: 20000 }).toBe(true);
+    const rotated = await address.inputValue();
+    const rotatedPath = new URL(`/api/public/trips/${new URL(rotated).pathname.split("/").pop()}`, rotated).href;
+    expect((await publicGet(publicPath)).status()).toBe(404);
+    expect((await publicGet(rotatedPath)).ok()).toBe(true);
+    await page.getByRole("button", { name: "Отключить ссылку" }).click();
+    await page.getByRole("button", { name: "Отключить", exact: true }).click();
+    await expect.poll(async () => (await publicGet(rotatedPath)).status(), { timeout: 20000 }).toBe(404);
   } finally { await anonymous.close(); }
 });

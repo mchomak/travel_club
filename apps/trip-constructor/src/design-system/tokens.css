@@ -1,15 +1,78 @@
 @theme inline {
-  --color-surface: #f6f5ef;
-  --color-paper: #fffefa;
-  --color-ink: #29352f;
-  --color-muted: #5d6861;
-  --color-line: #dce0d7;
-  --color-accent: #225740;
+  --color-surface: var(--constructor-theme-surface, #f6f5f0);
+  --color-paper: var(--constructor-theme-surface, #fffdf8);
+  --color-ink: var(--constructor-theme-ink, #172f50);
+  --color-muted: var(--constructor-theme-accent, #59645f);
+  --color-line: var(--constructor-theme-line, #dfdfd8);
+  --color-accent: var(--constructor-theme-accent, #244e41);
   --font-sans: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
 }
 
 :root {
   color-scheme: light;
+  --constructor-warning-surface: #fff2d9;
+  --constructor-warning-ink: #735017;
   --danger: #a3352e;
-  --soft-green: #e9f0e8;
+  --soft-green: var(--constructor-theme-surface, #e9f0e8);
+  --constructor-nav: var(--constructor-theme-surface, #e8ebe3);
+  --constructor-surface-plain: var(--constructor-theme-surface, #fff);
+  /* Optional theme overrides: set --constructor-theme-ink, -accent, -line and
+     -surface here to recolour shared tones. Unset overrides retain the exact
+     approved palette. Data/category colours remain independent. */
+  --constructor-ink-01: var(--constructor-theme-ink, #203b3a);
+  --constructor-shadow-01: #203b3a22;
+  --constructor-ink-02: var(--constructor-theme-ink, #225740);
+  --constructor-shadow-02: #253c3018;
+  --constructor-data-01: #315678;
+  --constructor-data-02: #355743;
+  --constructor-accent-01: var(--constructor-theme-accent, #357259);
+  --constructor-accent-02: var(--constructor-theme-accent, #3c6954);
+  --constructor-data-03: #44341b;
+  --constructor-data-04: #479cb1;
+  --constructor-accent-03: var(--constructor-theme-accent, #4c7663);
+  --constructor-accent-04: var(--constructor-theme-accent, #536b64);
+  --constructor-accent-05: var(--constructor-theme-accent, #59656a);
+  --constructor-accent-06: var(--constructor-theme-accent, #61776c);
+  --constructor-accent-07: var(--constructor-theme-accent, #64748b);
+  --constructor-accent-08: var(--constructor-theme-accent, #678073);
+  --constructor-data-05: #704e72;
+  --constructor-accent-09: var(--constructor-theme-accent, #718078);
+  --constructor-data-06: #76572a;
+  --constructor-accent-10: var(--constructor-theme-accent, #789388);
+  --constructor-accent-11: var(--constructor-theme-accent, #789a8b);
+  --constructor-accent-12: var(--constructor-theme-accent, #82a28d);
+  --constructor-accent-13: var(--constructor-theme-accent, #8da499);
+  --constructor-line-01: var(--constructor-theme-line, #b8c5c1);
+  --constructor-line-02: var(--constructor-theme-line, #b8cabb);
+  --constructor-line-03: var(--constructor-theme-line, #b9c9be);
+  --constructor-line-04: var(--constructor-theme-line, #b9cdc0);
+  --constructor-line-05: var(--constructor-theme-line, #c5d5ca);
+  --constructor-data-07: #d1972a;
+  --constructor-line-06: var(--constructor-theme-line, #dce5de);
+  --constructor-surface-01: var(--constructor-theme-surface, #dcece1);
+  --constructor-surface-02: var(--constructor-theme-surface, #dfe8e3);
+  --constructor-data-08: #e0ebf6;
+  --constructor-surface-03: var(--constructor-theme-surface, #e2e8f0);
+  --constructor-surface-04: var(--constructor-theme-surface, #e3ebe6);
+  --constructor-surface-05: var(--constructor-theme-surface, #e4eee7);
+  --constructor-data-09: #e6efe6;
+  --constructor-surface-06: var(--constructor-theme-surface, #e8f1eb);
+  --constructor-surface-07: var(--constructor-theme-surface, #e9eeea);
+  --constructor-surface-08: var(--constructor-theme-surface, #edf2eb);
+  --constructor-surface-09: var(--constructor-theme-surface, #edf3ed);
+  --constructor-data-10: #f1f3eb;
+  --constructor-surface-10: var(--constructor-theme-surface, #f2f5ee);
+  --constructor-data-11: #f3e8f4;
+  --constructor-surface-11: var(--constructor-theme-surface, #f4f7f4);
+  --constructor-surface-12: var(--constructor-theme-surface, #f5f3e7);
+  --constructor-surface-13: var(--constructor-theme-surface, #f5f7f2);
+  --constructor-surface-14: var(--constructor-theme-surface, #f5f8f7);
+  --constructor-data-12: #f6ebd6;
+  --constructor-surface-15: var(--constructor-theme-surface, #faf6ed);
+  --constructor-surface-16: var(--constructor-theme-surface, #fff);
+  --constructor-data-13: #fff0bd;
+  --constructor-shadow-navy: rgb(23 47 80 / .15);
+  --constructor-shadow-panel: rgb(22 37 29 / .08);
+  --constructor-shadow-subtle: rgb(29 55 43 / .04);
+  --constructor-shadow-popover: rgb(24 43 34 / .18);
 }

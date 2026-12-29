@@ -1,3 +1,5 @@
+import { selectBrand } from "./brand-select";
+import { recordSynthetic } from "./synthetic-fixture";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
@@ -28,18 +30,12 @@ test.beforeEach(async ({ playwright }) => {
   }
 });
 test.afterEach(() => {
+  if (process.env.CONSTRUCTOR_UI_COMPARE_KEEP === "1") return;
   // Each test owns a fresh random fixture identity and only its trips are removed.
   database("import json,sys; from sqlalchemy import select,delete; from app.db import SessionLocal; from app.models import User,Trip,LoginAttempt; p=json.load(sys.stdin); db=SessionLocal(); user=db.scalar(select(User).where(User.login==p['login'])); db.execute(delete(Trip).where(Trip.created_by==user.id)) if user else None; db.delete(user) if user else None; db.execute(delete(LoginAttempt).where(LoginAttempt.login==p['login'])); db.commit(); db.close()", { login });
 });
 async function saved(page: Page) {
-  await expect.poll(async () => {
-    const status = await page.locator(".save-status").textContent();
-    if (status === "Не удалось сохранить") {
-      const alerts = await page.getByRole("alert").allTextContents();
-      return `${status}: ${alerts.join(" | ")}`;
-    }
-    return status;
-  }, { timeout: 15000 }).toBe("Сохранено");
+  await expect(page.getByTestId("draft-status")).toContainText("На сервере", { timeout: 15000 });
 }
 async function unloadWouldWarn(page: Page) {
   return page.evaluate(() => {
@@ -52,7 +48,9 @@ async function fixtureTrip(page: Page) {
   await page.context().addCookies(authCookies);
   const response = await page.request.post("/api/trips", { headers: apiHeaders, data: { ...newTrip(), internal_title: "Проверка сохранения", start_date: "2026-10-01", end_date: "2026-10-05" } });
   expect(response.ok()).toBe(true);
-  return await response.json() as TripDocument;
+  const trip = await response.json() as TripDocument;
+  if (process.env.CONSTRUCTOR_UI_COMPARE_KEEP === "1") await recordSynthetic("constructor.spec.ts", login, trip.id);
+  return trip;
 }
 async function updateFixture(page: Page, trip: TripDocument) {
   const response = await page.request.put(`/api/trips/${trip.id}`, { headers: apiHeaders, data: { ...tripInput(trip), version: trip.version } });
@@ -75,10 +73,11 @@ test("v2 program move keeps an overnight event and a stay after an offline edit 
   const seeded = await updateFixture(page, { ...trip, items: [
     ...[event, hotel].map(item => ({ ...item, original_amount: "0", normalized_amount: "0", rate_used: "1" })),
   ] });
-  await page.goto(`/admin/trips/${trip.id}?workspace=v2&section=calendar`);
+  await page.goto(`/admin/trips/${trip.id}?section=calendar`);
   await expect(page.getByRole("region", { name: "Календарь поездки" })).toBeVisible();
   await context.setOffline(true);
   try {
+    await page.getByRole("button", { name: "Команды поездки" }).click();
     await page.getByRole("button", { name: "Даты поездки", exact: true }).click();
     const panel = page.getByRole("dialog", { name: "Даты поездки" });
     await panel.getByRole("radio", { name: "Перенести программу" }).check();
@@ -114,7 +113,7 @@ test.describe("v2 tablet calendar and day", () => {
       original_amount: "0", normalized_amount: "0", rate_used: "1",
     };
     await updateFixture(page, { ...trip, items: [item] });
-    await page.goto(`/admin/trips/${trip.id}?workspace=v2`);
+    await page.goto(`/admin/trips/${trip.id}`);
     const card = page.getByRole("button", { name: /Открыть.*Событие для переноса/ });
     const scroller = page.locator(".trip-calendar-scroll");
     const cdp = await context.newCDPSession(page);
@@ -167,19 +166,20 @@ test.describe("v2 tablet calendar and day", () => {
     const visual = process.env.CONSTRUCTOR_STAGE04_VISUAL;
     const capture = (name: string) => visual === "1" || visual === name
       ? page.screenshot({ path: testInfo.outputPath(`${name}.png`), animations: "disabled" }) : Promise.resolve();
-    await page.goto(`/admin/trips/${trip.id}?workspace=v2&section=calendar`);
+    await page.goto(`/admin/trips/${trip.id}?section=calendar`);
     const calendar = page.getByRole("region", { name: "Календарь поездки" });
-    const scale = calendar.getByLabel("Масштаб календаря");
-    await scale.selectOption("7");
+    const scale = calendar.getByRole("combobox", { name: "Масштаб календаря" });
+    await selectBrand(scale, "7");
     await expect(calendar.getByRole("button", { name: "Следующие дни" })).toBeEnabled();
     expect(await calendar.locator(".trip-calendar-scroll").evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
     await capture("week");
     for (let pageIndex = 0; pageIndex < 4; pageIndex++) await calendar.getByRole("button", { name: "Следующие дни" }).click();
     await expect(calendar.locator(".trip-calendar-day-heading").last()).toContainText("30");
     await expect(calendar.getByRole("button", { name: "Следующие дни" })).toBeDisabled();
-    await scale.selectOption("trip");
+    await selectBrand(scale, "trip");
     await expect(calendar.getByRole("heading", { name: /Неделя 5/ })).toHaveCount(1);
     await capture("all");
+    await calendar.getByLabel("Настройки календаря").click();
     await calendar.getByLabel("Перейти к дате").fill(last.date);
     await page.getByRole("navigation", { name: "Разделы поездки" }).getByRole("button", { name: "День", exact: true }).click();
     const program = page.getByRole("region", { name: "Программа дня" });
@@ -192,6 +192,7 @@ test.describe("v2 tablet calendar and day", () => {
     await page.setViewportSize({ width: 820, height: 1180 });
     await capture("item-panel");
     await itemPanel.getByRole("button", { name: "Закрыть", exact: true }).click();
+    await page.getByRole("button", { name: "Команды поездки" }).click();
     await page.getByRole("button", { name: "Даты поездки", exact: true }).click();
     const datePanel = page.getByRole("dialog", { name: "Даты поездки" });
     await datePanel.getByLabel("Окончание поездки").fill("2026-10-04");
@@ -200,6 +201,7 @@ test.describe("v2 tablet calendar and day", () => {
     await expect(apply).toBeDisabled();
     await datePanel.getByRole("button", { name: "Отмена", exact: true }).click();
     await expect(heading).toBeVisible();
+    await page.getByRole("button", { name: "Команды поездки" }).click();
     await page.getByRole("button", { name: "Даты поездки", exact: true }).click();
     await datePanel.getByLabel("Окончание поездки").fill("2026-10-04");
     await datePanel.getByRole("checkbox", { name: "Подтверждаю удаление" }).check();
@@ -215,11 +217,12 @@ test.describe("v2 tablet calendar and day", () => {
 
 test("v2 workspace keeps navigation and applied settings through reload", async ({ page }) => {
   const trip = await fixtureTrip(page);
-  await page.goto(`/admin/trips/${trip.id}?workspace=v2&section=calendar`);
+  await page.goto(`/admin/trips/${trip.id}?section=calendar`);
   const nav = page.getByRole("navigation", { name: "Разделы поездки" });
   await expect(nav.getByRole("button", { name: "Календарь" })).toHaveAttribute("aria-pressed", "true");
   await nav.getByRole("button", { name: "День", exact: true }).click();
   await expect(page.getByRole("navigation", { name: "Дни поездки" })).toBeVisible();
+  await page.getByRole("button", { name: "Команды поездки" }).click();
   await page.getByRole("button", { name: "Настройки", exact: true }).click();
   const settings = page.getByRole("dialog", { name: "Параметры поездки" });
   await settings.getByLabel("Название поездки").fill("Синтетический маршрут v2");
@@ -238,9 +241,10 @@ test("v2 workspace keeps navigation and applied settings through reload", async 
 
 test("v2 Back and Forward retain an unfinished form without altering browser history", async ({ page }) => {
   const trip = await fixtureTrip(page);
-  await page.goto(`/admin/trips/${trip.id}?workspace=v2&section=calendar`);
+  await page.goto(`/admin/trips/${trip.id}?section=calendar`);
   const nav = page.getByRole("navigation", { name: "Разделы поездки" });
   await nav.getByRole("button", { name: "День", exact: true }).click();
+  await page.getByRole("button", { name: "Команды поездки" }).click();
   await page.getByRole("button", { name: "Настройки", exact: true }).click();
   const settings = page.getByRole("dialog", { name: "Параметры поездки" });
   await settings.getByLabel("Название поездки").fill("Незавершённое название");
@@ -255,9 +259,10 @@ test("v2 Back and Forward retain an unfinished form without altering browser his
 });
 
 test("v2 restores an unfinished form after browser Back and reopening the trip", async ({ page }) => {
-  await fixtureTrip(page);
+  const trip = await fixtureTrip(page);
   await page.goto("/admin/trips");
-  await page.getByRole("link", { name: "Проверка сохранения" }).click();
+  await page.locator(`article.trip-row a[href="/admin/trips/${trip.id}"]`).click();
+  await page.getByRole("button", { name: "Команды поездки" }).click();
   await page.getByRole("button", { name: "Настройки", exact: true }).click();
   const settings = page.getByRole("dialog", { name: "Параметры поездки" });
   await settings.getByLabel("Название поездки").fill("Незавершённое название");
@@ -265,7 +270,7 @@ test("v2 restores an unfinished form after browser Back and reopening the trip",
 
   await page.goBack();
   await expect(page).toHaveURL(/\/admin\/trips$/);
-  await page.locator("article.trip-row").getByRole("link", { name: "Проверка сохранения" }).click();
+  await page.locator(`article.trip-row a[href="/admin/trips/${trip.id}"]`).click();
   await page.getByRole("button", { name: "Восстановить форму" }).click();
   await expect(page.getByRole("dialog", { name: "Параметры поездки" }).getByLabel("Название поездки"))
     .toHaveValue("Незавершённое название");
@@ -277,9 +282,10 @@ test("v2 keeps an unsaved form in memory and warns on unload when local storage 
   });
   const trip = await fixtureTrip(page);
   await page.goto("/admin/trips");
-  await page.locator("article.trip-row").getByRole("link", { name: "Проверка сохранения" }).click();
+  await page.locator(`article.trip-row a[href="/admin/trips/${trip.id}"]`).click();
   const nav = page.getByRole("navigation", { name: "Разделы поездки" });
   await nav.getByRole("button", { name: "День", exact: true }).click();
+  await page.getByRole("button", { name: "Команды поездки" }).click();
   await page.getByRole("button", { name: "Настройки", exact: true }).click();
   const settings = page.getByRole("dialog", { name: "Параметры поездки" });
   await settings.getByLabel("Название поездки").fill("Форма без локальной записи");
@@ -289,8 +295,8 @@ test("v2 keeps an unsaved form in memory and warns on unload when local storage 
   await page.goBack();
   await expect(page).toHaveURL(/\/admin\/trips$/);
   expect(await unloadWouldWarn(page)).toBe(true);
-  await page.locator("article.trip-row").getByRole("link", { name: "Проверка сохранения" }).click();
-  await expect(page).toHaveURL(new RegExp(`/admin/trips/${trip.id}\\?workspace=v2`));
+  await page.locator(`article.trip-row a[href="/admin/trips/${trip.id}"]`).click();
+  await expect(page).toHaveURL(new RegExp(`/admin/trips/${trip.id}$`));
   await page.getByRole("button", { name: "Восстановить форму" }).click();
   await expect(page.getByRole("dialog", { name: "Параметры поездки" }).getByLabel("Название поездки")).toHaveValue("Форма без локальной записи");
 });
@@ -308,9 +314,10 @@ test("v2 waits for a delayed local form write before applying Back", async ({ pa
     });
   });
   const trip = await fixtureTrip(page);
-  await page.goto(`/admin/trips/${trip.id}?workspace=v2&section=calendar`);
+  await page.goto(`/admin/trips/${trip.id}?section=calendar`);
   const nav = page.getByRole("navigation", { name: "Разделы поездки" });
   await nav.getByRole("button", { name: "День", exact: true }).click();
+  await page.getByRole("button", { name: "Команды поездки" }).click();
   await page.getByRole("button", { name: "Настройки", exact: true }).click();
   const settings = page.getByRole("dialog", { name: "Параметры поездки" });
   await page.evaluate(() => { (window as Window & { delayDraftWrites?: boolean }).delayDraftWrites = true; });
@@ -348,10 +355,10 @@ test("a client sees only published updates until their link is replaced or disab
   const item = { ...newItem("activity", trip.days[0], "RUB", trip.start_date), title: "Прогулка", start_time: "10:00", end_time: "11:00", unit_price: "91723", internal_note: "PRIVATE_E2E_ITEM" };
   const hotel = { ...newItem("hotel", trip.days[0], "RUB", trip.start_date), title: "Отель А", check_in_time: "15:00", check_out_time: "11:00" };
   const initial = await updateFixture(page, { ...trip, client_title: firstTitle, internal_note: "PRIVATE_E2E_NOTES", cover_photo_id: photoA, days: trip.days.map((day, index) => index ? day : { ...day, photo_id: photoA }), items: [item, hotel].map(value => ({ ...value, original_amount: "0", normalized_amount: "0", rate_used: "1" })) });
-  await page.goto(`/admin/trips/${trip.id}`);
-  await page.getByRole("button", { name: "Клиентский вид" }).click();
+  await page.goto(`/admin/trips/${trip.id}?section=client`);
   await page.getByRole("button", { name: "Опубликовать" }).click();
   const address = page.getByLabel("Ссылка для клиента", { exact: true });
+  await expect(address).not.toHaveValue("");
   const original = await address.inputValue();
   await page.reload();
   await expect(address).toHaveValue(original);
@@ -450,40 +457,55 @@ test("calendar creates a timed event and closes its editor by clicking outside",
   await page.goto(`/admin/trips/${trip.id}`);
   await page.locator(".trip-calendar-scroll").evaluate(element => element.scrollIntoView({ block: "start" }));
   const firstDay = page.locator(".trip-calendar-day").first();
+  await page.locator(".trip-calendar-scroll").evaluate(element => { element.scrollTop = 7 * (element.querySelector<HTMLElement>(".trip-calendar-day")!.offsetHeight / 24); });
   const box = await firstDay.boundingBox();
   expect(box).not.toBeNull();
   const x = box!.x + Math.min(box!.width / 2, 35);
   const hourHeight = box!.height / 24;
-  // Drag across the quarter-hour cells from 01:00 through 01:45.
-  await page.mouse.move(x, box!.y + hourHeight * 1.125);
+  // Drag across the quarter-hour cells from 09:00 through 09:45.
+  await page.mouse.move(x, box!.y + hourHeight * 9.125);
   await page.mouse.down();
-  await page.mouse.move(x, box!.y + hourHeight * 1.875, { steps: 6 });
+  await page.mouse.move(x, box!.y + hourHeight * 9.875, { steps: 6 });
   await page.mouse.up();
 
   const panel = page.getByRole("dialog");
-  await expect(panel.getByLabel("Тип события")).toHaveValue("");
+  await expect(panel.getByRole("combobox", { name: "Тип события" }).locator("..").locator("select")).toHaveValue("");
   await expect(panel.getByRole("button", { name: "Сохранить", exact: true })).toBeDisabled();
-  await panel.getByLabel("Тип события").selectOption("flight");
-  await expect(panel.getByLabel("Местное время").first()).toHaveValue("01:00");
-  await expect(panel.getByLabel("Местное время").last()).toHaveValue("02:00");
+  await selectBrand(panel.getByRole("combobox", { name: "Тип события", exact: true }), "flight");
+  await selectBrand(panel.getByRole("combobox", { name: "Подкатегория", exact: true }), "none");
+  await expect(panel.getByLabel("Местное время").first()).toHaveValue("09:00");
+  await expect(panel.getByLabel("Местное время").last()).toHaveValue("10:00");
   await panel.getByLabel("Название события").fill("Рейс из календаря");
+  await panel.getByRole("tab", { name: "Описание" }).click();
   await panel.getByText("Описание для клиента", { exact: true }).click();
   await panel.getByLabel("Описание события").fill("Вылет утром");
+  await panel.getByRole("tab", { name: "Основное" }).click();
   await panel.getByText("Билеты и ссылки", { exact: true }).click();
   await panel.getByText("Добавить ссылку", { exact: true }).click();
   await panel.getByRole("button", { name: "Добавить: Сайт авиакомпании" }).click();
   await panel.getByRole("textbox", { name: "Сайт авиакомпании", exact: true }).fill("https://example.com/ticket");
+  await panel.getByRole("tab", { name: "Стоимость" }).click();
   await panel.getByLabel("Цена билета").fill("100");
   await panel.getByRole("button", { name: "Сохранить", exact: true }).click();
   await saved(page);
   await expect(page.getByRole("dialog")).toHaveCount(0);
   const persisted = await (await page.request.get(`/api/trips/${trip.id}`)).json() as TripDocument;
   expect(persisted.items.find(item => item.title === "Рейс из календаря")).toMatchObject({
-    type: "flight", start_time: "01:00:00", end_time: "02:00:00",
+    type: "flight", start_time: "09:00:00", end_time: "10:00:00",
     description: "Вылет утром", external_url: "https://example.com/ticket",
   });
 
-  const event = page.getByRole("button", { name: /Открыть перелёт Рейс из календаря/ });
+  // V2 permits moving simple events by drag; flights are edited through their form.
+  await page.getByRole("navigation", { name: "Разделы поездки" }).getByRole("button", { name: "День", exact: true }).click();
+  await page.getByRole("region", { name: "Добавить в маршрут" }).getByRole("button", { name: "Впечатления" }).click();
+  await panel.getByLabel("Название события").fill("Событие для переноса");
+  await panel.getByRole("tab", { name: "Расписание" }).click();
+  await panel.getByLabel("Местное время").first().fill("11:00");
+  await panel.getByLabel("Местное время").last().fill("12:00");
+  await panel.getByRole("button", { name: "Сохранить", exact: true }).click();
+  await saved(page);
+  await page.getByRole("navigation", { name: "Разделы поездки" }).getByRole("button", { name: "Календарь", exact: true }).click();
+  const event = page.getByRole("button", { name: /Открыть.*Событие для переноса/ });
   await event.scrollIntoViewIfNeeded();
   const eventBox = await event.boundingBox();
   expect(eventBox).not.toBeNull();
@@ -494,8 +516,8 @@ test("calendar creates a timed event and closes its editor by clicking outside",
   await page.mouse.up();
   await expect.poll(async () => {
     const current = await (await page.request.get(`/api/trips/${trip.id}`)).json() as TripDocument;
-    return current.items.find(item => item.title === "Рейс из календаря")?.start_time;
-  }).toBe("03:00:00");
+    return current.items.find(item => item.title === "Событие для переноса")?.start_time;
+  }).toBe("13:00:00");
 
   await page.getByRole("button", { name: /Открыть перелёт Рейс из календаря/ }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
@@ -514,7 +536,7 @@ test("airport blocks keep a changed boundary after reload, follow the flight, an
   const calendar = page.getByRole("region", { name: "Календарь поездки" });
   const firstDay = calendar.locator('.trip-calendar-day[data-date="2026-10-01"]');
   const thirdDay = calendar.locator('.trip-calendar-day[data-date="2026-10-03"]');
-  const originalCost = await page.locator(".finance-total").textContent();
+  const originalCost = trip.calculation.cost_total;
   await expect(firstDay.getByRole("button", { name: /Настроить приезд в аэропорт/ })).toContainText("22:00–24:00");
   await firstDay.getByRole("button", { name: /Настроить приезд в аэропорт/ }).click();
   const panel = page.getByRole("dialog");
@@ -523,14 +545,14 @@ test("airport blocks keep a changed boundary after reload, follow the flight, an
   await panel.getByRole("button", { name: "Сохранить время" }).click();
   await expect(panel).toHaveCount(0);
   await expect.poll(async () => (await (await page.request.get(`/api/trips/${trip.id}`)).json() as TripDocument).items[0].airport_before_minutes).toBe(90);
-  expect(await page.locator(".finance-total").textContent()).toBe(originalCost);
+  expect((await (await page.request.get(`/api/trips/${trip.id}`)).json() as TripDocument).calculation.cost_total).toBe(originalCost);
 
   await page.reload();
   await expect(firstDay.getByRole("button", { name: /Настроить приезд в аэропорт/ })).toContainText("23:30–24:00");
   await calendar.getByRole("button", { name: /Открыть перелёт Рейс с пересадкой/ }).click();
   await panel.locator("summary").getByText("Расписание", { exact: true }).click();
   await expect(panel.getByLabel("До вылета в аэропорту, минут")).toHaveValue("90");
-  await panel.getByLabel("Дата начала").selectOption(trip.days[2].id);
+  await selectBrand(panel.getByRole("combobox", { name: "Дата начала", exact: true }), trip.days[2].id);
   await panel.getByLabel("Местное время").first().fill("02:00");
   await panel.getByLabel("Местное время").last().fill("04:00");
   await panel.getByRole("button", { name: "Сохранить", exact: true }).click();
@@ -544,10 +566,9 @@ test("airport blocks keep a changed boundary after reload, follow the flight, an
   await expect(panel).toHaveCount(0);
   await expect(thirdDay.getByRole("button", { name: /Настроить выход из аэропорта/ })).toHaveCount(0);
   await expect.poll(async () => (await (await page.request.get(`/api/trips/${trip.id}`)).json() as TripDocument).items[0].airport_after_minutes).toBe(0);
-  expect(await page.locator(".finance-total").textContent()).toBe(originalCost);
+  expect((await (await page.request.get(`/api/trips/${trip.id}`)).json() as TripDocument).calculation.cost_total).toBe(originalCost);
 
   await thirdDay.getByRole("button", { name: /Открыть перелёт Рейс с пересадкой/ }).click();
-  await panel.getByLabel("Дополнительные действия").click();
   await panel.getByRole("button", { name: "Удалить элемент" }).click();
   await page.getByRole("dialog", { name: "Удалить элемент?" }).getByRole("button", { name: "Удалить элемент" }).click();
   await expect.poll(async () => (await (await page.request.get(`/api/trips/${trip.id}`)).json() as TripDocument).items.length).toBe(0);
@@ -563,49 +584,51 @@ test("multi-day cost remains single in the trip total after reopen and participa
   expect(response.ok()).toBe(true);
   trip = await response.json() as TripDocument;
   expect(trip.calculation.cost_total).toBe("30.00");
-  await page.goto(`/admin/trips/${trip.id}`);
-  await expect(page.locator(".finance-total")).toHaveText("30,00 RUB");
+  await page.goto(`/admin/trips/${trip.id}?section=budget`);
+  const total = page.getByText("Себестоимость группы", { exact: true }).locator("..").locator("strong");
+  await expect(total).toHaveText("30,00 RUB");
   await expect(page.getByRole("region", { name: "Дополнительные расходы" }).locator(".unscheduled-item")).toContainText("Страховка");
   await page.reload();
-  await expect(page.locator(".finance-total")).toHaveText("30,00 RUB");
-  await page.getByRole("button", { name: "Параметры", exact: true }).click();
+  await expect(total).toHaveText("30,00 RUB");
+  await page.getByRole("button", { name: "Команды поездки" }).click();
+  await page.getByRole("button", { name: "Настройки", exact: true }).click();
   await page.getByRole("dialog").getByLabel("Участники", { exact: true }).fill("9");
   await page.getByRole("dialog").getByRole("button", { name: "Применить изменения" }).click();
   await saved(page);
-  await expect(page.locator(".finance-total")).toHaveText("54,00 RUB");
+  await expect(total).toHaveText("54,00 RUB");
   const persisted = await (await page.request.get(`/api/trips/${trip.id}`)).json() as TripDocument;
   expect(persisted.calculation.days.map(day => day.total)).toEqual(["18.00", "18.00", "18.00", "0.00", "0.00"]);
 });
 
 test("day form protects entered notes and clears the warning on cancel or saved submit", async ({ page }) => {
   const trip = await fixtureTrip(page);
-  await page.goto(`/admin/trips/${trip.id}/builder?step=4&day=${trip.days[0].id}`);
-  await expect(page.getByRole("heading", { name: "Проверка сохранения", exact: true })).toBeVisible();
+  await page.goto(`/admin/trips/${trip.id}?section=day&day=${trip.days[0].id}`);
+  await expect(page.getByRole("button", { name: "Проверка сохранения", exact: true })).toBeVisible();
   expect(await unloadWouldWarn(page)).toBe(false);
-  await page.locator(".trip-calendar-dates").getByRole("button", { name: /Изменить день/ }).first().click();
+  await page.getByRole("button", { name: "Детали дня" }).click();
   const modal = page.getByRole("dialog");
   expect(await unloadWouldWarn(page)).toBe(false);
   await modal.getByLabel("Описание для клиента").fill("Заполненная заметка дня");
   await expect.poll(() => unloadWouldWarn(page)).toBe(true);
   await modal.getByRole("button", { name: "Отмена", exact: true }).click();
-  expect(await unloadWouldWarn(page)).toBe(false);
-  await page.locator(".trip-calendar-dates").getByRole("button", { name: /Изменить день/ }).first().click();
+  await expect.poll(() => unloadWouldWarn(page)).toBe(false);
+  await page.getByRole("button", { name: "Детали дня" }).click();
   await page.getByRole("dialog").getByLabel("Описание для клиента").fill("Сохранённая заметка дня");
   await page.getByRole("dialog").getByRole("button", { name: "Сохранить день" }).click();
   await saved(page);
   expect(await unloadWouldWarn(page)).toBe(false);
 });
 
-test("builder to editor keeps the current trip version", async ({ page }) => {
+test("day to settings keeps the current trip version", async ({ page }) => {
   const trip = await fixtureTrip(page);
-  await page.goto(`/admin/trips/${trip.id}/builder?step=4&day=${trip.days[0].id}`);
-  await page.locator(".trip-calendar-dates").getByRole("button", { name: /Изменить день/ }).first().click();
+  await page.goto(`/admin/trips/${trip.id}?section=day&day=${trip.days[0].id}`);
+  await page.getByRole("button", { name: "Детали дня" }).click();
   await page.getByRole("dialog").getByLabel("Описание для клиента").fill("Сохранённая заметка Builder");
   await page.getByRole("dialog").getByRole("button", { name: "Сохранить день" }).click();
   await saved(page);
-  await page.getByRole("button", { name: "Полный редактор", exact: true }).click();
-  await expect(page).toHaveURL(`/admin/trips/${trip.id}`);
-  await page.getByRole("button", { name: "Параметры", exact: true }).click();
+  await page.getByRole("navigation", { name: "Разделы поездки" }).getByRole("button", { name: "Календарь" }).click();
+  await page.getByRole("button", { name: "Команды поездки" }).click();
+  await page.getByRole("button", { name: "Настройки", exact: true }).click();
   const settings = page.getByRole("dialog");
   await settings.getByLabel("Участники", { exact: true }).fill("6");
   await settings.getByRole("button", { name: "Применить изменения" }).click();
@@ -618,36 +641,38 @@ test("builder to editor keeps the current trip version", async ({ page }) => {
 test("trip settings protect unsaved edits and clear the warning after cancel or save", async ({ page }) => {
   const trip = await fixtureTrip(page);
   await page.goto(`/admin/trips/${trip.id}`);
-  await expect(page.getByRole("heading", { name: "Проверка сохранения", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Параметры", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Проверка сохранения", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Команды поездки" }).click();
+  await page.getByRole("button", { name: "Настройки", exact: true }).click();
   let modal = page.getByRole("dialog");
   expect(await unloadWouldWarn(page)).toBe(false);
   await modal.getByLabel("Название поездки", { exact: true }).fill("Несохранённое название");
   await expect.poll(() => unloadWouldWarn(page)).toBe(true);
   await modal.getByRole("button", { name: "Отмена", exact: true }).click();
-  expect(await unloadWouldWarn(page)).toBe(false);
-  await page.getByRole("button", { name: "Параметры", exact: true }).click();
+  await expect.poll(() => unloadWouldWarn(page)).toBe(false);
+  await page.getByRole("button", { name: "Команды поездки" }).click();
+  await page.getByRole("button", { name: "Настройки", exact: true }).click();
   modal = page.getByRole("dialog");
   await modal.getByLabel("Название поездки", { exact: true }).fill("Сохранённое название");
   await modal.getByRole("button", { name: "Применить изменения" }).click();
   await saved(page);
   expect(await unloadWouldWarn(page)).toBe(false);
-  await expect(page.getByRole("heading", { name: "Сохранённое название", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Сохранённое название", exact: true })).toBeVisible();
 });
 
 test("rate form protects local changes and clears the warning after cancel or save", async ({ page }) => {
   let trip = await fixtureTrip(page);
   trip.rates = [{ currency: "EUR", rate: "96" }];
   trip = await updateFixture(page, trip);
-  await page.goto(`/admin/trips/${trip.id}`);
-  await expect(page.getByRole("heading", { name: "Проверка сохранения", exact: true })).toBeVisible();
+  await page.goto(`/admin/trips/${trip.id}?section=budget`);
+  await expect(page.getByRole("button", { name: "Проверка сохранения", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Валюты и курсы" }).click();
   let modal = page.getByRole("dialog");
   expect(await unloadWouldWarn(page)).toBe(false);
   await modal.getByLabel("1 EUR в RUB").fill("97");
   await expect.poll(() => unloadWouldWarn(page)).toBe(true);
   await modal.getByRole("button", { name: "Отмена", exact: true }).click();
-  expect(await unloadWouldWarn(page)).toBe(false);
+  await expect.poll(() => unloadWouldWarn(page)).toBe(false);
   await page.getByRole("button", { name: "Валюты и курсы" }).click();
   modal = page.getByRole("dialog");
   await expect(modal.getByLabel("1 EUR в RUB")).toHaveValue(/^96(?:\.0+)?$/);
@@ -661,7 +686,7 @@ test("unused rate can be removed while a currency used by an item remains requir
   let trip = await fixtureTrip(page);
   trip.rates = [{ currency: "EUR", rate: "96" }];
   trip = await updateFixture(page, trip);
-  await page.goto(`/admin/trips/${trip.id}`);
+  await page.goto(`/admin/trips/${trip.id}?section=budget`);
   await page.getByRole("button", { name: "Валюты и курсы" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Удалить курс EUR" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Применить курсы" }).click();
@@ -698,7 +723,7 @@ test("new trip form warns on unsaved input and creates without a false leave war
   await expect.poll(() => unloadWouldWarn(page)).toBe(false);
   await title.fill("Сохранённая новая поездка");
   await page.getByRole("button", { name: "Создать поездку", exact: true }).click();
-  await expect(page).toHaveURL(/\/admin\/trips\/[0-9a-f-]+\?workspace=v2&section=calendar/);
+  await expect(page).toHaveURL(/\/admin\/trips\/[0-9a-f-]+\?section=calendar$/);
   await expect(page.getByRole("navigation", { name: "Разделы поездки" }).getByRole("button", { name: "Календарь" })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("button", { name: "Сохранённая новая поездка" })).toBeVisible();
   await page.getByRole("navigation", { name: "Разделы поездки" }).getByRole("button", { name: "День", exact: true }).click();
@@ -709,7 +734,7 @@ test("new trip form warns on unsaved input and creates without a false leave war
   await expect(page.getByRole("button", { name: "Сохранённая новая поездка" })).toBeFocused();
   expect(dialogs).toEqual(["confirm"]);
   expect(await unloadWouldWarn(page)).toBe(false);
-  await page.getByRole("link", { name: "Поездки", exact: true }).click();
+  await page.getByRole("main").getByRole("link", { name: "Поездки", exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/trips$/);
   await expect(page.locator(".trip-row").filter({ hasText: "Сохранённая новая поездка" })).toBeVisible();
 });
@@ -744,7 +769,7 @@ test("unchanged item does not warn; edits warn until reverted, cancelled or save
   await modal.getByLabel("Название события").fill("Ещё одна правка");
   await modal.getByRole("button", { name: "Отмена", exact: true }).click();
   await page.getByRole("dialog", { name: "Закрыть без сохранения?" }).getByRole("button", { name: "Не сохранять", exact: true }).click();
-  expect(await unloadWouldWarn(page)).toBe(false);
+  await expect.poll(() => unloadWouldWarn(page)).toBe(false);
   await page.locator(".unscheduled-section").getByRole("button", { name: /Проверка элемента/ }).click();
   modal = page.getByRole("dialog");
   await modal.getByText("Маршрут", { exact: true }).click();
@@ -759,8 +784,11 @@ test("saved finances display the server calculation even when the local estimate
   let trip = await fixtureTrip(page);
   trip.items = [{ ...newItem("other", trip.days[0], "RUB", trip.start_date), title: "Проверка суммы", unit_price: "100", original_amount: "100.00", normalized_amount: "100.00", rate_used: "1" }];
   trip = await updateFixture(page, trip);
-  await page.goto(`/admin/trips/${trip.id}`);
-  await expect(page.locator(".finance-total")).toHaveText("100,00 RUB");
+  await page.goto(`/admin/trips/${trip.id}?section=budget`);
+  const budget = page.getByRole("region", { name: "Бюджет поездки" });
+  const cost = budget.getByText("Себестоимость группы", { exact: true }).locator("..").locator("strong");
+  const price = budget.getByText("Цена продажи группы", { exact: true }).locator("..").locator("strong");
+  await expect(cost).toHaveText("100,00 RUB");
   // A future server pricing change must still remain authoritative after save.
   await page.route(`**/api/trips/${trip.id}?*`, async route => {
     const response = await route.fetch();
@@ -778,19 +806,19 @@ test("saved finances display the server calculation even when the local estimate
     await route.fulfill({ response, json: document });
   });
   await page.getByLabel("Наценка, %", { exact: true }).fill("10");
-  await expect(page.locator(".client-total strong")).toHaveText("110,00 RUB");
+  await expect(price).toHaveText("110,00 RUB");
   await saved(page);
-  await expect(page.locator(".finance-total")).toHaveText("777,00 RUB");
-  await expect(page.locator(".client-total strong")).toHaveText("999,00 RUB");
-  await expect(page.locator(".unscheduled-item b")).toHaveText("777,00 RUB");
-  await expect(page.getByRole("alert").filter({ hasText: "Предварительный расчёт отличается от сервера" })).toContainText("Показана сохранённая серверная смета");
+  await expect(cost).toHaveText("777,00 RUB");
+  await expect(price).toHaveText("999,00 RUB");
+  await expect(budget.getByRole("button", { name: /Проверка суммы/ })).toContainText("777,00 RUB");
+  await expect(page.getByRole("alert").filter({ hasText: "Предварительный расчёт отличается от сервера" })).toContainText("Показана серверная смета");
 });
 
 async function changeEndDate(page: Page, end: string) {
-  await page.getByRole("button", { name: "Параметры", exact: true }).click();
+  await page.getByRole("button", { name: "Команды поездки" }).click();
+  await page.getByRole("button", { name: "Даты поездки", exact: true }).click();
   const modal = page.getByRole("dialog");
-  await modal.getByLabel("Окончание", { exact: true }).fill(end);
-  await modal.getByRole("button", { name: "Применить изменения" }).click();
+  await modal.getByLabel("Окончание поездки", { exact: true }).fill(end);
 }
 
 test("date shrink lists the removed days and cancel retains their contents", async ({ page }) => {
@@ -800,16 +828,16 @@ test("date shrink lists the removed days and cancel retains their contents", asy
   trip = await updateFixture(page, trip);
   await page.goto(`/admin/trips/${trip.id}`);
   await changeEndDate(page, "2026-10-03");
-  const modal = page.getByRole("dialog", { name: "Сократить поездку?" });
-  await expect(modal.getByText("4 октября", { exact: true })).toBeVisible();
-  await expect(modal.getByText("5 октября", { exact: true })).toBeVisible();
+  const modal = page.getByRole("dialog", { name: "Даты поездки" });
+  await expect(modal.getByRole("listitem").filter({ hasText: "4 окт" })).toBeVisible();
+  await expect(modal.getByRole("listitem").filter({ hasText: "5 окт" })).toBeVisible();
   await modal.getByRole("button", { name: "Отмена", exact: true }).click();
-  await saved(page);
-  await page.goto(`/admin/trips/${trip.id}/builder?step=4&day=${trip.days[4].id}`);
-  await page.locator(".trip-calendar-dates").getByRole("button", { name: /Изменить день/ }).nth(4).click();
+  await page.goto(`/admin/trips/${trip.id}?section=day&day=${trip.days[4].id}`);
+  await page.getByRole("button", { name: "Детали дня" }).click();
   await expect(page.getByRole("dialog").getByLabel("Описание для клиента")).toHaveValue("Не потерять пятый день");
   await page.getByRole("dialog").getByRole("button", { name: "Отмена" }).click();
-  await page.locator(".trip-calendar-dates").getByRole("button", { name: /Изменить день/ }).nth(3).click();
+  await page.getByRole("navigation", { name: "Дни поездки" }).getByRole("button").nth(3).click();
+  await page.getByRole("button", { name: "Детали дня" }).click();
   await expect(page.getByRole("dialog").getByLabel("Описание для клиента")).toHaveValue("Не потерять четвёртый день");
 });
 
@@ -818,34 +846,41 @@ test("hotel date shrink can be cancelled or confirmed without losing other edits
   trip.items = [{ ...newItem("hotel", trip.days[0], "RUB", trip.start_date), check_out: "2026-10-05", unit_price: "100", original_amount: "400.00", normalized_amount: "400.00", rate_used: "1" }];
   trip = await updateFixture(page, trip);
   await page.goto(`/admin/trips/${trip.id}`);
-  await page.getByRole("button", { name: "Параметры", exact: true }).click();
+  await page.getByRole("button", { name: "Команды поездки" }).click();
+  await page.getByRole("button", { name: "Настройки", exact: true }).click();
   const modal = page.getByRole("dialog");
-  await modal.getByLabel("Окончание", { exact: true }).fill("2026-10-03");
   await modal.getByLabel("Название поездки", { exact: true }).fill("Сохранить новое название");
   await modal.getByRole("button", { name: "Применить изменения" }).click();
-  const confirmation = page.getByRole("dialog", { name: "Сократить поездку?" });
-  await expect(confirmation.getByText("4 октября", { exact: true })).toBeVisible();
+  await saved(page);
+  await changeEndDate(page, "2026-10-03");
+  const confirmation = page.getByRole("dialog", { name: "Даты поездки" });
+  await expect(confirmation.getByRole("listitem").filter({ hasText: "4 окт" })).toBeVisible();
   await confirmation.getByRole("button", { name: "Отмена", exact: true }).click();
   await saved(page);
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Сохранить новое название", exact: true })).toBeVisible();
-  await expect(page.locator(".trip-calendar-day-heading")).toHaveCount(5);
-  await expect(page.locator(".finance-total")).toHaveText("400,00 RUB");
+  await expect(page.getByRole("button", { name: "Сохранить новое название", exact: true })).toBeVisible();
+  let current = await (await page.request.get(`/api/trips/${trip.id}`)).json() as TripDocument;
+  expect(current.days).toHaveLength(5);
+  expect(current.calculation.cost_total).toBe("400.00");
   await page.getByRole("button", { name: /Открыть отель Проживание/ }).click();
   await page.getByRole("dialog").locator("summary").getByText("Расписание", { exact: true }).click();
   await expect(page.getByRole("dialog").getByRole("group", { name: "Выезд" }).getByLabel("Дата", { exact: true })).toHaveValue("2026-10-05");
   await page.getByRole("dialog").getByRole("button", { name: "Отмена", exact: true }).click();
-  await page.getByRole("button", { name: "Параметры", exact: true }).click();
-  await page.getByRole("dialog").getByLabel("Окончание", { exact: true }).fill("2026-10-03");
+  await page.getByRole("button", { name: "Команды поездки" }).click();
+  await page.getByRole("button", { name: "Настройки", exact: true }).click();
   await page.getByRole("dialog").getByLabel("Название поездки", { exact: true }).fill("Название после сокращения");
   await page.getByRole("dialog").getByRole("button", { name: "Применить изменения" }).click();
-  await expect(confirmation.getByText("4 октября", { exact: true })).toBeVisible();
-  await confirmation.getByRole("button", { name: "Удалить дни и сохранить" }).click();
+  await saved(page);
+  await changeEndDate(page, "2026-10-03");
+  await expect(confirmation.getByRole("listitem").filter({ hasText: "4 окт" })).toBeVisible();
+  await confirmation.getByLabel("Подтверждаю удаление").check();
+  await confirmation.getByRole("button", { name: "Применить даты" }).click();
   await saved(page);
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Название после сокращения", exact: true })).toBeVisible();
-  await expect(page.locator(".trip-calendar-day-heading")).toHaveCount(3);
-  await expect(page.locator(".finance-total")).toHaveText("0,00 RUB");
+  await expect(page.getByRole("button", { name: "Название после сокращения", exact: true })).toBeVisible();
+  current = await (await page.request.get(`/api/trips/${trip.id}`)).json() as TripDocument;
+  expect(current.days).toHaveLength(3);
+  expect(current.calculation.cost_total).toBe("0.00");
   const persisted = await (await page.request.get(`/api/trips/${trip.id}`)).json() as TripDocument;
   expect(persisted.end_date).toBe("2026-10-03");
   expect(persisted.internal_title).toBe("Название после сокращения");
@@ -866,29 +901,32 @@ test.describe("durable drafts", () => {
 
   test("offline edits reconnect and restore an unapplied form separately", async ({ page, context }) => {
     const trip = await fixtureTrip(page);
-    await page.goto(`/admin/trips/${trip.id}`);
+    await page.goto(`/admin/trips/${trip.id}?section=budget`);
     const indicator = page.getByTestId("draft-status");
     await expect(indicator).toContainText("На сервере");
     await context.setOffline(true);
     try {
       await page.getByLabel("Наценка, %", { exact: true }).fill("11");
-      await page.getByRole("button", { name: "Пошаговый конструктор" }).click();
-      await page.getByRole("button", { name: "Детали и заметки дня" }).click();
+      await page.getByRole("navigation", { name: "Разделы поездки" }).getByRole("button", { name: "День", exact: true }).click();
+      await page.getByRole("button", { name: "Детали дня" }).click();
       const panel = page.getByRole("dialog");
       await panel.getByLabel("Описание для клиента").fill("Утро у моря");
       await panel.getByRole("button", { name: "Сохранить день" }).click();
-      await page.getByRole("button", { name: "5. Расходы и стоимость" }).click();
+      await page.getByRole("navigation", { name: "Разделы поездки" }).getByRole("button", { name: "Бюджет", exact: true }).click();
       const percent = page.getByLabel("Наценка, %", { exact: true });
       await expect(percent).toHaveValue("11");
       await percent.fill("21");
       await percent.fill("31");
-      await expect(indicator).toHaveText("На устройстве");
+      await expect(indicator).toContainText("На устройстве");
+      await expect(indicator).not.toContainText("На сервере");
       await indicator.scrollIntoViewIfNeeded();
       await capture(page, "indicator");
-      await page.getByRole("button", { name: "Параметры", exact: true }).click();
+      await page.getByRole("button", { name: "Команды поездки" }).click();
+      await page.getByRole("button", { name: "Настройки", exact: true }).click();
       await panel.getByLabel("Название поездки", { exact: true }).fill("Ещё не применено");
-      await expect(page.locator(".save-status")).toContainText("в форме");
-      await expect(indicator).toHaveText("На устройстве");
+      await expect(page.locator('header[data-trip-workspace] [role="status"]')).toHaveText("Есть незавершённые изменения в форме");
+      await expect(indicator).toContainText("На устройстве");
+      await expect(indicator).not.toContainText("На сервере");
     } finally { await context.setOffline(false); }
     await expect(indicator).toContainText("На сервере", { timeout: 15000 });
     const persisted = await (await page.request.get(`/api/trips/${trip.id}`)).json() as TripDocument;
@@ -908,19 +946,20 @@ test.describe("durable drafts", () => {
 
   test("offline close before sending preserves C after a fresh authenticated entry", async ({ page, context }) => {
     const trip = await fixtureTrip(page);
-    await page.goto(`/admin/trips/${trip.id}`);
+    await page.goto(`/admin/trips/${trip.id}?section=budget`);
     await expect(page.getByTestId("draft-status")).toContainText("На сервере");
     await context.setOffline(true);
     try {
       const percent = page.getByLabel("Наценка, %", { exact: true });
       for (const value of ["10", "20", "30"]) await percent.fill(value);
-      await expect(page.getByTestId("draft-status")).toHaveText("На устройстве");
+      await expect(page.getByTestId("draft-status")).toContainText("На устройстве");
+      await expect(page.getByTestId("draft-status")).not.toContainText("На сервере");
       await page.close();
     } finally { await context.setOffline(false); }
     const reopened = await context.newPage();
     expect((await (await reopened.request.get(`/api/trips/${trip.id}`)).json()).version).toBe(trip.version);
     await context.clearCookies();
-    await reopened.goto(`/admin/trips/${trip.id}`);
+    await reopened.goto(`/admin/trips/${trip.id}?section=budget`);
     await expect(reopened).toHaveURL(/\/admin\/login/);
     await reopened.getByLabel("Логин", { exact: true }).fill(login);
     await reopened.getByLabel("Пароль", { exact: true }).fill(password);
@@ -957,10 +996,11 @@ test.describe("durable drafts", () => {
     await page.getByRole("button", { name: "Разрешить конфликт" }).click();
     await conflict.getByRole("button", { name: "Оставить мои изменения" }).click();
     await saved(page);
-    await expect(page.getByRole("heading", { name: "Другое окно", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Другое окно", exact: true })).toBeVisible();
     const current = await (await page.request.get(`/api/trips/${trip.id}`)).json() as TripDocument;
     expect(current.items[0].unit_price).toMatch(/^150(?:\.0+)?$/);
     expect(current.internal_title).toBe("Другое окно");
+    await page.getByRole("button", { name: "Команды поездки" }).click();
     await page.getByRole("button", { name: "История версий" }).click();
     await page.getByRole("button", { name: `Восстановить версию ${current.version - 1}`, exact: true }).click();
     await page.getByRole("button", { name: "Восстановить", exact: true }).click();
@@ -977,14 +1017,15 @@ test.describe("durable drafts", () => {
 
 test("failed save retains the draft and retry persists it", async ({ page }) => {
   const trip = await fixtureTrip(page);
-  await page.goto(`/admin/trips/${trip.id}`);
-  await page.route(`**/api/trips/${trip.id}?*`, route => route.abort("failed"));
+  await page.goto(`/admin/trips/${trip.id}?section=budget`);
+  const matchesTrip = (url: URL) => url.pathname === `/api/trips/${trip.id}`;
+  await page.route(matchesTrip, route => route.request().method() === "PUT" ? route.abort("failed") : route.continue());
   await page.getByLabel("Наценка, %", { exact: true }).fill("17");
-  await expect(page.locator(".save-status")).toHaveText("Не удалось сохранить");
+  await expect(page.getByRole("status").filter({ hasText: "Не удалось сохранить" })).toBeVisible();
   await expect(page.getByLabel("Наценка, %", { exact: true })).toHaveValue(/^17(?:\.0+)?$/);
   expect((await (await page.request.get(`/api/trips/${trip.id}`)).json() as TripDocument).pricing_percent).toBe("0.0000");
-  await page.unroute(`**/api/trips/${trip.id}?*`);
-  await page.getByRole("button", { name: "Сохранить", exact: true }).click();
+  await page.unroute(matchesTrip);
+  await page.getByRole("alert").getByRole("button", { name: "Повторить", exact: true }).click();
   await saved(page);
   await page.reload();
   await expect(page.getByLabel("Наценка, %", { exact: true })).toHaveValue(/^17(?:\.0+)?$/);
@@ -999,9 +1040,10 @@ test("copy is independent; archive, delete, and logout protect own trips", async
   const isolatedCookie = (await page.context().storageState()).cookies.find(cookie => cookie.name === "travel_session");
   expect(isolatedCookie?.value).not.toBe(authCookies[0].value);
   await page.goto("/admin/trips");
-  const originalRow = page.locator(".trip-row").filter({ has: page.locator(`a[href="/admin/trips/${original.id}?workspace=v2"]`) });
+  const originalRow = page.locator(".trip-row").filter({ has: page.locator(`a[href="/admin/trips/${original.id}"]`) });
   await originalRow.getByRole("button", { name: "Копировать" }).click();
-  await expect(page).toHaveURL(/\/admin\/trips\/[0-9a-f-]+\?workspace=v2$/);
+  await page.getByRole("dialog", { name: "Копировать поездку?" }).getByRole("button", { name: "Создать копию" }).click();
+  await expect(page).toHaveURL(/\/admin\/trips\/[0-9a-f-]+$/);
   const copyId = new URL(page.url()).pathname.split("/").at(-1)!;
   expect(copyId).not.toBe(original.id);
   const copy = await (await page.request.get(`/api/trips/${copyId}`)).json() as TripDocument;
@@ -1018,7 +1060,7 @@ test("copy is independent; archive, delete, and logout protect own trips", async
   await expect(originalRow).toHaveCount(0);
   expect((await page.request.get(`/api/trips/${original.id}`)).status()).toBe(404);
   await page.getByRole("button", { name: "Все", exact: true }).click();
-  const copyRow = page.locator(".trip-row").filter({ has: page.locator(`a[href="/admin/trips/${copyId}?workspace=v2"]`) });
+  const copyRow = page.locator(".trip-row").filter({ has: page.locator(`a[href="/admin/trips/${copyId}"]`) });
   await copyRow.getByRole("button", { name: "Удалить", exact: true }).click();
   await page.getByRole("dialog", { name: "Удалить поездку?" }).getByRole("button", { name: "Удалить поездку" }).click();
   await expect(copyRow).toHaveCount(0);
@@ -1038,32 +1080,41 @@ test("two separate transfers persist in order and each contributes once", async 
   expect(created.ok()).toBe(true);
   let trip = await created.json() as TripDocument;
   trip = await updateFixture(page, { ...trip, participants: 5 });
-  await page.goto(`/admin/trips/${trip.id}`);
+  await page.goto(`/admin/trips/${trip.id}?section=day`);
   await page.getByRole("region", { name: "Добавить в маршрут" }).getByRole("button", { name: "Транспорт" }).click();
   const form = page.getByRole("dialog");
-  await form.getByText("Дополнительные настройки", { exact: true }).click();
-  await form.getByText("Изменить подвид", { exact: true }).click();
-  await form.getByLabel("Подвид").selectOption("taxi");
-  await form.getByLabel("Правило расчёта").selectOption("capacity");
+  await form.getByRole("button", { name: "Изменить категорию" }).click();
+  await selectBrand(form.getByRole("combobox", { name: "Подкатегория", exact: true }), "taxi");
+  await form.getByRole("button", { name: "Применить категорию" }).click();
+  if (!await form.getByRole("combobox", { name: "Правило расчёта" }).isVisible()) await form.locator("strong", { hasText: /^Стоимость$/ }).click();
+  await selectBrand(form.getByRole("combobox", { name: "Правило расчёта", exact: true }), "capacity");
   await form.getByLabel("Название события").fill("Трансфер из аэропорта");
+  if (!await form.getByLabel("Местное время").first().isVisible()) await form.locator("summary").getByText("Расписание", { exact: true }).click();
+  await form.getByLabel("Местное время").first().fill("09:00");
+  await form.getByLabel("Местное время").last().fill("10:00");
   await form.getByLabel("Цена машины").fill("4000");
   await form.getByLabel("Вместимость одной машины / группы").fill("4");
   await form.getByRole("button", { name: "Сохранить", exact: true }).click();
   await saved(page);
+  await page.getByRole("navigation", { name: "Разделы поездки" }).getByRole("button", { name: "День", exact: true }).click();
   await page.getByRole("region", { name: "Добавить в маршрут" }).getByRole("button", { name: "Транспорт" }).click();
-  await form.getByText("Дополнительные настройки", { exact: true }).click();
-  await form.getByText("Изменить подвид", { exact: true }).click();
-  await form.getByLabel("Подвид").selectOption("taxi");
-  await form.getByLabel("Правило расчёта").selectOption("capacity");
+  await form.getByRole("button", { name: "Изменить категорию" }).click();
+  await selectBrand(form.getByRole("combobox", { name: "Подкатегория", exact: true }), "taxi");
+  await form.getByRole("button", { name: "Применить категорию" }).click();
+  if (!await form.getByRole("combobox", { name: "Правило расчёта" }).isVisible()) await form.locator("strong", { hasText: /^Стоимость$/ }).click();
+  await selectBrand(form.getByRole("combobox", { name: "Правило расчёта", exact: true }), "capacity");
   await form.getByLabel("Название события").fill("Трансфер от вокзала");
+  if (!await form.getByLabel("Местное время").first().isVisible()) await form.locator("summary").getByText("Расписание", { exact: true }).click();
+  await form.getByLabel("Местное время").first().fill("11:00");
+  await form.getByLabel("Местное время").last().fill("12:00");
   await form.getByLabel("Цена машины").fill("6000");
   await form.getByLabel("Вместимость одной машины / группы").fill("4");
   await form.getByRole("button", { name: "Сохранить", exact: true }).click();
-  await expect(page.locator(".unscheduled-item")).toHaveCount(2);
+  await expect(page.getByRole("region", { name: "Программа дня" }).getByRole("button", { name: /Трансфер (из аэропорта|от вокзала)/ })).toHaveCount(2);
   await saved(page);
   await expect.poll(async () => (await (await page.request.get(`/api/trips/${trip.id}`)).json() as TripDocument).calculation.cost_total).toBe("20000.00");
   await page.reload();
-  await expect(page.locator(".unscheduled-item")).toHaveCount(2);
+  await expect(page.getByRole("region", { name: "Программа дня" }).getByRole("button", { name: /Трансфер (из аэропорта|от вокзала)/ })).toHaveCount(2);
   const persisted = await (await page.request.get(`/api/trips/${trip.id}`)).json() as TripDocument;
   const transfers = persisted.items.filter(item => item.type === "transfer").sort((a, b) => a.position - b.position);
   expect(transfers.map(item => item.title)).toEqual(["Трансфер из аэропорта", "Трансфер от вокзала"]);
@@ -1072,8 +1123,11 @@ test("two separate transfers persist in order and each contributes once", async 
   expect(transfers.map(item => item.normalized_amount)).toEqual(["8000.00", "12000.00"]);
   expect(persisted.calculation.cost_total).toBe("20000.00");
   expect(persisted.calculation.days[0].total).toBe("20000.00");
-  await expect(page.locator(".unscheduled-item b")).toHaveText([/8\s000,00 RUB/, /12\s000,00 RUB/]);
-  await expect(page.locator(".finance-total")).toHaveText(/20\s000,00 RUB/);
+  await page.getByRole("navigation", { name: "Разделы поездки" }).getByRole("button", { name: "Бюджет" }).click();
+  const budget = page.getByRole("region", { name: "Бюджет поездки" });
+  await expect(budget.getByRole("button", { name: /Трансфер из аэропорта/ })).toContainText(/8\s000,00 RUB/);
+  await expect(budget.getByRole("button", { name: /Трансфер от вокзала/ })).toContainText(/12\s000,00 RUB/);
+  await expect(budget.getByText("Себестоимость группы", { exact: true }).locator("..").locator("strong")).toHaveText(/20\s000,00 RUB/);
 });
 
 test("real constructor saves all seven formulas, reopens, and prints a safe client itinerary on mobile", async ({ page }) => {
@@ -1096,36 +1150,33 @@ test("real constructor saves all seven formulas, reopens, and prints a safe clie
   await page.getByLabel("Заметка для клиента", { exact: true }).fill("Клиентская заметка поездки");
   await page.getByLabel("Внутренняя заметка", { exact: false }).fill("PRIVATE_TRIP_SECRET");
   await page.getByRole("button", { name: "Создать поездку", exact: true }).click();
-  await expect(page).toHaveURL(/\/admin\/trips\/[0-9a-f-]+\/builder\?step=2/);
-  await expect(page.getByRole("heading", { name: "Перелёты и переезды", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Полный редактор", exact: true }).click();
-  await expect(page).toHaveURL(/\/admin\/trips\/[0-9a-f-]+$/);
-  const url = page.url();
-  const created = await (await page.request.get(`/api/trips/${url.split("/").at(-1)}`)).json() as TripDocument;
+  await expect(page).toHaveURL(/\/admin\/trips\/[0-9a-f-]+\?section=calendar/);
+  const tripId = new URL(page.url()).pathname.split("/").at(-1)!;
+  const url = `/admin/trips/${tripId}`;
+  const created = await (await page.request.get(`/api/trips/${tripId}`)).json() as TripDocument;
   const nextDay = created.days.find(day => day.date === "2026-10-02");
   expect(nextDay).toBeDefined();
   await page.locator(".trip-calendar-dates").getByRole("button", { name: /Изменить день/ }).first().click();
-  await expect(page).toHaveURL(new RegExp(`/admin/trips/${created.id}/builder\\?step=4&day=`));
-  await page.locator(".trip-calendar-dates").getByRole("button", { name: /Изменить день/ }).first().click();
+  await page.getByRole("button", { name: "Детали дня" }).click();
   let modal = page.getByRole("dialog");
   await modal.getByLabel("Страна", { exact: true }).fill("Япония");
   await modal.getByLabel("Город", { exact: true }).fill("Токио");
   await modal.getByLabel("Описание для клиента", { exact: true }).fill("Клиентская заметка дня");
   await modal.getByLabel("Внутренняя заметка", { exact: false }).fill("PRIVATE_DAY_SECRET");
   await modal.getByRole("button", { name: "Сохранить день" }).click();
-  await page.locator(".trip-calendar-dates").getByRole("button", { name: /Изменить день/ }).nth(2).click();
+  await page.getByRole("navigation", { name: "Дни поездки" }).getByRole("button").nth(2).click();
+  await page.getByRole("button", { name: "Детали дня" }).click();
   modal = page.getByRole("dialog");
   await modal.getByLabel("Страна", { exact: true }).fill("Италия");
   await modal.getByLabel("Город", { exact: true }).fill("Рим");
   await modal.getByLabel("Место", { exact: true }).fill("Центр");
   await modal.getByRole("button", { name: "Сохранить день" }).click();
-  await page.getByRole("button", { name: "Полный редактор", exact: true }).click();
-  await expect(page).toHaveURL(`/admin/trips/${created.id}`);
-  await expect(page.getByRole("heading", { name: "Проверка маршрута в Японии", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Проверка маршрута в Японии", exact: true })).toBeVisible();
   await saved(page);
   const savedDays = await (await page.request.get(`/api/trips/${created.id}`)).json() as TripDocument;
   expect(savedDays.days.map(day => [day.country, day.city, day.place])).toEqual(expect.arrayContaining([["Япония", "Токио", ""], ["Италия", "Рим", "Центр"]]));
-  await page.locator(".trip-calendar-day-heading").first().click();
+  await page.getByRole("navigation", { name: "Разделы поездки" }).getByRole("button", { name: "День", exact: true }).click();
+  await page.getByRole("navigation", { name: "Дни поездки" }).getByRole("button").first().click();
   const items = [
     { label: "Перелёт", category: "Перелёт", price: "35000", mode: "per_person", priceLabel: "Цена билета" },
     { label: "Трансфер", category: "Транспорт", subtype: "taxi", price: "4000", mode: "capacity", priceLabel: "Цена машины" },
@@ -1138,25 +1189,32 @@ test("real constructor saves all seven formulas, reopens, and prints a safe clie
     { label: "Прочее", category: "Другое", expense: true, price: "10", mode: "fixed", priceLabel: "Цена за единицу", quantity: "2", currency: "EUR" },
   ];
   for (const item of items) {
+    await page.getByRole("navigation", { name: "Разделы поездки" }).getByRole("button", { name: item.expense ? "Бюджет" : "День", exact: true }).click();
     const section = item.expense ? "Дополнительные расходы" : "Добавить в маршрут";
     await page.getByRole("region", { name: section }).getByRole("button", { name: item.category, exact: true }).click();
     modal = page.getByRole("dialog");
     if (item.subtype) {
-      await modal.getByText("Дополнительные настройки", { exact: true }).click();
-      await modal.getByText("Изменить подвид", { exact: true }).click();
-      await modal.getByLabel("Подвид").selectOption(item.subtype);
+      await modal.getByRole("button", { name: "Изменить категорию" }).click();
+      await selectBrand(modal.getByRole("combobox", { name: "Подкатегория", exact: true }), item.subtype);
+      await modal.getByRole("button", { name: "Применить категорию" }).click();
     }
-    await modal.getByLabel("Правило расчёта").selectOption(item.mode);
+    await selectBrand(modal.getByRole("combobox", { name: "Правило расчёта", exact: true }), item.mode);
     await modal.getByLabel(item.priceLabel, { exact: true }).fill(item.price);
     if (item.mode === "hotel") await modal.getByRole("group", { name: "Выезд" }).getByLabel("Дата", { exact: true }).fill("2026-10-05");
     if (item.days) await modal.getByLabel("Число дней", { exact: false }).fill(item.days);
     if (item.quantity) { await modal.getByText("Дополнительные параметры", { exact: true }).click(); await modal.getByLabel("Количество", { exact: true }).fill(item.quantity); }
-    if (item.subgroup) { await modal.getByLabel("Участники", { exact: true }).selectOption("manual"); await modal.getByLabel("Количество участников").fill(item.subgroup); }
-    if (item.currency) { await modal.getByLabel("Валюта цены").selectOption(item.currency); await modal.getByLabel("Курс EUR", { exact: false }).fill("96.20"); }
+    if (item.subgroup) { await selectBrand(modal.getByRole("combobox", { name: "Участники", exact: true }), "manual"); await modal.getByLabel("Количество участников").fill(item.subgroup); }
+    if (item.currency) { await selectBrand(modal.getByRole("combobox", { name: "Валюта цены", exact: true }), item.currency); await modal.getByLabel("Курс EUR", { exact: false }).fill("96.20"); }
+    if (item.category === "Транспорт" || item.category === "Впечатления") {
+      const time = modal.getByLabel("Местное время").first();
+      if (!await time.isVisible()) await modal.locator("summary").getByText("Расписание", { exact: true }).click();
+      await time.fill("09:00");
+      await modal.getByLabel("Местное время").last().fill("10:00");
+    }
     if (item.label === "Перелёт") {
       await modal.getByLabel("Местное время").first().fill("23:00");
       await modal.getByLabel("Местное время").last().fill("02:00");
-      await expect(modal.getByLabel("Дата окончания")).toHaveValue(nextDay!.id);
+      await expect(modal.getByRole("combobox", { name: "Дата окончания" }).locator("..").locator("select")).toHaveValue(nextDay!.id);
       await modal.getByText("Описание для клиента", { exact: true }).click();
       await modal.getByLabel("Важная информация для клиента", { exact: true }).fill("Клиентская заметка элемента");
       await modal.getByText("Внутренние заметки", { exact: true }).click();
@@ -1165,32 +1223,37 @@ test("real constructor saves all seven formulas, reopens, and prints a safe clie
     await modal.getByRole("button", { name: "Сохранить", exact: true }).click();
     await expect(modal, `${item.label}: ${await modal.getByRole("alert").allTextContents()}`).not.toBeVisible();
   }
-  await expect(page.locator(".finance-total")).toHaveText("335 174,00 RUB");
+  await page.getByRole("navigation", { name: "Разделы поездки" }).getByRole("button", { name: "Бюджет", exact: true }).click();
+  const cost = page.getByText("Себестоимость группы", { exact: true }).locator("..").locator("strong");
+  const clientPrice = page.getByText("Цена продажи группы", { exact: true }).locator("..").locator("strong");
+  await expect(cost).toHaveText("335 174,00 RUB");
   await page.getByLabel("Наценка, %", { exact: true }).fill("20");
-  await expect(page.locator(".client-total strong")).toHaveText("402 208,80 RUB");
-  await page.getByLabel("Цена для клиента", { exact: true }).selectOption("target_margin");
-  await expect(page.locator(".client-total strong")).toHaveText("418 967,50 RUB");
+  await expect(clientPrice).toHaveText("402 208,80 RUB");
+  await selectBrand(page.getByRole("combobox", { name: "Способ расчёта цены", exact: true }), "target_margin");
+  await expect(clientPrice).toHaveText("418 967,50 RUB");
   await saved(page);
   await page.screenshot({ path: "test-results/constructor-desktop.png", fullPage: true });
   await page.reload();
-  await expect(page.locator(".finance-total")).toHaveText("335 174,00 RUB");
+  await expect(cost).toHaveText("335 174,00 RUB");
+  await page.getByRole("navigation", { name: "Разделы поездки" }).getByRole("button", { name: "Календарь", exact: true }).click();
   await expect(page.getByRole("button", { name: /Открыть перелёт Перелёт 1, 2026-10-01, 23:00 — 24:00/ })).toBeVisible();
   await expect(page.locator(".trip-calendar-day-heading").first()).toContainText("Токио");
   await expect(page.locator(".trip-calendar-day-heading").nth(2)).toContainText("Рим");
-  const tripId = url.split("/").at(-1)!;
   let persisted = await (await page.request.get(`/api/trips/${tripId}`)).json() as TripDocument;
   expect(persisted.items.find(item => item.type === "flight")).toMatchObject({ start_time: "23:00:00", end_time: "02:00:00", end_day_id: nextDay!.id });
   expect(persisted.days).toHaveLength(5);
   expect(persisted.days.map(day => [day.country, day.city, day.place])).toEqual(expect.arrayContaining([["Япония", "Токио", ""], ["Италия", "Рим", "Центр"]]));
   expect(persisted.items.map(item => item.calculation_mode)).toEqual(expect.arrayContaining(["per_person", "capacity", "hotel", "fixed", "per_person_per_day", "per_day", "manual"]));
   expect(persisted.items.find(item => item.currency === "EUR")).toMatchObject({ original_amount: "20.00", rate_used: "96.20000000", normalized_amount: "1924.00" });
-  await page.getByRole("button", { name: "Параметры", exact: true }).click();
+  await page.getByRole("button", { name: "Команды поездки" }).click();
+  await page.getByRole("button", { name: "Настройки", exact: true }).click();
   modal = page.getByRole("dialog");
   await modal.getByLabel("Участники", { exact: true }).fill("9");
   await modal.getByRole("button", { name: "Применить изменения" }).click();
   await saved(page);
-  await expect(page.locator(".finance-total")).toHaveText("561 174,00 RUB");
-  await expect(page.locator(".client-total strong")).toHaveText("701 467,50 RUB");
+  await page.getByRole("navigation", { name: "Разделы поездки" }).getByRole("button", { name: "Бюджет", exact: true }).click();
+  await expect(cost).toHaveText("561 174,00 RUB");
+  await expect(clientPrice).toHaveText("701 467,50 RUB");
   persisted = await (await page.request.get(`/api/trips/${tripId}`)).json() as TripDocument;
   expect(persisted.calculation.cost_per_person).toBe("62352.67");
   expect(persisted.items.find(item => item.type === "activity")?.normalized_amount).toBe("6000.00");
@@ -1201,15 +1264,14 @@ test("real constructor saves all seven formulas, reopens, and prints a safe clie
       { subtype: "taxi", calculation_mode: "capacity", normalized_amount: "12000.00" },
     ]);
   expect(persisted.items.find(item => item.type === "hotel")?.normalized_amount).toBe("200000.00");
-  await page.getByRole("button", { name: "Клиентский вид" }).click();
-  await expect(page).toHaveURL(/\/preview$/);
+  await page.getByRole("navigation", { name: "Разделы поездки" }).getByRole("button", { name: "Клиентская редакция" }).click();
   await page.getByRole("button", { name: "Опубликовать" }).click();
   const clientTab = page.waitForEvent("popup");
   await page.getByRole("link", { name: "Открыть опубликованное" }).click();
   const publicPage = await clientTab;
   await expect(publicPage.getByRole("heading", { name: "Пять дней в Японии", exact: true })).toBeVisible();
-  await publicPage.getByRole("button", { name: "Практический план" }).click();
-  await publicPage.getByRole("listitem").filter({ has: publicPage.getByRole("button", { name: "Выбрать событие: Перелёт 1" }) }).getByText("Подробнее", { exact: true }).click();
+  await publicPage.getByRole("button", { name: "Практический план", exact: true }).click();
+  await expect(publicPage.getByRole("button", { name: "Выбрать событие: Перелёт 1" })).toBeVisible();
   for (const text of ["Клиентская заметка поездки", "Клиентская заметка дня", "Клиентская заметка элемента"]) await expect(publicPage.getByText(text, { exact: true })).toBeVisible();
   await expect(publicPage.locator("body")).not.toContainText("PRIVATE_");
   const token = new URL(publicPage.url()).pathname.split("/").at(-1);
@@ -1219,13 +1281,16 @@ test("real constructor saves all seven formulas, reopens, and prints a safe clie
   await publicPage.close();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(url);
-  await expect(page.locator(".finance-total")).toHaveText("561 174,00 RUB");
+  await page.getByRole("button", { name: "← Вернуться к маршруту" }).click();
+  await page.getByRole("navigation", { name: "Разделы поездки" }).getByRole("button", { name: "Бюджет", exact: true }).click();
+  await expect(cost).toHaveText("561 174,00 RUB");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByRole("navigation", { name: "Разделы поездки" }).getByRole("button", { name: "День", exact: true }).click();
   await page.getByRole("region", { name: "Добавить в маршрут" }).getByRole("button", { name: "Транспорт" }).click();
   await expect(page.getByRole("dialog").getByRole("button", { name: "Сохранить", exact: true })).toBeVisible();
   await page.screenshot({ path: "test-results/constructor-mobile-form.png", fullPage: true });
   await page.getByRole("dialog").getByRole("button", { name: "Отмена", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Сохранить", exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Добавить в маршрут" })).toBeVisible();
   expect(pageErrors).toEqual([]);
 });
 
@@ -1301,12 +1366,14 @@ test("calendar opens overnight travel and hotel from a tablet without page overf
   await page.reload();
   await secondDay.getByRole("button", { name: "Открыть перелёт Рейс после полуночи, 2026-10-02, 00:00 — 01:00" }).click();
   await panel.locator("summary").getByText("Расписание", { exact: true }).click();
-  await expect(panel.getByLabel("Дата окончания")).toHaveValue(trip.days[1].id);
+  await expect(panel.getByRole("combobox", { name: "Дата окончания" }).locator("..").locator("select")).toHaveValue(trip.days[1].id);
   await panel.getByText("Билеты и ссылки", { exact: true }).click();
   await expect(ticketLink).toHaveAttribute("href", "https://example.com/ticket");
   await panel.getByRole("button", { name: "Отмена", exact: true }).click();
+  await page.getByRole("navigation", { name: "Разделы поездки" }).getByRole("button", { name: "Бюджет" }).click();
   await expect(page.getByRole("region", { name: "Дополнительные расходы" })).toContainText("Общий сбор");
-  await expect(page.locator(".finance-total")).toHaveText("6 300,00 RUB");
+  await expect(page.getByText("Себестоимость группы", { exact: true }).locator("..").locator("strong")).toHaveText("6 300,00 RUB");
+  await page.getByRole("navigation", { name: "Разделы поездки" }).getByRole("button", { name: "Календарь" }).click();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(calendar.locator(".trip-calendar-day-heading")).toHaveCount(1);
@@ -1316,6 +1383,7 @@ test("calendar opens overnight travel and hotel from a tablet without page overf
   await expect(calendar.locator(".trip-calendar-day-heading strong")).not.toHaveText(before ?? "");
   await expect(calendar.locator(".trip-calendar-day-heading strong")).toContainText("2 окт");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByRole("navigation", { name: "Разделы поездки" }).getByRole("button", { name: "Бюджет" }).click();
   await page.getByRole("region", { name: "Дополнительные расходы" }).getByRole("button", { name: /Общий сбор/ }).click();
   await expect(page.getByRole("dialog")).toHaveClass(/modal-panel/);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -1329,7 +1397,8 @@ test("empty calendar, date navigation and item panel fit tablet and phone", asyn
   const calendarScroll = calendar.locator(".trip-calendar-scroll");
   await page.setViewportSize({ width: 820, height: 900 });
   const tallViewport = await calendarScroll.evaluate(element => ({ height: element.getBoundingClientRect().height, scrollHeight: element.scrollHeight, clientHeight: element.clientHeight }));
-  expect(tallViewport.height).toBeGreaterThan(720);
+  expect(tallViewport.height).toBeGreaterThan(600);
+  expect(tallViewport.height).toBeLessThanOrEqual(640);
   expect(tallViewport.scrollHeight).toBeGreaterThan(tallViewport.clientHeight);
   await page.setViewportSize({ width: 820, height: 768 });
   const shortTablet = await calendarScroll.evaluate(element => {
@@ -1338,13 +1407,16 @@ test("empty calendar, date navigation and item panel fit tablet and phone", asyn
     const viewport = element.getBoundingClientRect();
     return { height: viewport.height, scrollHeight: element.scrollHeight, clientHeight: element.clientHeight, lastHourVisible: lastHour.top < viewport.bottom && lastHour.bottom > viewport.top };
   });
-  expect(shortTablet.height).toBeGreaterThanOrEqual(740);
+  expect(shortTablet.height).toBeGreaterThan(500);
+  expect(shortTablet.height).toBeLessThan(tallViewport.height);
   expect(shortTablet.scrollHeight).toBeGreaterThan(shortTablet.clientHeight);
   expect(shortTablet.lastHourVisible).toBe(true);
   await page.setViewportSize({ width: 820, height: 1180 });
   await expect(calendar.locator(".trip-calendar-day-heading")).toHaveCount(3);
-  await expect(calendar).toContainText("Добавьте первое событие ниже");
-  await expect(page.locator(".add-item-section")).toBeVisible();
+  await expect(calendar).toContainText("Выберите свободный интервал в сетке");
+  await page.getByRole("navigation", { name: "Разделы поездки" }).getByRole("button", { name: "День", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Добавить в маршрут" })).toBeVisible();
+  await page.getByRole("navigation", { name: "Разделы поездки" }).getByRole("button", { name: "Календарь", exact: true }).click();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: "test-results/calendar-tablet.png", fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -1352,7 +1424,8 @@ test("empty calendar, date navigation and item panel fit tablet and phone", asyn
   await calendar.getByRole("button", { name: "Следующие дни" }).click();
   await expect(calendar.locator(".trip-calendar-day-heading")).toHaveCount(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await page.locator(".item-type-buttons").getByRole("button", { name: "Перелёт", exact: true }).click();
+  await page.getByRole("navigation", { name: "Разделы поездки" }).getByRole("button", { name: "День", exact: true }).click();
+  await page.getByRole("region", { name: "Добавить в маршрут" }).getByRole("button", { name: "Перелёт", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveClass(/modal-panel/);
   await expect(page.getByRole("dialog").getByRole("button", { name: "Сохранить", exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -1363,7 +1436,8 @@ test("item panel slides fully beyond the right edge and reopens on tablet", asyn
   const trip = await fixtureTrip(page);
   await page.setViewportSize({ width: 820, height: 1180 });
   await page.goto(`/admin/trips/${trip.id}`);
-  const addFlight = page.locator(".item-type-buttons").getByRole("button", { name: "Перелёт", exact: true });
+  await page.getByRole("navigation", { name: "Разделы поездки" }).getByRole("button", { name: "День", exact: true }).click();
+  const addFlight = page.getByRole("region", { name: "Добавить в маршрут" }).getByRole("button", { name: "Перелёт", exact: true });
   await addFlight.click();
   const panel = page.locator(".modal-panel");
   await expect(panel).toBeVisible();

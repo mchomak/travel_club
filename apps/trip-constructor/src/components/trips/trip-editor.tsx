@@ -1,24 +1,25 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import Image from "next/image";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Decimal from "decimal.js";
-import { ArrowLeft, CalendarDays, ChevronRight, ClipboardCheck, Eye, FileJson, List, Map as MapIcon, NotebookPen, Plus, Save, Settings2, Wallet } from "lucide-react";
+import { ArrowLeft, CalendarDays, ChevronRight, ClipboardCheck, Eye, FileJson, List, Map as MapIcon, NotebookPen, Plus, Settings2, Wallet } from "lucide-react";
 import styles from "./workspace/workspace.module.css";
-import type { Calculation, CurrencyRateInput, ItemInput, ItemSubtype, ItemType, TripDocument, TripInput } from "@/lib/contracts";
+import type { Calculation, ItemInput, ItemSubtype, ItemType, TripDocument, TripInput } from "@/lib/contracts";
 import { ApiError } from "@/lib/api";
-import { DraftSession, findDraft, openDraft } from "@/lib/draft-session";
-import { calculateTrip, dateList } from "@/lib/pricing";
+import { DraftSession, captureDraftGeneration, isDraftGenerationCurrent, openDraft, openLocalDraft } from "@/lib/draft-session";
+import { calculateTrip } from "@/lib/pricing";
 import { programRangeImpact } from "@/lib/program-dates";
 import { reviewTrip } from "@/lib/day-program";
 import { buildCalendarEntries, type AirportKind } from "@/lib/calendar";
 import { tripApi, tripInput, validationPrompt, type TripValidation } from "@/lib/trips";
 import { tripDirection } from "@/lib/trip-direction";
 import { serializeTripExport } from "@/lib/trip-export";
-import { emptyDay, eventCategories, extraExpenses, formatDate, formatMoney, itemDisplayLabel, newCategoryItem, newItem, statusLabels } from "@/lib/trip-ui";
+import { eventCategories, extraExpenses, formatDate, formatMoney, itemDisplayLabel, newCategoryItem, newItem } from "@/lib/trip-ui";
 import { Confirm, ErrorNotice, Loading, Modal, useTripAccount } from "./ui";
 import { DraftControls } from "./workspace/draft-controls";
+import { CommandMenu } from "./workspace/command-menu";
 import { FormDraftContext, type FormDraft } from "./workspace/form-drafts";
 import { DatePanel } from "./workspace/date-panel";
 import { DayView } from "./workspace/day-view";
@@ -29,11 +30,9 @@ import { TripPreview } from "./preview";
 import { Budget, ConfirmedBudget, QuickCostForm } from "./workspace/budget";
 import { TripForm } from "./trip-form";
 import { ItemForm } from "./item-form";
-import { DayForm, Finances, RatesForm } from "./editor-panels";
+import { DayForm, RatesForm } from "./editor-panels";
 import { TripCalendar } from "./trip-calendar";
 import { AirportBlockForm } from "./airport-block-form";
-import { DayRouteMap } from './day-route-map';
-import { TripBuilder } from './trip-builder';
 import { TravelMaps } from "./travel-maps";
 import { TripReimport } from './trip-reimport';
 import { ImportSourceLink, TripValidationPanel, ValidationIssueContext, type IssueLocation, type ValidationIssue } from "./trip-validation-panel";
@@ -82,15 +81,12 @@ function canonical(value: unknown): unknown {
   if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, canonical(item)]));
   return value;
 }
-function Editor({ session, initialMode, initialStep, initialDay, workspace }: {
-  session: DraftSession; initialMode: "editor" | "builder"; initialStep: number; initialDay?: string; workspace: boolean;
-}) {
+function Editor({ session }: { session: DraftSession }) {
   const userId = useTripAccount();
-  const [mode, setMode] = useState(initialMode);
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot);
-  useEffect(() => { session.setScheduleValidation(workspace); }, [session, workspace]);
+  useEffect(() => { session.setScheduleValidation(true); }, [session]);
   const document = state.document;
-  const trip = state.draft, router = useRouter();
+  const trip = state.draft;
   const direction = useMemo(() => tripDirection(trip), [trip]);
   const flightHistory = useMemo(() => {
     const places: { countryCode: string; city: string }[] = [], seen = new Set<string>();
@@ -107,31 +103,29 @@ function Editor({ session, initialMode, initialStep, initialDay, workspace }: {
     return places;
   }, [trip.items]);
   const [selected, setSelected] = useState<string | null>(() => {
-    if (workspace && typeof window !== "undefined") {
+    if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
       const saved = workspacePreferences(`travel-club:workspace:${userId}:${document.id}`);
       return workspaceDay(trip, params.get("day"), saved.day);
     }
-    return mode === "builder" ? initialDay ?? document.days[0]?.id ?? null : document.days[0]?.id ?? null;
+    return document.days[0]?.id ?? null;
   });
   const workspaceKey = `travel-club:workspace:${userId}:${document.id}`;
   const previousClientSection = useRef<WorkspaceSection>("calendar");
   const [photoBusy, setPhotoBusy] = useState<Set<string>>(() => new Set());
   const [section, setSection] = useState<WorkspaceSection>(() => {
-    if (!workspace || typeof window === "undefined") return "calendar";
+    if (typeof window === "undefined") return "calendar";
     const explicit = new URLSearchParams(window.location.search).get("section");
     if (isWorkspaceSection(explicit)) return explicit;
     const saved = workspacePreferences(workspaceKey); return isWorkspaceSection(saved.section ?? null) ? saved.section as WorkspaceSection : "calendar";
   });
-  const [step, setStep] = useState(initialStep);
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<"settings" | "day" | "rates" | "dates" | null>(null), [editing, setEditing] = useState<ItemInput | null>(null), [deleting, setDeleting] = useState<ItemInput | null>(null);
-  const [inlineEditing, setInlineEditing] = useState<ItemInput | null>(null);
+  const [dialog, setDialog] = useState<"settings" | "day" | "rates" | "dates" | null>(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("panel") === "settings" ? "settings" : null), [editing, setEditing] = useState<ItemInput | null>(null), [deleting, setDeleting] = useState<ItemInput | null>(null);
   const [quickCost, setQuickCost] = useState<ItemInput | null>(null);
   const [editingType, setEditingType] = useState<ItemType | null>(null);
   const [itemPanelOpen, setItemPanelOpen] = useState(false), [requireTypeChoice, setRequireTypeChoice] = useState(false);
   const [airportEditing, setAirportEditing] = useState<{ itemId: string; kind: AirportKind } | null>(null), [airportPanelOpen, setAirportPanelOpen] = useState(false);
-  const [dismissedDateError, setDismissedDateError] = useState<Error | null>(null), [previewBusy, setPreviewBusy] = useState(false);
+  const [dismissedDateError, setDismissedDateError] = useState<Error | null>(null);
   const rangeImpact = useRef<ReturnType<typeof programRangeImpact> | null>(null);
   const [formDirty, setFormDirty] = useState(false);
   const [workInvalid, setWorkInvalid] = useState(false);
@@ -159,6 +153,9 @@ function Editor({ session, initialMode, initialStep, initialDay, workspace }: {
   const updateFormDirty = useCallback((dirty: boolean) => { formDirtyRef.current = dirty; setFormDirty(dirty); }, []);
   const [navigationNotice, setNavigationNotice] = useState("");
   const [historySaveError, setHistorySaveError] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [toolbarTarget, setToolbarTarget] = useState<HTMLDivElement | null>(null);
+  const [clientToolbar, setClientToolbar] = useState<HTMLDivElement | null>(null);
   const workspaceUrl = useRef(typeof window === "undefined" ? "" : window.location.href);
   const historyChange = useRef(0);
   const pendingHistory = useRef(false);
@@ -169,7 +166,7 @@ function Editor({ session, initialMode, initialStep, initialDay, workspace }: {
     setFormSlot({ id: crypto.randomUUID() });
     setHistorySaveError(false);
     updateFormDirty(false);
-    if (workspace && pendingHistory.current) {
+    if (pendingHistory.current) {
       const url = new URL(window.location.href);
       if (url.pathname === `/admin/trips/${document.id}`) {
         const saved = workspacePreferences(workspaceKey);
@@ -211,18 +208,19 @@ function Editor({ session, initialMode, initialStep, initialDay, workspace }: {
       const sequence = ++historyChange.current;
       const url = new URL(window.location.href);
       const path = `/admin/trips/${document.id}`;
-      if (workspace && workInvalid) {
+      if (workInvalid) {
         window.history.replaceState(window.history.state, "", workspaceUrl.current);
         setNavigationNotice("Заполните обязательные поля или удалите запись перед переходом.");
         return;
       }
-      if (url.pathname !== path && url.pathname !== path + "/builder") return;
-      if (workspace) {
+      if (url.pathname !== path) return;
+      {
         if (mapDirty) {
+          window.history.replaceState(window.history.state, "", workspaceUrl.current);
           setNavigationNotice("Сначала сохраните или отмените выбор остановок карты.");
           return;
         }
-        if (formDirty || dialog || itemPanelOpen || airportPanelOpen || inlineEditing || quickCost) {
+        if (formDirty || dialog || itemPanelOpen || airportPanelOpen || quickCost) {
           if (formDirty) {
             try {
               if (!session.getSnapshot().forms[formSlot.id]) throw new Error("Form checkpoint is not available.");
@@ -240,7 +238,7 @@ function Editor({ session, initialMode, initialStep, initialDay, workspace }: {
             if (sequence !== historyChange.current) return;
           }
           setDialog(null); setEditing(null); setEditingType(null); setItemPanelOpen(false);
-          setInlineEditing(null); setQuickCost(null); setAirportEditing(null); setAirportPanelOpen(false);
+          setQuickCost(null); setAirportEditing(null); setAirportPanelOpen(false);
           setFormSlot({ id: crypto.randomUUID() }); updateFormDirty(false);
           pendingHistory.current = false;
           setHistorySaveError(false);
@@ -254,17 +252,14 @@ function Editor({ session, initialMode, initialStep, initialDay, workspace }: {
         setSelected(workspaceDay(session.draft, nextDay, saved.day));
         return;
       }
-      setMode(url.pathname === path ? "editor" : "builder");
-      setStep(Number(url.searchParams.get("step")) || 2);
-      setSelected(url.searchParams.get("day") ?? session.draft.days[0]?.id ?? null);
     };
     window.addEventListener("popstate", back);
     return () => window.removeEventListener("popstate", back);
-  }, [document.id, session, workspace, workspaceKey, mapDirty, workInvalid, formDirty, formSlot.id, dialog, itemPanelOpen, airportPanelOpen, inlineEditing, quickCost, updateFormDirty]);
+  }, [document.id, session, workspaceKey, mapDirty, workInvalid, formDirty, formSlot.id, dialog, itemPanelOpen, airportPanelOpen, quickCost, updateFormDirty]);
   const change = (patch: Partial<TripInput>) => session.change({ ...session.draft, ...patch },
     Object.keys(patch).length === 1 && "pricing_percent" in patch ? "pricing_percent" : undefined);
   const days = trip.days.filter(d => d.date >= trip.start_date && d.date <= trip.end_date).sort((a, b) => a.date.localeCompare(b.date));
-  const day = days.find(d => d.id === selected) ?? (selected || mode === "builder" ? days[0] : undefined);
+  const day = days.find(d => d.id === selected) ?? (selected ? days[0] : undefined);
   const dayId = day?.id ?? null;
   const calendarEntries = buildCalendarEntries(days, trip.items, days.map(value => value.date));
   const placedItemIds = new Set([...calendarEntries.events, ...calendarEntries.hotelBars].map(entry => entry.itemId));
@@ -281,7 +276,6 @@ function Editor({ session, initialMode, initialStep, initialDay, workspace }: {
   function restoreDates() {
     setDismissedDateError(error);
     const { start_date, end_date } = state.document;
-    if (!workspace) { change({ start_date, end_date }); return; }
     const base = tripInput(state.document);
     const impact = rangeImpact.current ?? programRangeImpact(base, trip.start_date, trip.end_date);
     const currentDays = new Set(trip.days.map(value => value.id));
@@ -294,25 +288,9 @@ function Editor({ session, initialMode, initialStep, initialDay, workspace }: {
     });
   }
   async function save(confirm = false) { try { await session.save(confirm); } catch { /* Error is presented alongside the retained draft. */ } }
-  async function leave(path: string) {
-    if (workInvalid) { setNavigationNotice("Заполните обязательные поля или удалите запись перед переходом."); return; }
-    if (mapDirty) { setNavigationNotice("Сначала сохраните или отмените выбор остановок карты."); return; }
-    if (formDirty || dialog || itemPanelOpen || airportPanelOpen || inlineEditing) { setNavigationNotice("Сначала сохраните или отмените открытую форму."); return; }
-    if (!path.endsWith("/preview")) {
-      // Both routes use this same Editor. Changing the view needs no RSC request or PUT.
-      const url = new URL(path, window.location.origin);
-      window.history.pushState(null, "", url);
-      setMode(url.pathname === `/admin/trips/${document.id}/builder` ? "builder" : "editor");
-      setStep(Number(url.searchParams.get("step")) || 2);
-      if (url.searchParams.has("day")) setSelected(url.searchParams.get("day"));
-      return;
-    }
-    setPreviewBusy(true);
-    try { await session.save(); if (!formDirtyRef.current) router.push(path); else setNavigationNotice("Сначала примените или отмените изменения в открытой форме."); } catch { /* Stay with the retained draft and error. */ } finally { setPreviewBusy(false); }
-  }
   function canOpenForm() {
     if (workInvalid) { setNavigationNotice("Заполните обязательные поля или удалите запись перед переходом."); return false; }
-    if (!dialog && !editing && !airportEditing && !inlineEditing && !quickCost && !formDirtyRef.current) return true;
+    if (!dialog && !editing && !airportEditing && !quickCost && !formDirtyRef.current) return true;
     setNavigationNotice("Сначала сохраните или отмените открытую форму.");
     return false;
   }
@@ -322,28 +300,23 @@ function Editor({ session, initialMode, initialStep, initialDay, workspace }: {
     setDialog(target);
   }
   function editDay(dayId: string) {
-    if (workspace) { if (!canOpenForm()) return; setSelected(dayId); navigateWorkspace("day", dayId); return; }
-    if (mode === "editor") { void leave(`/admin/trips/${document.id}/builder?step=4&day=${encodeURIComponent(dayId)}`); return; }
     if (!canOpenForm()) return;
-    setNavigationNotice(""); setSelected(dayId); setDialog("day");
+    setSelected(dayId); navigateWorkspace("day", dayId);
   }
-  function preview() { return leave(`/admin/trips/${document.id}/preview`); }
   function navigateWorkspace(value: WorkspaceSection, nextDay = dayId) {
     if (!canOpenForm() || mapDirty) { if (mapDirty) setNavigationNotice("Сначала сохраните или отмените выбор остановок карты."); return; }
     if (value === "client" && section !== "client") previousClientSection.current = section;
     setNavigationNotice(""); setSection(value);
     if (value === "review" && !validation && !validationBusy) void checkValidation();
-    const url = new URL(window.location.href); url.searchParams.set("workspace", "v2"); url.searchParams.set("section", value);
+    const url = new URL(window.location.href); url.searchParams.delete("workspace"); url.searchParams.delete("panel"); url.searchParams.set("section", value);
     if (nextDay) url.searchParams.set("day", nextDay); else url.searchParams.delete("day");
     window.history.pushState(null, "", url);
     workspaceUrl.current = url.href;
   }
   useEffect(() => {
-    if (!workspace) return;
     try { localStorage.setItem(workspaceKey, JSON.stringify({ section, day: dayId })); } catch { /* Optional display preference. */ }
-  }, [workspace, workspaceKey, section, dayId]);
-  function changeStep(value: number) { if (dialog || itemPanelOpen || airportPanelOpen) return; if (inlineEditing) { setNavigationNotice("Сначала сохраните или отмените открытую форму."); return; } setStep(value); }
-  function selectDay(value: string) { if (dialog || itemPanelOpen || airportPanelOpen) return; if (inlineEditing || formDirty || mapDirty) { setNavigationNotice("Сначала сохраните или отмените открытую форму."); return; } setSelected(value); if (workspace) { const url = new URL(window.location.href); url.searchParams.set("day", value); window.history.pushState(null, "", url); workspaceUrl.current = url.href; } }
+  }, [workspaceKey, section, dayId]);
+  function selectDay(value: string) { if (dialog || itemPanelOpen || airportPanelOpen) return; if (formDirty || mapDirty) { setNavigationNotice("Сначала сохраните или отмените открытую форму."); return; } setSelected(value); const url = new URL(window.location.href); url.searchParams.set("day", value); window.history.pushState(null, "", url); workspaceUrl.current = url.href; }
   function editDestination(day: string) {
     if (formDirtyRef.current) return;
     finishForm();
@@ -354,52 +327,26 @@ function Editor({ session, initialMode, initialStep, initialDay, workspace }: {
     workspaceUrl.current = url.href;
     setDialog("day");
   }
-  useEffect(() => {
-    if (mode !== "builder") return;
-    const url = new URL(window.location.href); url.searchParams.set("step", String(step));
-    if (dayId) url.searchParams.set("day", dayId); else url.searchParams.delete("day");
-    window.history.replaceState(window.history.state, "", url);
-  }, [mode, step, dayId]);
   function nextPosition(targetDayId: string | null) { return Math.max(-1, ...trip.items.filter(item => item.day_id === targetDayId).map(item => item.position)) + 1; }
   function openEditor(item: ItemInput, chooseType = false) {
     if (!canOpenForm()) return;
     setSelectedItemId(item.id); setNavigationNotice(""); setRequireTypeChoice(chooseType); setEditing(item); setEditingType(item.type); setItemPanelOpen(true);
   }
-  function openInlineEditor(item: ItemInput) {
-    if (inlineEditing?.id === item.id) return;
-    if (!canOpenForm()) return;
-    setSelectedItemId(item.id); setNavigationNotice(""); setInlineEditing(item);
-  }
-  function closeInlineEditor() { setInlineEditing(null); finishForm(); }
   function canCloseItemEditor(editor: "inline" | "panel") {
     if (!formDirtyRef.current) return true;
     setDiscardEditor(editor);
     return false;
   }
   function requestDelete(item: ItemInput) {
-    if (formDirtyRef.current && inlineEditing && inlineEditing.id !== item.id) {
-      setNavigationNotice("Сначала сохраните или отмените открытую форму."); return;
-    }
     setDeleting(item);
-  }
-  function isSavedItem(item: ItemInput) {
-    return trip.items.some(saved => saved.id === item.id);
-  }
-  function submitInline(item: ItemInput, rate?: CurrencyRateInput) {
-    if (!inlineEditing) return;
-    const moved = item.day_id !== inlineEditing.day_id ? { ...item, position: nextPosition(item.day_id) } : item;
-    change({ items: trip.items.some(existing => existing.id === moved.id) ? trip.items.map(existing => existing.id === moved.id ? moved : existing) : [...trip.items, moved], rates: rate ? [...trip.rates.filter(existing => existing.currency !== rate.currency), rate] : trip.rates });
-    closeInlineEditor();
   }
   function closeEditor() { finishForm(); setItemPanelOpen(false); }
   function add(type: ItemType) {
     const subtype = ({ transfer: "bus", meal: "restaurant", activity: "activity" } as Partial<Record<ItemType, ItemSubtype>>)[type] ?? null;
     const item = { ...newCategoryItem(type, subtype, day ?? null, trip.base_currency, trip.start_date), position: nextPosition(dayId) };
-    if (mode === "builder" && ((step === 2 && type === "flight") || (step === 3 && type === "hotel"))) { openInlineEditor(item); return; }
     openEditor(item);
   }
   function addExpense(subtype: ItemSubtype) {
-    if (mode === "editor") setSelected(null);
     openEditor({ ...newCategoryItem("other", subtype, null, trip.base_currency, trip.start_date), position: nextPosition(null) });
   }
   function createRange(targetDayId: string, start: string, end: string) {
@@ -440,7 +387,6 @@ function Editor({ session, initialMode, initialStep, initialDay, workspace }: {
   function openItem(itemId: string) {
     const item = trip.items.find(candidate => candidate.id === itemId);
     if (!item) return;
-    if (mode === "builder" && ((step === 2 && item.type === "flight") || (step === 3 && item.type === "hotel"))) { openInlineEditor(item); return; }
     openEditor(item);
   }
   const validationStale = !!validation && (!online || validationNeedsRefresh || state.dirty || formDirty || state.status === "saving" || validation.version !== state.document.version);
@@ -453,7 +399,15 @@ function Editor({ session, initialMode, initialStep, initialDay, workspace }: {
       ? <ValidationIssueContext issue={activeIssue.issue} location={activeIssue.location} stale={validationStale}>{content}</ValidationIssueContext>
       : content;
   }
-  function closeDetailsDialog() { finishForm(); setDialog(null); setActiveIssue(null); }
+  function closeDetailsDialog() {
+    finishForm(); setDialog(null); setActiveIssue(null);
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("panel")) {
+      url.searchParams.delete("panel");
+      window.history.replaceState(window.history.state, "", url);
+      workspaceUrl.current = url.href;
+    }
+  }
   async function checkValidation({ mutate, appliedVersion }: { mutate?: () => Promise<unknown>; appliedVersion?: number } = {}) {
     if (validationRequest.current && appliedVersion === undefined) return;
     const request = Symbol();
@@ -485,13 +439,13 @@ function Editor({ session, initialMode, initialStep, initialDay, workspace }: {
   }
   useEffect(() => {
     if (!online) { lastAutoValidation.current = null; return; }
-    if (!(validationOpen || (workspace && section === "review")) || state.dirty || state.status !== "saved" || formDirty) return;
+    if (!(validationOpen || section === "review") || state.access !== "verified" || state.dirty || state.status !== "saved" || formDirty) return;
     if (lastAutoValidation.current === state.document.version) return;
     lastAutoValidation.current = state.document.version;
     void checkValidation({ appliedVersion: state.document.version });
     // Recheck only after a confirmed revision, not after validation state changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [validationOpen, workspace, section, online, state.dirty, state.status, state.document.version, formDirty]);
+  }, [validationOpen, section, online, state.access, state.dirty, state.status, state.document.version, formDirty]);
   function navigateIssue(issue: ValidationIssue) {
     if (!canOpenForm()) return;
     const snapshot = session.getSnapshot();
@@ -510,7 +464,6 @@ function Editor({ session, initialMode, initialStep, initialDay, workspace }: {
     const targetDayExists = targetDay && days.some(value => value.id === targetDay);
     if (targetDayExists) {
       setSelected(targetDay);
-      if (mode === "builder") setStep(4);
     }
     if (item) {
       setActiveIssue({ issue, surface: "item", location: itemIssueLocation(issue, item, scope === "items" ? fields : []) });
@@ -524,7 +477,7 @@ function Editor({ session, initialMode, initialStep, initialDay, workspace }: {
     } else setValidationError("Указанные данные маршрута недоступны. Проверьте маршрут снова.");
   }
   function openReimport() {
-    if (session.getSnapshot().dirty || session.getSnapshot().status === "saving" || formDirtyRef.current || dialog || itemPanelOpen || airportPanelOpen || inlineEditing) {
+    if (session.getSnapshot().dirty || session.getSnapshot().status === "saving" || formDirtyRef.current || dialog || itemPanelOpen || airportPanelOpen) {
       setValidationError("Сначала сохраните изменения и закройте открытые формы.");
       return;
     }
@@ -538,7 +491,7 @@ function Editor({ session, initialMode, initialStep, initialDay, workspace }: {
     void checkValidation({ appliedVersion: updated.version });
   }
   async function exportValidationTrip() {
-    if (formDirtyRef.current || dialog || itemPanelOpen || airportPanelOpen || inlineEditing) { setValidationError("Сначала примените или отмените открытую форму."); return; }
+    if (formDirtyRef.current || dialog || itemPanelOpen || airportPanelOpen) { setValidationError("Сначала примените или отмените открытую форму."); return; }
     setValidationBusy(true); setValidationError("");
     try {
       const saved = await session.save();
@@ -585,10 +538,10 @@ function Editor({ session, initialMode, initialStep, initialDay, workspace }: {
     }
   }
   const airportFlight = airportEditing && trip.items.find(item => item.id === airportEditing.itemId && item.type === "flight");
-  const saveLabel = formDirty ? "Есть незавершённые изменения в форме" : { saved: "Сохранено", dirty: "Есть изменения", saving: "Сохранение…", error: "Не удалось сохранить", conflict: "Конфликт версий" }[state.status];
+  const saveLabel = state.access === "checking" ? "\u041f\u0440\u043e\u0432\u0435\u0440\u044f\u0435\u0442\u0441\u044f \u0434\u043e\u0441\u0442\u0443\u043f" : formDirty ? "Есть незавершённые изменения в форме" : { saved: "Сохранено", dirty: "Есть изменения", saving: "Сохранение…", error: "Не удалось сохранить", conflict: "Конфликт версий" }[state.status];
   const renderCalendar = (visibleDayId?: string) => <TripCalendar
           visibleDayId={visibleDayId}
-          preferenceKey={!visibleDayId && workspace ? `travel-club:calendar-scale:${userId}:${document.id}` : undefined}
+          preferenceKey={!visibleDayId ? `travel-club:calendar-scale:${userId}:${document.id}` : undefined}
           title={visibleDayId ? "Календарь выбранного дня" : undefined}
           accessibleLabel={visibleDayId ? "Календарь выбранного дня" : undefined}
           selectedItemId={selectedItemId}
@@ -615,30 +568,29 @@ function Editor({ session, initialMode, initialStep, initialDay, workspace }: {
           <div className="unscheduled-heading"><div><h2 id="unscheduled-title">Без времени</h2><p>Пункты маршрута без времени остаются доступными здесь.</p></div></div>
           {eventsWithoutSchedule.length ? <div className="unscheduled-list">{eventsWithoutSchedule.map(item => { const cost = calculation?.items.find(value => value.id === item.id); const itemDay = days.find(value => value.id === item.day_id); return <button key={item.id} className="unscheduled-item" onClick={() => openEditor(item)}><span><small>{item.day_id ? itemDay ? formatDate(itemDay.date, true) : "День вне диапазона" : "Вся поездка"} · {itemDisplayLabel(item)}</small><strong>{item.title}</strong></span><b>{cost ? formatMoney(cost.normalized_amount, trip.base_currency) : "—"}</b><ChevronRight size={18} aria-hidden /></button>; })}</div> : <p className="unscheduled-empty">Пока нет пунктов маршрута без времени.</p>}
         </section>;
-  const financePanel = <Finances trip={trip} calculation={calculation} error={state.dirty ? estimate.error : null} onChange={change} onRates={() => openDialog("rates")} onOpenItem={openItem} />;
   const editingSavedItem = editing && trip.items.some(item => item.id === editing.id);
   const editingFlight = editingType === "flight";
-  const formActive = !!(dialog || itemPanelOpen || inlineEditing || airportPanelOpen || quickCost);
+  const formActive = !!(dialog || itemPanelOpen || airportPanelOpen || quickCost);
   return <FormDraftContext.Provider value={formActive ? { draft: trip, recovered: formSlot.recovered, write: remember } : null}>
-    {workspace ? <header data-trip-workspace={section} className={styles.top}><Link href="/admin/trips" className={styles.back}><ArrowLeft size={18} aria-hidden />Поездки</Link><div className={styles.title}><button type="button" onClick={() => openDialog("settings")}>{trip.internal_title}</button><span title={direction || undefined}>{direction && `${direction} · `}{formatDate(trip.start_date)} — {formatDate(trip.end_date)} · {trip.participants} участников</span></div><div className={styles.actions}><span role="status">{saveLabel}</span><button type="button" onClick={openReimport} disabled={formActive || state.dirty || state.status === "saving"}><FileJson size={17} aria-hidden />Импорт</button><button type="button" onClick={() => void exportValidationTrip()} disabled={validationBusy || formActive}><FileJson size={17} aria-hidden />Экспорт</button><button type="button" onClick={() => openDialog("settings")}><Settings2 size={17} aria-hidden />Настройки</button></div></header> : <><Link href="/admin/trips" className="back-link"><ArrowLeft size={17} aria-hidden />Все поездки</Link><div className="editor-heading"><div className="min-w-0"><span className={`status-badge status-${trip.status}`}>{statusLabels[trip.status]}</span><h1>{trip.internal_title}</h1><p>{direction && `${direction} · `}{formatDate(trip.start_date)} — {formatDate(trip.end_date)} · {days.length} дней · {trip.participants} участников</p><p className="editor-quick-total">Себестоимость <strong>{calculation ? formatMoney(calculation.cost_total, trip.base_currency) : "—"}</strong></p></div><div className="editor-actions"><button className="secondary-button" onClick={() => openDialog("settings")}><Settings2 size={17} aria-hidden />Параметры</button><button className="secondary-button" onClick={() => { void preview(); }} disabled={previewBusy || formDirty}><Eye size={17} aria-hidden />Клиентский вид</button><button className="primary-button" onClick={() => { void save(); }} disabled={state.status === "saving" || state.status === "conflict" || formDirty}><Save size={17} aria-hidden />Сохранить</button><button className="secondary-button" disabled={previewBusy || formDirty} onClick={() => { void leave(mode === "builder" ? `/admin/trips/${document.id}` : `/admin/trips/${document.id}/builder?step=4`); }}>{mode === "builder" ? "Полный редактор" : "Пошаговый конструктор"}</button><p role="status" className={`save-status ${state.status === "error" ? "text-danger" : ""}`}>{saveLabel}</p></div></div></>}
-    {workspace && section !== "client" && <nav className={styles.nav} aria-label="Разделы поездки">{workspaceSections.map(([id, label, Icon]) => <button key={id} type="button" aria-pressed={section === id} onClick={() => navigateWorkspace(id)}><Icon size={18} aria-hidden />{label}</button>)}</nav>}
+    <header data-trip-workspace={section} className={styles.top}><Link href="/admin/trips" className={styles.back}><ArrowLeft size={18} aria-hidden /><Image src="/admin/travel-club.svg" width={68} height={32} alt="Travel Club" /><span>Поездки</span></Link><div className={styles.title}><button type="button" title={trip.internal_title} onClick={() => openDialog("settings")}>{trip.internal_title}</button><span title={direction || undefined}>{direction && `${direction} · `}{formatDate(trip.start_date)} — {formatDate(trip.end_date)} · {trip.participants} участников</span></div><div ref={setToolbarTarget} className={styles.toolbar} /><div className={styles.actions}><CommandMenu><button type="button" onClick={openReimport} disabled={state.access !== "verified" || formActive || state.dirty || state.status === "saving"}><FileJson size={17} aria-hidden />Импорт</button><button type="button" onClick={() => void exportValidationTrip()} disabled={validationBusy || formActive}><FileJson size={17} aria-hidden />Экспорт</button><button type="button" onClick={() => openDialog("settings")}><Settings2 size={17} aria-hidden />Настройки</button><button type="button" disabled={formActive || mapDirty || workInvalid || state.access !== "verified" || state.status !== "saved"} onClick={() => setHistoryOpen(true)}>История версий</button><button type="button" disabled={formActive} onClick={() => openDialog("dates")}>Даты поездки</button></CommandMenu></div></header>
+    {section !== "client" && <nav className={styles.nav} aria-label="Разделы поездки">{workspaceSections.map(([id, label, Icon]) => <button key={id} type="button" aria-pressed={section === id} onClick={() => navigateWorkspace(id)}><Icon size={18} aria-hidden />{label}</button>)}</nav>}
     <DraftControls session={session} state={state} active={formSlot.id} blocked={formActive || mapDirty || workInvalid}
-      recover={recoverForm} apply={reimportApplied}>
-      {workspace && <button className="secondary-button" type="button" disabled={formActive} onClick={() => openDialog("dates")}>Даты поездки</button>}
+      recover={recoverForm} apply={reimportApplied} historyOpen={historyOpen} onHistoryClose={() => setHistoryOpen(false)} saveLabel={saveLabel} toolbarTarget={section === "client" ? clientToolbar : toolbarTarget}>
+      {trip.items.some(item => item.price_pending) && <button type="button" className={styles.financeNotice} title="Стоимость некоторых переездов не указана. Добавьте цены в бюджете." onClick={() => navigateWorkspace("budget")}>Смета неполная</button>}
       <button className="secondary-button" type="button" aria-expanded={validationOpen} onClick={() => setValidationOpen(!validationOpen)}>Проверка маршрута{validationStale ? " · устарела" : validation ? ` · ${validation.issues.filter(issue => !issue.ignored).length}` : ""}</button>
     </DraftControls>
     {state.document.unapplied_import_id && <p className="finance-warning" role="status">Часть исходных данных не применена. Смета неполная, публикация недоступна. <ImportSourceLink draftId={state.document.unapplied_import_id} /></p>}
     {navigationNotice && <p role="status" className="finance-warning">{navigationNotice}</p>}
-    {workspace && section !== "review" && validationError && <p role="alert" className="finance-warning">{validationError}</p>}
-    {(validationOpen || (workspace && section === "review")) && <div className="my-4">
-      {workspace && section === "review" && !validation && !validationBusy && <button className="secondary-button" type="button" onClick={() => void checkValidation()}>Проверить маршрут</button>}
+    {section !== "review" && validationError && <p role="alert" className="finance-warning">{validationError}</p>}
+    {(validationOpen || section === "review") && <div className="my-4">
+      {section === "review" && !validation && !validationBusy && <button className="secondary-button" type="button" onClick={() => void checkValidation()}>Проверить маршрут</button>}
       {validationBusy && <p role="status">Проверяем сохранённый маршрут…</p>}
       {validationError && <p role="alert" className="finance-warning">{validationError}</p>}
       {validationStale && <p role="status" className="finance-warning">{validationNeedsRefresh ? "Результат устарел. Проверьте маршрут снова." : "Результат устарел: проверяется только сохранённая версия. Сохраните изменения и проверьте маршрут снова."}</p>}
       {!online && <p role="status">Нет сети. Маршрут не проверен сервером целиком.</p>}
       {(state.dirty || !online) && reviewTrip(trip).filter(issue => issue.code === "time_conflict").map(issue => <div key={`${issue.dayId}:${issue.itemIds.join(":")}`} role="status" className="finance-warning"><p>Локальная проверка: {issue.message}</p>{issue.itemIds.map(id => <button key={id} type="button" className="text-link" onClick={() => openItem(id)}>Открыть {trip.items.find(item => item.id === id)?.title || "событие"}</button>)}</div>)}
       {(state.dirty || !online) && trip.items.some(item => item.price_pending) && <div role="status" className="finance-warning"><strong>В текущем черновике стоимость ещё уточняется:</strong><ul>{trip.items.filter(item => item.price_pending).map(item => <li key={item.id}><button type="button" className="text-link" onClick={() => openItem(item.id)}>{item.title || "Событие"}</button></li>)}</ul></div>}
-      {validation && <TripValidationPanel reviewLayout={workspace} issues={(state.dirty || !online) ? validation.issues.filter(issue => issue.code !== "price_pending" || !trip.items.some(item => item.id === issue.item_id && item.price_pending)) : validation.issues} fixedIssues={validation.fixed_issues} checkedAt={validation.checked_at} checkedVersion={validation.version} selectedIds={validationSelection} stale={validationStale} importDraftId={state.document.unapplied_import_id}
+      {validation && <TripValidationPanel trip={trip} reviewLayout issues={(state.dirty || !online) ? validation.issues.filter(issue => issue.code !== "price_pending" || !trip.items.some(item => item.id === issue.item_id && item.price_pending)) : validation.issues} fixedIssues={validation.fixed_issues} checkedAt={validation.checked_at} checkedVersion={validation.version} selectedIds={validationSelection} stale={validationStale} importDraftId={state.document.unapplied_import_id}
         onSelect={validationBusy ? undefined : setValidationSelection} onNavigate={validationBusy ? undefined : navigateIssue}
         onRevalidate={validationBusy ? undefined : () => { void checkValidation(); }}
         onGeneratePrompt={validationStale || validationBusy ? undefined : ids => { setPrompt(validationPrompt(state.document, validation.issues, ids)); setPromptNotice(""); }}
@@ -650,46 +602,30 @@ function Editor({ session, initialMode, initialStep, initialDay, workspace }: {
       {prompt && <div className="my-4"><label htmlFor="validation-prompt">Промпт для исправления</label><textarea id="validation-prompt" className="w-full" rows={10} readOnly value={prompt} /><button type="button" className="secondary-button" disabled={validationStale || validationBusy} onClick={() => { void copyPrompt(); }}>Скопировать промпт</button>{promptNotice && <p role="status">{promptNotice}</p>}</div>}
     </div>}
     {reimportOpen && <Modal title="Обновление маршрута" onClose={() => setReimportOpen(false)}><TripReimport key={document.id} tripId={document.id} currentVersion={state.document.version} onApplied={reimportApplied} /></Modal>}
-    {trip.items.some(item => item.price_pending) && <p className="finance-warning" role="status">Смета неполная: стоимость некоторых переездов не указана. Добавьте цены в финансовой сводке.</p>}
-    {error && state.status !== "conflict" && <ErrorNotice error={error} retry={error instanceof ApiError && [401, 403, 404].includes(error.status) ? undefined : () => { void save(); }} />}
+    {error && state.status !== "conflict" && <ErrorNotice error={error} retry={error instanceof ApiError && [401, 403, 404].includes(error.status) ? undefined : () => {
+      if (state.access === "checking") void session.recheckAccess();
+      else void save();
+    }} />}
     {error instanceof ApiError && error.status === 401 && <Link href={`/admin/login?next=/admin/trips/${document.id}`} className="secondary-button">Войти заново</Link>}
     {!parity && <div className="error-notice" role="alert">Предварительный расчёт отличается от сервера. {state.dirty ? `До сохранения показан предварительный расчёт; подтверждённая версия ${document.version}: ${formatMoney(document.calculation.cost_total, document.base_currency)}.` : `Показана серверная смета версии ${document.version}.`} Проверьте условия расчёта.</div>}
     {!parity && state.dirty && <ConfirmedBudget document={document} />}
     {datesChanged && error instanceof ApiError && error.status === 422 && <div className="mt-3 mb-6" role="status"><p className="text-muted mb-3">Новые даты ещё не сохранены. Исправьте условия элементов или верните диапазон {formatDate(state.document.start_date)} — {formatDate(state.document.end_date)}. Остальные изменения останутся в черновике.</p><button className="secondary-button" onClick={restoreDates}>Вернуть прежние даты</button></div>}
-    {!workspace && <TravelMaps id={document.id} dirty={state.dirty || formDirty || state.status === "saving"} version={state.document.version} onDirtyChange={setMapDirty} />}
-    {workspace ? <div className={styles.content}>
+    <div className={styles.content}>
       <div className={styles.calendarWorkspace} hidden={section !== "calendar"}>{renderCalendar()}{section === "calendar" && unscheduledPanel}</div>
       {section === "day" && <nav className={styles.days} aria-label="Дни поездки">{days.map(value => <button key={value.id} type="button" aria-pressed={dayId === value.id} onClick={() => selectDay(value.id)}>{formatDate(value.date, true)}</button>)}</nav>}
       {section === "day" && <>{dayId && <DayView trip={trip} dayId={dayId} selectedItemId={selectedItemId} calculation={calculation}
-        onOpen={openItem} onDetails={() => openDialog("day")} onFreeTime={createFreeTime} onReorder={reorderDay} />}
+        onOpen={openItem} onDetails={() => openDialog("day")} onFreeTime={createFreeTime} onReorder={reorderDay} onAddEvent={() => add("other")} />}
         <section className="add-item-section" aria-label="Добавить в маршрут"><h2>Добавить в маршрут</h2><div className="item-type-buttons">{eventCategories.map(({ type, label }) => <button key={type} onClick={() => add(type)}><Plus size={15} aria-hidden />{label}</button>)}</div></section></>}
+      <div hidden={section !== "map"}><TravelMaps id={document.id} dirty={state.dirty || formDirty || state.status === "saving"} version={state.document.version} onDirtyChange={setMapDirty} /></div>
       {section === "map" && dayId && <MapView trip={trip} dayId={dayId} onDayChange={selectDay} onChange={change} onAddTransfer={applyTransfer} onOpenItem={openItem} selectedItemId={selectedItemId} onSelectItem={setSelectedItemId} />}
       {section === "notes" && <WorkView trip={trip} onChange={next => session.change(next)} onInvalidChange={setWorkInvalid} onTrip={() => openDialog("settings")}
         onDay={id => { if (!days.some(day => day.id === id) || !canOpenForm()) return; setSelected(id); navigateWorkspace("day", id); }}
         onItem={id => { const item = trip.items.find(value => value.id === id); if (!item || !canOpenForm()) return; const targetDay = item.day_id && days.some(day => day.id === item.day_id) ? item.day_id : dayId; if (targetDay) setSelected(targetDay); navigateWorkspace("day", targetDay); openItem(id); }} />}
-      {section === "client" && <><ClientView trip={trip} tripId={document.id} onChange={next => session.change(next)} onBack={() => navigateWorkspace(previousClientSection.current)} onSave={() => void save()} saveLabel={saveLabel} version={state.document.version} dirty={state.dirty} saving={state.status === "saving"} onInvalidChange={setWorkInvalid} onPhotoBusy={(key, busy) => setPhotoBusy(previous => { const next = new Set(previous); if (busy) next.add(key); else next.delete(key); return next; })} onPhotoChange={(key, value) => { const current = session.draft; session.change(key === "cover" ? { ...current, cover_photo_id: value } : { ...current, days: current.days.map(day => day.id === key ? { ...day, photo_id: value } : day) }); }} />
-        <TripPreview id={document.id} embedded revision={state.document.version} blocked={state.dirty || state.status !== "saved" || state.localStatus !== "saved" || photoBusy.size > 0 || formDirty || workInvalid} /></>}
+      {section === "client" && <><ClientView toolbarRef={setClientToolbar} trip={trip} tripId={document.id} onChange={next => session.change(next)} onBack={() => navigateWorkspace(previousClientSection.current)} onSave={() => void save()} saveLabel={saveLabel} version={state.document.version} dirty={state.dirty} saving={state.status === "saving"} onInvalidChange={setWorkInvalid} onPhotoBusy={(key, busy) => setPhotoBusy(previous => { const next = new Set(previous); if (busy) next.add(key); else next.delete(key); return next; })} onPhotoChange={(key, value) => { const current = session.draft; session.change(key === "cover" ? { ...current, cover_photo_id: value } : { ...current, days: current.days.map(day => day.id === key ? { ...day, photo_id: value } : day) }); }} />
+        <TripPreview id={document.id} embedded revision={state.document.version} blocked={state.access !== "verified" || state.dirty || state.status !== "saved" || state.localStatus !== "saved" || photoBusy.size > 0 || formDirty || workInvalid} /></>}
       {section === "budget" && <><Budget trip={trip} calculation={calculation} version={document.version} provisional={state.dirty || state.status === "saving"} onChange={change} onRates={() => openDialog("rates")} onOpenItem={openItem} onEditCost={item => { if (canOpenForm()) setQuickCost(item); }} />{estimate.error && state.dirty && <p role="alert" className="finance-warning">{estimate.error}</p>}{expensePanel}</>}
-    </div> : mode === "builder" ? <TripBuilder trip={trip} days={days} dayId={dayId} step={step} selectedItemId={selectedItemId} activeItem={inlineEditing} calculation={calculation}
-      renderItemForm={itemId => inlineEditing?.id === itemId ? <ItemForm key={inlineEditing.id} context={step === 2 ? "long-haul" : "default"} initial={inlineEditing} trip={trip} flightHistory={flightHistory} playgroundCompact
-        onDirtyChange={updateFormDirty} onDelete={isSavedItem(inlineEditing) ? () => requestDelete(inlineEditing) : undefined}
-        onCancel={() => { if (canCloseItemEditor("inline")) closeInlineEditor(); }} onSubmit={submitInline} /> : null}
-      calendar={renderCalendar} map={dayId && <DayRouteMap trip={trip} dayId={dayId} onChange={change} onAddTransfer={applyTransfer} onOpenItem={openItem} hideBoundaries selectedItemId={selectedItemId} onSelectItem={setSelectedItemId} />}
-      finances={financePanel} expenses={expensePanel} busy={previewBusy || formDirty} onStep={changeStep} onDay={selectDay} onSelectItem={setSelectedItemId} onOpenItem={openItem} onDelete={requestDelete} onAdd={add}
-      onSettings={() => openDialog("settings")} onDayDetails={() => openDialog("day")} onChange={change} onFinish={() => { void leave(`/admin/trips/${document.id}`); }} /> : <div className="editor-layout">
-      <div className="route-workspace">
-        {renderCalendar()}
-        {dayId&&<DayRouteMap trip={trip} dayId={dayId} onChange={change} onAddTransfer={applyTransfer} onOpenItem={openItem}/>}
-        <section className="add-item-section" aria-label="Добавить в маршрут">
-          <div><h2>Добавить в маршрут</h2><p>{day ? `Выбран ${formatDate(day.date)}. Выберите тип события.` : "Выберите тип события. Дату можно указать в форме."}</p></div>
-          <div className="item-type-buttons">{eventCategories.map(({ type, label }) => <button key={type} onClick={() => add(type)}><Plus size={15} aria-hidden />{label}</button>)}</div>
-        </section>
-        {expensePanel}
-        {unscheduledPanel}
-      </div>
-      {financePanel}
-    </div>}
-    {dialog === "settings" && <Modal variant={workspace ? "panel" : "dialog"} title="Параметры поездки" onRequestClose={() => { if (workspace && formDirtyRef.current) { setNavigationNotice("Примените изменения или нажмите «Отмена» в форме."); return false; } return true; }} onClose={closeDetailsDialog}>{inIssueContext("settings", <TripForm initial={trip} showDates={!workspace} action="Применить изменения" onDirtyChange={updateFormDirty} onCancel={closeDetailsDialog} onSubmit={values => { const range = dateList(values.start_date, values.end_date); const added = range.filter(date => !trip.days.some(d => d.date === date)).map(emptyDay); change({ ...values, ...(workspace ? { start_date: trip.start_date, end_date: trip.end_date } : {}), days: workspace ? trip.days : [...trip.days, ...added], rates: values.base_currency !== trip.base_currency ? [] : trip.rates }); closeDetailsDialog(); }} />)}{workspace && <section aria-label="Страны и города"><h3>Страны и города</h3><p>{formDirty ? "Примените изменения в параметрах, чтобы изменить место дня." : "Укажите место для каждого дня поездки."}</p>{days.map(value => <button key={value.id} type="button" className="secondary-button" disabled={formDirty} onClick={() => editDestination(value.id)}>{formatDate(value.date, true)} · {[value.country, value.city].filter(Boolean).join(", ") || "Указать место"}</button>)}</section>}</Modal>}
+    </div>
+    {dialog === "settings" && <Modal variant="panel" title="Параметры поездки" onRequestClose={() => { if (formDirtyRef.current) { setNavigationNotice("Примените изменения или нажмите «Отмена» в форме."); return false; } return true; }} onClose={closeDetailsDialog}>{inIssueContext("settings", <TripForm initial={trip} showDates={false} action="Применить изменения" onDirtyChange={updateFormDirty} onCancel={closeDetailsDialog} onSubmit={values => { change({ ...values, start_date: trip.start_date, end_date: trip.end_date, days: trip.days, rates: values.base_currency !== trip.base_currency ? [] : trip.rates }); closeDetailsDialog(); }} />)}{<section aria-label="Страны и города"><h3>Страны и города</h3><p>{formDirty ? "Примените изменения в параметрах, чтобы изменить место дня." : "Укажите место для каждого дня поездки."}</p>{days.map(value => <button key={value.id} type="button" className="secondary-button" disabled={formDirty} onClick={() => editDestination(value.id)}>{formatDate(value.date, true)} · {[value.country, value.city].filter(Boolean).join(", ") || "Указать место"}</button>)}</section>}</Modal>}
     {dialog === "dates" && <Modal variant="panel" title="Даты поездки" onClose={closeDetailsDialog} onRequestClose={() => {
       if (!formDirtyRef.current) return true;
       setNavigationNotice("Примените новые даты или нажмите «Отмена» в форме.");
@@ -700,14 +636,15 @@ function Editor({ session, initialMode, initialStep, initialDay, workspace }: {
       closeDetailsDialog();
       if (confirmRemoval) void save(true);
     }} /></Modal>}
-    {dialog === "day" && day && <Modal variant={workspace ? "panel" : "dialog"} title="Детали дня" onClose={closeDetailsDialog}>{inIssueContext("day", <DayForm day={day} tripId={document.id} onDirtyChange={updateFormDirty} onCancel={closeDetailsDialog} onSave={updated => { change({ days: trip.days.map(d => d.id === updated.id ? updated : d) }); closeDetailsDialog(); }} />)}</Modal>}
+    {dialog === "day" && day && <Modal variant="panel" title="Детали дня" onClose={closeDetailsDialog}>{inIssueContext("day", <DayForm day={day} tripId={document.id} onDirtyChange={updateFormDirty} onCancel={closeDetailsDialog} onSave={updated => { change({ days: trip.days.map(d => d.id === updated.id ? updated : d) }); closeDetailsDialog(); }} />)}</Modal>}
     {dialog === "rates" && <Modal title="Валюты и курсы" onClose={closeDetailsDialog}>{withHistoryError(<RatesForm trip={trip} onDirtyChange={updateFormDirty} onCancel={closeDetailsDialog} onSave={rates => { change({ rates }); closeDetailsDialog(); }} />)}</Modal>}
     {quickCost && <Modal variant="panel" title={`Стоимость: ${quickCost.title}`} onRequestClose={() => { if (formDirtyRef.current) { setNavigationNotice("Примените или отмените изменения стоимости."); return false; } return true; }} onClose={() => { finishForm(); setQuickCost(null); }}><QuickCostForm key={quickCost.id} initial={quickCost} trip={trip} onDirtyChange={updateFormDirty} onCancel={() => { finishForm(); setQuickCost(null); }} onSave={(item, rate) => { change({ items: trip.items.map(existing => existing.id === item.id ? item : existing), rates: rate ? [...trip.rates.filter(existing => existing.currency !== rate.currency), rate] : trip.rates }); finishForm(); setQuickCost(null); }} /></Modal>}
     {editing && <Modal variant="panel" open={itemPanelOpen}
       title={editingSavedItem ? editingFlight ? "Редактирование авиаперелёта" : "Редактирование элемента" : editingFlight ? "Новый перелёт" : "Новый элемент"}
       onRequestClose={() => canCloseItemEditor("panel")}
       onClose={() => { if (itemPanelOpen) closeEditor(); setEditing(null); setEditingType(null); setActiveIssue(null); }}>
-      {inIssueContext("item", <ItemForm context={mode === "builder" && step === 2 ? "long-haul" : "default"} initial={editing} trip={trip} flightHistory={flightHistory} requireTypeChoice={requireTypeChoice} requireSchedule={workspace} onDirtyChange={updateFormDirty} onTypeChange={setEditingType} useDialogHeading playgroundCompact
+      {formDirty && <p role="status" className={styles.editorDirty}>Есть незавершённые изменения в форме</p>}
+      {inIssueContext("item", <ItemForm context="default" initial={editing} trip={trip} flightHistory={flightHistory} requireTypeChoice={requireTypeChoice} requireSchedule onDirtyChange={updateFormDirty} onTypeChange={setEditingType} useDialogHeading playgroundCompact
         onDelete={editingSavedItem ? () => requestDelete(editing) : undefined}
         onCancel={() => { if (canCloseItemEditor("panel")) closeEditor(); }}
         onSubmit={(item, rate) => {
@@ -716,33 +653,60 @@ function Editor({ session, initialMode, initialStep, initialDay, workspace }: {
           closeEditor();
         }} />)}
     </Modal>}
-    {discardEditor && <Confirm title="Закрыть без сохранения?" action="Не сохранять" onClose={() => setDiscardEditor(null)} onConfirm={() => { if (discardEditor === "inline") closeInlineEditor(); else closeEditor(); setDiscardEditor(null); }}>Несохранённые изменения в событии будут потеряны.</Confirm>}
+    {discardEditor && <Confirm title="Закрыть без сохранения?" action="Не сохранять" onClose={() => setDiscardEditor(null)} onConfirm={() => { closeEditor(); setDiscardEditor(null); }}>Несохранённые изменения в событии будут потеряны.</Confirm>}
     {airportEditing && airportFlight && <Modal variant="panel" open={airportPanelOpen} title={airportEditing.kind === "before" ? "Приезд в аэропорт" : "Выход из аэропорта"} onClose={() => { if (airportPanelOpen) finishForm(); setAirportPanelOpen(false); setAirportEditing(null); }}>{withHistoryError(<AirportBlockForm flight={airportFlight} days={days} kind={airportEditing.kind} onDirtyChange={updateFormDirty} onCancel={() => { finishForm(); setAirportPanelOpen(false); }} onSave={duration => { const field = airportEditing.kind === "before" ? "airport_before_minutes" : "airport_after_minutes"; change({ items: trip.items.map(item => item.id === airportFlight.id ? { ...item, [field]: duration } : item) }); finishForm(); setAirportPanelOpen(false); }} />)}</Modal>}
-    {deleting && <Confirm title="Удалить элемент?" action="Удалить элемент" onClose={() => setDeleting(null)} onConfirm={() => { change({ items: trip.items.filter(i => i.id !== deleting.id) }); if (inlineEditing?.id === deleting.id) closeInlineEditor(); if (editing?.id === deleting.id && itemPanelOpen) closeEditor(); setDeleting(null); }}>«{deleting.title}» будет удалён из маршрута и сметы.{formDirty && (editing?.id === deleting.id || inlineEditing?.id === deleting.id) && " Несохранённые изменения в форме будут потеряны."}</Confirm>}
+    {deleting && <Confirm title="Удалить элемент?" action="Удалить элемент" onClose={() => setDeleting(null)} onConfirm={() => { change({ items: trip.items.filter(i => i.id !== deleting.id) }); if (editing?.id === deleting.id && itemPanelOpen) closeEditor(); setDeleting(null); }}>«{deleting.title}» будет удалён из маршрута и сметы.{formDirty && (editing?.id === deleting.id) && " Несохранённые изменения в форме будут потеряны."}</Confirm>}
     {dateRemoval && <Confirm title="Сократить поездку?" action="Удалить дни и сохранить" onClose={restoreDates} onConfirm={() => { setDismissedDateError(error); void save(true); }}><p>Заполненные дни, которые будут удалены:</p><ul className="my-3 list-disc pl-5">{removedDates.map(date => <li key={date}><time dateTime={date}>{formatDate(date)}</time></li>)}</ul><p>Их элементы и заметки будут удалены. Отмена вернёт прежний диапазон поездки и сохранит содержимое дней.</p></Confirm>}
   </FormDraftContext.Provider>;
 }
-export function TripEditor({ id, mode = "editor", initialStep, initialDay, workspace = false }: { id: string; mode?: "editor" | "builder"; initialStep?: number; initialDay?: string; workspace?: boolean }) {
+function AuthorizedEditor({ session }: { session: DraftSession }) {
+  const state = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot);
+  if (state.access === "unauthorized") return <div role="alert">Сессия закончилась. <Link href="/admin/login">Войдите снова</Link>. Локальные правки не удаляются автоматически.</div>;
+  if (state.access === "forbidden" || state.access === "not-found") return <div role="alert">Поездка недоступна или не найдена. Локальные правки не удаляются автоматически.</div>;
+  return <>
+    {state.access === "checking" && <p role="status">Локальная версия на устройстве. Проверяется доступ к поездке.</p>}
+    <Editor session={session} />
+  </>;
+}
+
+export function TripEditor({ id }: { id: string }) {
   const userId = useTripAccount();
   const query = useQuery({
     queryKey: ["editor", userId, id], gcTime: 0, networkMode: "always", refetchOnReconnect: false, refetchOnWindowFocus: false,
-    queryFn: async () => {
-      if (userId && !navigator.onLine) {
-        const active = findDraft(userId, id);
-        if (active) return active;
+    queryFn: async ({ signal }) => {
+      const generation = userId ? captureDraftGeneration(userId) : null;
+      const assertCurrent = () => {
+        if (signal.aborted || (generation !== null && !isDraftGenerationCurrent(generation))) throw new Error("Session closed.");
+      };
+      // The recovered draft also uses this reader after the route query has ended.
+      const get = async () => {
+        const document = await tripApi.get(id, userId);
+        if (document.id !== id) throw new Error("Сервер вернул другую поездку.");
+        return document;
+      };
+      const save = (tripId: string, input: Parameters<typeof tripApi.save>[1], confirm?: boolean, operationId?: string) => tripApi.save(tripId, input, confirm, operationId, userId);
+      if (userId) {
+        let local: DraftSession | null;
+        try { local = await openLocalDraft(userId, id, save, get); }
+        catch (cause) { throw new Error("\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043f\u0440\u043e\u0447\u0438\u0442\u0430\u0442\u044c \u0447\u0435\u0440\u043d\u043e\u0432\u0438\u043a \u043d\u0430 \u0443\u0441\u0442\u0440\u043e\u0439\u0441\u0442\u0432\u0435. \u041f\u043e\u0432\u0442\u043e\u0440\u0438\u0442\u0435 \u043f\u043e\u043f\u044b\u0442\u043a\u0443.", { cause }); }
+        assertCurrent();
+        if (local) return local;
       }
-      const document = await tripApi.get(id, userId);
-      if (document.id !== id) throw new Error("Сервер вернул другую поездку.");
-      return userId
-        ? openDraft(userId, document, (id, input, confirm, operationId) => tripApi.save(id, input, confirm, operationId, userId))
-        : new DraftSession(document, tripApi.save);
+      let document: TripDocument;
+      try { document = await get(); }
+      catch (error) {
+        if (userId && error instanceof ApiError && error.status === 0) throw new Error("\u041d\u0430 \u0443\u0441\u0442\u0440\u043e\u0439\u0441\u0442\u0432\u0435 \u043d\u0435\u0442 \u0441\u043e\u0445\u0440\u0430\u043d\u0451\u043d\u043d\u043e\u0439 \u043a\u043e\u043f\u0438\u0438 \u043f\u043e\u0435\u0437\u0434\u043a\u0438. \u041f\u0440\u043e\u0432\u0435\u0440\u044c\u0442\u0435 \u0441\u043e\u0435\u0434\u0438\u043d\u0435\u043d\u0438\u0435 \u0438 \u043f\u043e\u0432\u0442\u043e\u0440\u0438\u0442\u0435 \u043f\u043e\u043f\u044b\u0442\u043a\u0443.", { cause: error });
+        throw error;
+      }
+      assertCurrent();
+      return userId ? openDraft(userId, document, save) : new DraftSession(document, tripApi.save);
     },
   });
-  const url = typeof window === "undefined" ? null : new URLSearchParams(window.location.search);
-  const requestedStep = Number(url?.get("step")), urlStep = Number.isInteger(requestedStep) && requestedStep >= 1 && requestedStep <= 6 ? requestedStep : 2;
-  const step = initialStep ?? (mode === "builder" ? urlStep : 2);
-  const day = initialDay ?? (mode === "builder" ? url?.get("day") ?? undefined : undefined);
   if (query.isPending) return <Loading />;
-  if (query.isError && !query.data) return <ErrorNotice error={query.error} retry={() => { void query.refetch(); }} />;
-  return <Editor key={`${userId}:${id}:${mode}`} session={query.data} initialMode={mode} initialStep={step} initialDay={day} workspace={workspace} />;
+  if (query.isError && !query.data) {
+    if (query.error instanceof ApiError && query.error.status === 401) return <div role="alert">Сессия закончилась. <Link href="/admin/login">Войдите снова</Link>.</div>;
+    if (query.error instanceof ApiError && [403, 404].includes(query.error.status)) return <div role="alert">Поездка недоступна или не найдена.</div>;
+    return <ErrorNotice error={query.error} retry={() => { void query.refetch(); }} />;
+  }
+  return <AuthorizedEditor key={`${userId}:${id}`} session={query.data} />;
 }

@@ -1,4 +1,5 @@
 "use client";
+import { BrandSelect } from "./brand-fields";
 import { useRecoveredForm, useRememberForm } from "./workspace/form-drafts";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import styles from "./flight-editor.module.css";
@@ -336,7 +337,7 @@ export function ItemForm({
   const cost = { item, initial, trip, typeChosen, calculation, rate, setRate };
   const hotelNightsWarning = item.type === "hotel" && item.calculation_mode === "per_person_per_day" && !syncNights && nights > 0 && item.duration_days !== nights && <p className="field-hint">В сохранённом расчёте указано {item.duration_days} дней. Измените даты проживания, чтобы пересчитать стоимость по числу ночей.</p>;
   const typeSelector = <Field label="Тип события" wide>
-    <select value={typeChosen ? category : ""} onChange={event => {
+    <BrandSelect value={typeChosen ? category : ""} onChange={event => {
       const type = event.target.value as ItemType | "";
       if (!type) {
         if (!flight) setTypeChosen(false);
@@ -350,7 +351,7 @@ export function ItemForm({
       {eventCategories.filter(option => context !== "long-haul" || option.type === "flight" || option.type === "transfer")
         .map(({ type, label }) => <option key={type} value={type}>{label}</option>)}
       {category === "other" && typeChosen && <option value="other">Допрасход</option>}
-    </select>
+    </BrandSelect>
   </Field>;
   const draftOptions = draftCategory ? subtypeOptions[draftCategory]?.filter(option => context !== "long-haul" || (option.value !== "taxi" && option.value !== "walk") || option.value === displaySubtype(initial)) : undefined;
   function applyCategory(type: ItemType, subtype: string) {
@@ -361,14 +362,14 @@ export function ItemForm({
   }
   const categorySelector = <div className={styles.compactCategoryChoice}>
     <div className={styles.compactCategoryFields}>
-      <Field label="Тип события"><select value={draftCategory} onChange={event => {
+      <Field label="Тип события"><BrandSelect value={draftCategory} onChange={event => {
         const next = event.target.value as ItemType;
         setDraftCategory(next); setDraftSubtype("");
-      }}><option value="">Выберите тип события</option>{eventCategories.filter(option => context !== "long-haul" || option.type === "flight" || option.type === "transfer").map(({ type, label }) => <option key={type} value={type}>{label}</option>)}{(category === "other" || draftCategory === "other") && <option value="other">Допрасход</option>}</select></Field>
-      <Field label="Подкатегория"><select value={draftSubtype} disabled={!draftCategory} onChange={event => {
+      }}><option value="">Выберите тип события</option>{eventCategories.filter(option => context !== "long-haul" || option.type === "flight" || option.type === "transfer").map(({ type, label }) => <option key={type} value={type}>{label}</option>)}{(category === "other" || draftCategory === "other") && <option value="other">Допрасход</option>}</BrandSelect></Field>
+      <Field label="Подкатегория"><BrandSelect value={draftSubtype} disabled={!draftCategory} onChange={event => {
         const value = event.target.value; setDraftSubtype(value);
         if (isNew && !typeChosen && draftCategory && value) applyCategory(draftCategory, value);
-      }}><option value="">Выберите подкатегорию</option>{draftOptions ? draftOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>) : draftCategory && <option value="none">Без подкатегории</option>}</select></Field>
+      }}><option value="">Выберите подкатегорию</option>{draftOptions ? draftOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>) : draftCategory && <option value="none">Без подкатегории</option>}</BrandSelect></Field>
     </div>
     {typeChosen && <div className={styles.compactCategoryActions}><button type="button" className="secondary-button" onClick={() => setEditingCategory(false)}>Отмена</button><button type="button" className="primary-button" disabled={!draftCategory || !draftSubtype} onClick={() => draftCategory && applyCategory(draftCategory, draftSubtype)}>Применить категорию</button></div>}
   </div>;
@@ -396,7 +397,7 @@ export function ItemForm({
       advanced={(item.type !== "hotel" || !!item.stages?.length) && <CompactStages persistedStages={isNew ? undefined : initial.stages} />}
     /> : <>
     {!specialized && typeSelector}
-    {typeChosen && subtypes && <Field label="Подвид" wide><select value={selectedSubtype ?? ""} onChange={event => changeSubtype(event.target.value ? event.target.value as ItemInput["subtype"] : null)}>{legacySubtype && <option value="">Поезд / автобус (старый тип)</option>}{!selectedSubtype && !legacySubtype && <option value="">Выберите подвид</option>}{subtypes.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></Field>}
+    {typeChosen && subtypes && <Field label="Подвид" wide><BrandSelect value={selectedSubtype ?? ""} onChange={event => changeSubtype(event.target.value ? event.target.value as ItemInput["subtype"] : null)}>{legacySubtype && <option value="">Поезд / автобус (старый тип)</option>}{!selectedSubtype && !legacySubtype && <option value="">Выберите подвид</option>}{subtypes.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</BrandSelect></Field>}
     {flight ? <FlightEditor {...itineraryProps} cost={cost} flightHistory={flightHistory} utcCheck={utcCheck} /> : excursion ? <ExcursionEditor {...itineraryProps} cost={cost} /> : <>
       {item.type === "hotel" ? <EventRouteSection {...itineraryProps} showDetails={false} geographyFields={<div className="field-wide">
         <PlaceCombobox label="Объект из поездки" value={null} options={hotelPlaces} onChange={key => { const place = hotelPlaces.find(option => option.key === key)?.place; if (place) setValue("map_place", place, { shouldDirty: true }); }} />

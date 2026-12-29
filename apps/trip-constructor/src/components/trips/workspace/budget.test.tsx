@@ -1,5 +1,5 @@
 ﻿import { afterEach, expect, test, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Budget, ConfirmedBudget, QuickCostForm } from "./budget";
 import type { TripDocument } from "@/lib/contracts";
@@ -27,8 +27,8 @@ test("budget identifies pending and excluded items and opens their sources or pr
   const trip = { ...newTrip(), start_date: day.date, end_date: day.date, days: [day], items: [item], rates: [] };
   render(<Budget trip={trip} calculation={calculateTrip(trip)} version={3} provisional onChange={() => {}} onRates={() => {}} onOpenItem={open} onEditCost={edit} />);
   expect(screen.getByText(/Предварительный расчёт/)).toHaveTextContent("версия 3");
-  expect(screen.getByText(/Цена уточняется/)).toBeVisible();
-  await user.click(screen.getByRole("button", { name: /Трансфер/ }));
+  expect(within(screen.getByRole("region", { name: "Цены уточняются" })).getByText(/Цена уточняется/)).toBeVisible();
+  await user.click(within(screen.getByRole("region", { name: "Цены уточняются" })).getByRole("button", { name: /Трансфер/ }));
   expect(open).toHaveBeenCalledWith(item.id);
   await user.click(screen.getByRole("button", { name: "Изменить цену" }));
   expect(edit).toHaveBeenCalledWith(item);
@@ -49,11 +49,37 @@ test("switching a hotel to per-person nightly pricing uses the actual nights", a
   const trip = { ...newTrip(), start_date: days[0].date, end_date: days[2].date, days, items: [item], rates: [] };
   const save = vi.fn(), user = userEvent.setup();
   render(<QuickCostForm initial={item} trip={trip} onSave={save} onCancel={() => {}} onDirtyChange={() => {}} />);
-  await user.selectOptions(screen.getByLabelText("Правило расчёта"), "per_person_per_day");
+  await user.click(screen.getByRole("combobox", { name: "Правило расчёта" }));
+  await user.click(screen.getByRole("option", { name: "За человека за ночь" }));
   expect(screen.getByText("600,00 RUB")).toBeVisible();
   await user.clear(screen.getByLabelText("Выезд"));
   await user.type(screen.getByLabelText("Выезд"), "2026-10-03");
   expect(screen.getByText("400,00 RUB")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Применить стоимость" }));
   expect(save).toHaveBeenCalledWith(expect.objectContaining({ calculation_mode: "per_person_per_day", duration_days: 2 }), undefined);
+});
+
+
+test("budget highlights pending prices and preserves authoritative group totals", async () => {
+  const day = emptyDay("2026-10-01"), open = vi.fn();
+  const paid = { ...newItem("hotel", day, "RUB", day.date), title: "Отель", unit_price: "200", calculation_mode: "fixed" as const };
+  const pending = { ...newItem("activity", day, "RUB", day.date), title: "Прогулка", price_pending: true, included: false };
+  const trip = { ...newTrip(), start_date: day.date, end_date: day.date, days: [day], items: [paid, pending], rates: [] };
+  render(<Budget trip={trip} calculation={calculateTrip(trip)} version={3} provisional={false} onChange={vi.fn()} onRates={vi.fn()} onOpenItem={open} onEditCost={vi.fn()} />);
+  expect(screen.getByRole("heading", { name: /Цены уточняются/ })).toHaveTextContent("1");
+  const panel = screen.getByRole("region", { name: "Цены уточняются" });
+  await userEvent.click(within(panel).getByRole("button", { name: /Прогулка/ }));
+  expect(open).toHaveBeenCalledWith(pending.id);
+  expect(screen.getByRole("progressbar", { name: "Проживание" })).toHaveValue(100);
+});
+
+
+test("sales and profit remain available alongside the cost summary", async () => {
+  const day = emptyDay("2026-10-01");
+  const item = { ...newItem("transfer", day, "RUB", day.date), unit_price: "100", calculation_mode: "fixed" as const };
+  const trip = { ...newTrip(), start_date: day.date, end_date: day.date, days: [day], items: [item], rates: [], pricing_percent: "20" };
+  render(<Budget trip={trip} calculation={calculateTrip(trip)} version={1} provisional={false} onChange={vi.fn()} onRates={vi.fn()} onOpenItem={vi.fn()} onEditCost={vi.fn()} />);
+  await userEvent.click(screen.getByText("Цена продажи и прибыль"));
+  expect(screen.getByText("Цена продажи группы").nextSibling).toHaveTextContent("120,00");
+  expect(screen.getByText("Прибыль").nextSibling).toHaveTextContent("20,00");
 });

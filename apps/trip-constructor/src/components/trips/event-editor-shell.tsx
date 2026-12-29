@@ -12,6 +12,9 @@ export interface EventSectionDefinition<Id extends string = string> {
 }
 
 export function openEditorDetails(element?: Element | null) {
+  const hidden = element?.closest("[hidden]");
+  element?.dispatchEvent(new CustomEvent("constructor-editor-reveal", { bubbles: true }));
+  if (hidden && element instanceof HTMLElement) requestAnimationFrame(() => element.focus());
   let details = element?.closest("details");
   while (details) {
     details.open = true;
@@ -40,6 +43,7 @@ export function EventEditorShell({ header, actions, feedback, children, ...props
     for (const element of ref.current.querySelectorAll<HTMLElement>("[name]")) {
       if (getFieldState(element.getAttribute("name") as FieldPath<ItemInput>).invalid) {
         openEditorDetails(element);
+        break;
       }
     }
   }, [errors, getFieldState]);

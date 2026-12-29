@@ -7,6 +7,7 @@ import { programShiftDays } from "./program-dates";
 
 export type SaveTrip = (id: string, trip: TripUpdate, confirm: boolean, operationId?: string) => Promise<TripDocument>;
 export interface DraftState {
+  access: "checking" | "verified" | "unauthorized" | "forbidden" | "not-found";
   draft: TripInput;
   document: TripDocument;
   dirty: boolean;
@@ -19,9 +20,10 @@ export interface DraftState {
   canUndo: boolean;
   canRedo: boolean;
 }
-interface Receipt { version: number; trip: TripInput }
+type Receipt = { version: number; trip: TripInput } | { status: "applied_history_expired"; version: number };
 interface Options {
   auto?: boolean;
+  checking?: boolean;
   storage?: DraftStorage;
   storageError?: Error;
   reopen?: () => Promise<DraftStorage>;
@@ -49,6 +51,7 @@ export class DraftSession {
   private remote: TripDocument | null = null;
   private mergeBase?: TripInput;
   private inFlight: Promise<TripDocument> | null = null;
+  private accessCheck: Promise<void> | null = null;
   private listeners = new Set<() => void>();
   private timer?: ReturnType<typeof setTimeout>;
   private firstEdit?: number;
@@ -68,6 +71,7 @@ export class DraftSession {
     this.pending = local?.pending ?? null;
     this.mergeBase = local?.mergeBase;
     this.state = {
+      access: options.checking ? "checking" : "verified",
       document: base, draft: recover ? local.draft : tripInput(base), dirty: !!recover,
       status: recover ? "dirty" : "saved", error: null, conflicts: [],
       forms: local?.forms ?? {}, canUndo: false, canRedo: false,
@@ -99,7 +103,7 @@ export class DraftSession {
   // document and queue intent. An older completion must not mark later edits durable.
   private async checkpoint() {
     const storage = this.options.storage;
-    if (!storage || this.stopped) return;
+    if (!storage || this.stopped) return this.options.storageError ?? null;
     const revision = ++this.revision;
     const { document, draft, dirty, forms } = this.state;
     const pending = this.pending;
@@ -108,8 +112,11 @@ export class DraftSession {
       if (this.state.localStatus !== "writing") this.emit({ localStatus: "writing" });
       await committed;
       if (revision === this.revision) this.emit({ localStatus: "saved", localError: null });
+      return null;
     } catch (reason) {
-      if (revision === this.revision) this.emit({ localStatus: "error", localError: asError(reason) });
+      const error = asError(reason);
+      if (revision === this.revision) this.emit({ localStatus: "error", localError: error });
+      return error;
     }
   }
   async retryLocal() {
@@ -119,6 +126,7 @@ export class DraftSession {
         const storage = await this.options.reopen();
         if (this.stopped) { storage.release(); return; }
         this.options.storage = storage;
+        this.options.storageError = undefined;
         this.revision = storage.initial?.revision ?? this.revision;
       } catch (error) {
         this.emit({ localStatus: "error", localError: asError(error) });
@@ -145,13 +153,17 @@ export class DraftSession {
     event.returnValue = "";
   };
   private wake = () => {
+    if (this.state.access === "checking" && this.options.get && !this.stopped) {
+      void this.recheckAccess();
+      return;
+    }
     if (!this.blocked && this.state.dirty && this.failures && !this.inFlight) {
       this.failures = 0;
       void this.save().catch(() => {});
     }
   };
   private schedule() {
-    if (!this.options.auto || this.stopped || this.blocked || this.inFlight || this.failures || this.state.status !== "dirty") return;
+    if (!this.options.auto || this.stopped || this.blocked || this.state.access !== "verified" || this.inFlight || this.failures || this.state.status !== "dirty") return;
     this.firstEdit ??= Date.now();
     clearTimeout(this.timer);
     this.timer = setTimeout(() => { void this.save().catch(() => {}); }, Math.min(1400, this.firstEdit + 6000 - Date.now()));
@@ -170,7 +182,50 @@ export class DraftSession {
   }
   private active() {
     if (this.stopped) throw new Error("Сессия редактирования завершена.");
+    if (this.state.access === "checking") throw new Error("\u041f\u0440\u043e\u0432\u0435\u0440\u044f\u0435\u043c \u0434\u043e\u0441\u0442\u0443\u043f.");
     if (this.blocked) throw this.state.error ?? new Error("Войдите снова для синхронизации.");
+  }
+
+  private async denyAccess(access: "unauthorized" | "forbidden" | "not-found", error: Error) {
+    this.blocked = true;
+    clearTimeout(this.timer);
+    // Capture the last intent synchronously, then hide sensitive data immediately.
+    const saving = this.options.storage ? this.checkpoint() : Promise.resolve(null);
+    if (this.stopped) return;
+    this.remote = null;
+    this.pending = null;
+    this.mergeBase = undefined;
+    this.past = [];
+    this.future = [];
+    this.emit({ access, error, status: "error", forms: {}, conflicts: [],
+      document: null as unknown as TripDocument, draft: null as unknown as TripInput });
+    await saving;
+  }
+
+  recheckAccess(): Promise<void> | undefined {
+    if (this.stopped || this.blocked || !this.options.get) return;
+    return this.accessCheck ??= this.verifyAccess(this.options.get).finally(() => {
+      this.accessCheck = null;
+    });
+  }
+
+  async verifyAccess(get: () => Promise<TripDocument>) {
+    try {
+      const document = await get();
+      if (this.stopped || this.blocked) return;
+      if (document.id !== this.document.id) throw new Error("Unexpected trip response.");
+      this.emit({ access: "verified", error: null });
+      if (this.state.dirty && document.version > this.document.version && !this.pending) this.integrate(document);
+      else this.refresh(document);
+      this.schedule();
+    } catch (reason) {
+      if (this.stopped || this.blocked) return;
+      const error = describe(reason);
+      const status = error instanceof ApiError ? error.status : 0;
+      const access = status === 401 ? "unauthorized" : status === 403 ? "forbidden" : status === 404 ? "not-found" : "checking";
+      if (access !== "checking") await this.denyAccess(access, error);
+      else this.emit({ access, error });
+    }
   }
 
   setScheduleValidation(required: boolean) {
@@ -302,11 +357,36 @@ export class DraftSession {
     const receipt = await this.options.receipt?.(operation.id);
     this.active();
     if (receipt) {
-      const fresh = current.version < receipt.version ? await this.options.get!() : current;
+      if (!Number.isInteger(receipt.version) || receipt.version <= operation.input.version ||
+          ("status" in receipt ? receipt.status !== "applied_history_expired" : !receipt.trip)) {
+        throw new Error("Unexpected receipt response.");
+      }
+      // Fetch after the compact receipt: it cannot supply the historical document.
+      const fresh = "status" in receipt || current.version < receipt.version ? await this.options.get!() : current;
       this.active();
-      if (fresh.version < receipt.version || fresh.id !== current.id) throw new Error("Обновите версию поездки.");
+      if (fresh.version < receipt.version || fresh.id !== current.id) throw new Error("Unexpected trip version.");
       if (fresh.version === receipt.version) {
         this.acknowledge(fresh, operation.input);
+      } else if ("status" in receipt) {
+        if (receipt.status !== "applied_history_expired") throw new Error("Unexpected receipt status.");
+        const saved = tripInput(fresh);
+        // Test for later edits against the sent snapshot itself. Rebasing onto
+        // a shortened current trip can otherwise restore already-removed days.
+        const sent: TripInput & Partial<Pick<TripUpdate, "version" | "shift_program_days" | "validate_event_schedule">> = { ...operation.input };
+        delete sent.version;
+        delete sent.shift_program_days;
+        delete sent.validate_event_schedule;
+        const hasLaterEdits = rebaseDraft(operation.input, this.draft, sent) !== sent;
+        this.pending = null;
+        if (!hasLaterEdits) {
+          this.past = [];
+          this.future = [];
+          this.emit({ document: fresh, draft: saved, dirty: false, status: "saved", error: null });
+        } else {
+          // The historical result is unavailable: compare only edits made after
+          // the accepted request against the current authoritative document.
+          this.integrate(fresh, undefined, operation.input);
+        }
       } else {
         const draft = rebaseDraft(operation.input, this.draft, receipt.trip);
         this.pending = null;
@@ -320,6 +400,7 @@ export class DraftSession {
         }
       }
     } else if (current.version > operation.input.version) {
+      if (!stale) throw new Error("Previous save outcome is unknown. Local changes are preserved.");
       this.pending = null;
       this.integrate(current);
     } else if (stale) {
@@ -342,6 +423,7 @@ export class DraftSession {
       while (this.state.dirty) {
         this.active();
         const shift = programShiftDays(this.document, this.draft);
+        const previouslyPending = this.pending !== null;
         const operation = this.pending ?? {
           id: crypto.randomUUID(),
           input: {
@@ -353,7 +435,13 @@ export class DraftSession {
         };
         confirm = false;
         this.pending = operation;
-        if (this.options.storage) await this.checkpoint();
+        const checkpointError = this.options.storage || this.options.storageError
+          ? await this.checkpoint() : null;
+        if (checkpointError) {
+          // This new operation has not been sent; a retry must capture newer edits.
+          if (!previouslyPending) this.pending = null;
+          throw checkpointError;
+        }
         this.active();
         try {
           const saved = await this.persist(this.document.id, operation.input, operation.confirm,
@@ -362,11 +450,15 @@ export class DraftSession {
           if (this.options.storage) await this.checkpoint();
         } catch (error) {
           this.active();
+          if (error instanceof ApiError && error.code === "OPERATION_HISTORY_EXPIRED" && this.options.get && this.options.receipt && ++merges <= 3) {
+            await this.reconcile(operation, false);
+            continue;
+          }
           if (error instanceof ApiError && error.code === "VERSION_CONFLICT" && this.options.get && ++merges <= 3) {
             await this.reconcile(operation, true);
             continue;
           }
-          if (error instanceof ApiError && error.status > 0 && error.status < 500 && error.status !== 408) {
+          if (error instanceof ApiError && error.status > 0 && error.status < 500 && ![401, 403, 404, 408].includes(error.status)) {
             this.pending = null;
           }
           throw error;
@@ -377,7 +469,8 @@ export class DraftSession {
       if (this.stopped || this.remote) throw reason;
       const error = describe(reason);
       const status = error instanceof ApiError ? error.status : 0;
-      this.blocked = [401, 403, 404].includes(status);
+      const access = status === 401 ? "unauthorized" : status === 403 ? "forbidden" : status === 404 ? "not-found" : null;
+      if (access) { await this.denyAccess(access, error); throw error; }
       this.emit({ status: "error", error });
       if (!status || status >= 500 || status === 408) {
         const delay = retryMs[this.failures++];
@@ -396,11 +489,14 @@ export class DraftSession {
 // queue even if the user goes back to the list before the debounce expires.
 interface Entry { userId: string; tripId: string; session?: DraftSession; opening?: Promise<DraftSession> }
 const entries = new Map<string, Entry>();
+let sessionGeneration = 0;
+let activeAccount: string | undefined;
 const keyFor = (userId: string, tripId: string) => userId + "/" + tripId;
 let channel: BroadcastChannel | undefined;
 type Notice = { userId: string; tripId?: string } | null;
 
 function stopMatching(scope: Notice) {
+  sessionGeneration++;
   for (const [key, entry] of entries) {
     if (scope && (entry.userId !== scope.userId || scope.tripId && entry.tripId !== scope.tripId)) continue;
     entries.delete(key);
@@ -429,9 +525,19 @@ export function subscribeDraftNotices() {
 }
 
 function stopOtherAccounts(userId: string) {
+  if (activeAccount !== userId) { sessionGeneration++; activeAccount = userId; }
   for (const entry of entries.values()) {
     if (entry.userId !== userId) stopMatching({ userId: entry.userId });
   }
+}
+
+export function captureDraftGeneration(userId: string): number {
+  stopOtherAccounts(userId);
+  return sessionGeneration;
+}
+
+export function isDraftGenerationCurrent(generation: number): boolean {
+  return generation === sessionGeneration;
 }
 
 export function announceDraftLogin(userId: string) {
@@ -446,6 +552,7 @@ export function hasUnsafeDrafts(userId: string) {
 
 export function closeDrafts(broadcast = true) {
   stopMatching(null);
+  activeAccount = undefined;
   if (broadcast) coordination()?.postMessage(null);
   channel?.close();
   channel = undefined;
@@ -471,8 +578,8 @@ export async function openDraft(userId: string, document: TripDocument, persist:
   const existing = entries.get(key);
   if (existing?.session) {
     const current = existing.session;
-    const { error } = current.getSnapshot();
-    if (!(error instanceof ApiError && error.status === 401)) {
+    const { access } = current.getSnapshot();
+    if (!["unauthorized", "forbidden", "not-found"].includes(access)) {
       current.refresh(document);
       return current;
     }
@@ -500,10 +607,15 @@ export async function openDraft(userId: string, document: TripDocument, persist:
       receipt: async id => {
         try {
           return await apiRequest<Receipt>("/trips/" + encodeURIComponent(tripId) + "/operations/" + encodeURIComponent(id), {
-            headers: tripHeaders(userId), signal: AbortSignal.timeout?.(20000),
+            headers: { ...tripHeaders(userId), "X-Operation-Receipt-Version": "2" }, signal: AbortSignal.timeout?.(20000),
           });
         } catch (error) {
-          if (error instanceof ApiError && error.status === 404) return null;
+          if (error instanceof ApiError && error.status === 404) {
+            // A 404 can also mean the trip was removed or access was revoked.
+            // Recheck the trip before treating the operation as unknown.
+            await tripApi.get(tripId, userId);
+            return null;
+          }
           throw error;
         }
       },
@@ -512,4 +624,43 @@ export async function openDraft(userId: string, document: TripDocument, persist:
     return session;
   })();
   return entry.opening;
+}
+
+// Open only a previously stored branch after the caller has authenticated the account.
+export async function openLocalDraft(userId: string, tripId: string, persist: SaveTrip,
+  get: () => Promise<TripDocument>): Promise<DraftSession | null> {
+  if (!userId) throw new Error("Sign in first.");
+  coordination();
+  stopOtherAccounts(userId);
+  const key = keyFor(userId, tripId);
+  const existing = entries.get(key);
+  if (existing?.session) { void existing.session.recheckAccess(); return existing.session; }
+  if (existing?.opening) return existing.opening;
+  const generation = sessionGeneration;
+  const storage = await openStorage(userId, tripId);
+  if (generation !== sessionGeneration) { storage.release(); throw new Error("Editing session ended."); }
+  if (!storage.initial) { storage.release(); return null; }
+  if (entries.has(key)) { storage.release(); return entries.get(key)?.session ?? null; }
+  const session = new DraftSession(storage.initial.document, persist, {
+    storage, auto: true, checking: true, lock: "constructor-save/" + key, get,
+    reopen: () => openStorage(userId, tripId, Date.now(), true),
+    receipt: async id => {
+      try {
+        return await apiRequest<Receipt>("/trips/" + encodeURIComponent(tripId) + "/operations/" + encodeURIComponent(id), {
+          headers: { ...tripHeaders(userId), "X-Operation-Receipt-Version": "2" }, signal: AbortSignal.timeout?.(20000),
+        });
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) {
+          // A 404 can also mean the trip was removed or access was revoked.
+          // Recheck the trip before treating the operation as unknown.
+          await tripApi.get(tripId, userId);
+          return null;
+        }
+        throw error;
+      }
+    },
+  });
+  entries.set(key, { userId, tripId, session });
+  void session.recheckAccess();
+  return session;
 }

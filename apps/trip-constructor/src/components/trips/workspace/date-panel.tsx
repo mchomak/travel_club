@@ -1,9 +1,11 @@
+import { BrandDate } from "../brand-fields";
 import { useEffect, useState } from "react";
 import type { TripInput } from "@/lib/contracts";
 import { changeProgramRange, programRangeImpact, shiftedProgramEnd, shiftProgram } from "@/lib/program-dates";
 import { formatDate } from "@/lib/trip-ui";
 import { Field } from "../ui";
 import { useRecoveredForm, useRememberForm } from "./form-drafts";
+import styles from "./workspace.module.css";
 
 export function DatePanel({ draft, onChange, onCancel, onDirtyChange }: {
   draft: TripInput;
@@ -45,13 +47,13 @@ export function DatePanel({ draft, onChange, onCancel, onDirtyChange }: {
     }
   }}>
     <div className="form-grid">
-      <fieldset className="field-wide space-y-2">
+      <fieldset className={`field-wide space-y-2 ${styles.dateModes}`}>
         <legend>Что сделать с датами?</legend>
         <label className="flex min-h-11 items-center gap-2"><input type="radio" name="date-action" checked={mode === "range"} onChange={() => update({ mode: "range" })} />Изменить диапазон</label>
         <label className="flex min-h-11 items-center gap-2"><input type="radio" name="date-action" checked={mode === "shift"} onChange={() => update({ mode: "shift" })} />Перенести программу</label>
       </fieldset>
-      <Field label={mode === "shift" ? "Новое начало" : "Начало поездки"}><input type="date" required value={start} onChange={event => update({ start: event.target.value })} /></Field>
-      {mode === "range" ? <Field label="Окончание поездки"><input type="date" required min={start} value={end} onChange={event => update({ end: event.target.value })} /></Field>
+      <Field label={mode === "shift" ? "Новое начало" : "Начало поездки"}><BrandDate required value={start} onChange={event => update({ start: event.target.value })} /></Field>
+      {mode === "range" ? <Field label="Окончание поездки"><BrandDate required min={start} value={end} onChange={event => update({ end: event.target.value })} /></Field>
         : <p className="self-end">Новое окончание · {shiftedEnd ? formatDate(shiftedEnd) : "—"}</p>}
     </div>
     {mode === "shift" && <p className="finance-warning my-3">Дни и проживание сдвинутся вместе. Местное время и введённые смещения UTC сохранятся. Сверьте их и актуальность маршрутов на новые даты. Длительность можно изменить в режиме «Изменить диапазон».</p>}

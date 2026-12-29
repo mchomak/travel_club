@@ -1,3 +1,4 @@
+import { nativeSelect, selectBrandOption } from "./brand-fields-test";
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -19,7 +20,7 @@ test('editing the price of a reloaded transfer saves the entered value', async (
   const price = screen.getByLabelText('Цена за единицу') as HTMLInputElement;
   const displayedPrice = price.value;
   fireEvent.focus(price);
-  expect(price).toHaveValue(displayedPrice);
+  expect(nativeSelect(price)).toHaveValue(displayedPrice);
   await user.clear(price);
   await user.type(price, '234');
   await user.click(screen.getByRole('button', { name: 'Сохранить' }));
@@ -41,7 +42,7 @@ test.each([
   const price = screen.getByLabelText('Цена машины');
   const displayedPrice = (price as HTMLInputElement).value;
   fireEvent.focus(price);
-  expect(price).toHaveValue(displayedPrice);
+  expect(nativeSelect(price)).toHaveValue(displayedPrice);
   await user.click(screen.getByRole('button', { name: 'Сохранить' }));
   expect(save).toHaveBeenCalledWith(item, undefined);
 });
@@ -55,7 +56,7 @@ test('editing a saved fractional price preserves the entered decimal amount', as
   render(<ItemForm initial={item} trip={trip} playgroundCompact onSubmit={save} onCancel={() => {}} />);
   await user.click(screen.getByText('Стоимость', { selector: 'strong' }));
   const price = screen.getByLabelText('Цена машины');
-  expect(price).toHaveValue('123.40');
+  expect(nativeSelect(price)).toHaveValue('123.40');
   await user.clear(price);
   await user.type(price, '234.56');
   await user.click(screen.getByRole('button', { name: 'Сохранить' }));
@@ -92,7 +93,7 @@ test.each([
   const user = userEvent.setup();
   render(<ItemForm initial={item} trip={trip} playgroundCompact onSubmit={save} onCancel={() => {}} />);
   await user.click(screen.getByText('Стоимость', { selector: 'strong' }));
-  await user.selectOptions(screen.getByLabelText('Статус стоимости'), status);
+  await selectBrandOption(user, screen.getByLabelText('Статус стоимости'), status);
   if (entered) {
     const price = screen.getByLabelText('Цена машины');
     await user.clear(price);

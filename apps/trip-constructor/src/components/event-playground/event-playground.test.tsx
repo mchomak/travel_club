@@ -1,3 +1,4 @@
+import { nativeSelect, selectBrandOption } from "../trips/brand-fields-test";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
@@ -12,18 +13,18 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 test("validation navigation opens the compact stages section when a stage is unavailable", async () => {
   const issue = { id: "stage-issue", code: "missing_stage", category: "schedule", severity: "warning", title: "Этап", message: "Проверьте этап", path: "items/0/stages" };
   render(<ValidationIssueContext issue={issue} location={{ section: "stages", unavailable: true }} stale={false}><ItemForm initial={base} trip={{ ...trip, items: [base] }} playgroundCompact onCancel={() => {}} onSubmit={() => {}} /></ValidationIssueContext>);
-  const section = screen.getByText("Дополнительные настройки", { selector: "strong" }).closest("details")!;
+  const section = screen.getByText("Дополнительные настройки", { selector: "strong" }).closest("[data-editor-section]") as HTMLElement;
   expect(await within(section).findByText(/Проверьте этап/)).toBeInTheDocument();
-  expect(section).toHaveAttribute("open");
+  expect(section).toBeVisible();
   expect(within(section).getByText(/Это поле недоступно/)).toBeInTheDocument();
 });
 
 test("validation navigation opens the compact schedule and focuses its field", async () => {
   const issue = { id: "time-issue", code: "invalid_time", category: "schedule", severity: "error", title: "Время", message: "Проверьте время", path: "items/0/start_time" };
   render(<ValidationIssueContext issue={issue} location={{ section: "schedule", field: "start_time" }} stale={false}><ItemForm initial={base} trip={{ ...trip, items: [base] }} playgroundCompact onCancel={() => {}} onSubmit={() => {}} /></ValidationIssueContext>);
-  const section = screen.getByText("Расписание", { selector: "strong" }).closest("details")!;
+  const section = document.querySelector('[data-editor-section="schedule"]') as HTMLElement;
   const message = await within(section).findByText("Проверьте время");
-  expect(section).toHaveAttribute("open");
+  expect(section).toBeVisible();
   expect(section.querySelector('[name="start_time"]')).toHaveFocus();
   expect(message.closest('[role="status"]')).toBeInTheDocument();
 });
@@ -41,14 +42,15 @@ test("sections open independently and the summary follows edits saved locally", 
   const fetchSpy = vi.spyOn(globalThis, "fetch");
   render(<EventPlayground />);
   const dialog = await screen.findByRole("dialog", { name: /Редактирование/ });
-  const route = within(dialog).getByText("Маршрут", { selector: "strong" }).closest("details")!;
-  const schedule = within(dialog).getByText("Расписание", { selector: "strong" }).closest("details")!;
-  expect(route).not.toHaveAttribute("open");
-  expect(schedule).not.toHaveAttribute("open");
+  const route = within(dialog).getByText("Маршрут", { selector: "strong" }).closest("[data-editor-section]") as HTMLElement;
+  const schedule = dialog.querySelector('[data-editor-section="schedule"]') as HTMLElement;
+  expect(route).toBeVisible();
+  expect(schedule).not.toBeVisible();
   await userEvent.click(within(route).getByText("Маршрут", { selector: "strong" }));
-  await userEvent.click(within(schedule).getByText("Расписание"));
-  expect(route).toHaveAttribute("open");
-  expect(schedule).toHaveAttribute("open");
+  await userEvent.click(within(dialog).getByRole("tab", { name: "Расписание" }));
+  expect(route).not.toBeVisible();
+  expect(schedule).toBeVisible();
+  await userEvent.click(within(dialog).getByRole("tab", { name: "Основное" }));
   const title = screen.getByLabelText("Название события");
   await userEvent.clear(title);
   await userEvent.type(title, "Тестовый поезд");
@@ -98,37 +100,37 @@ test("route points can be changed or unlinked without losing their names", async
 test("schedule groups show next day, elapsed time and invalid dates", async () => {
   render(<EventPlayground />);
   const dialog = await screen.findByRole("dialog", { name: /Редактирование/ });
-  await userEvent.click(within(dialog).getByText("Расписание", { selector: "strong" }));
+  await userEvent.click(within(dialog).getByRole("tab", { name: "Расписание" }));
   const departure = within(dialog).getByRole("group", { name: "Отправление" });
   const arrival = within(dialog).getByRole("group", { name: "Прибытие" });
-  expect(within(departure).getByLabelText("Дата начала")).toHaveValue("2026-11-03");
+  expect(nativeSelect(within(departure).getByRole("combobox", { name: "Дата начала" }))).toHaveValue("2026-11-03");
   expect(within(arrival).getByText("Следующий день")).toBeInTheDocument();
   expect(within(dialog).getByText("Продолжительность").parentElement).toHaveTextContent("10 ч 33 мин");
   expect(within(dialog).getByText("UTC+07:00", { selector: "span" })).toBeInTheDocument();
   await userEvent.click(within(dialog).getByText("Часовые пояса"));
-  await userEvent.selectOptions(within(dialog).getByLabelText("UTC при прибытии"), "480");
+  await selectBrandOption(userEvent, within(dialog).getByLabelText("UTC при прибытии"), "480");
   expect(within(dialog).getByText("Продолжительность").parentElement).toHaveTextContent("9 ч 33 мин");
   expect(within(dialog).getByText("UTC+07:00 → UTC+08:00")).toBeInTheDocument();
-  await userEvent.selectOptions(within(arrival).getByLabelText("Дата окончания"), "2026-11-03");
+  await selectBrandOption(userEvent, within(arrival).getByRole("combobox", { name: "Дата окончания" }), "2026-11-03");
   expect(within(arrival).getByRole("status")).toHaveTextContent("окончание должно быть позже начала");
 });
 
 test("cost distinguishes all participants, manual count, unknown price and exclusion", async () => {
   render(<EventPlayground />);
   const dialog = await screen.findByRole("dialog", { name: /Редактирование/ });
-  await userEvent.click(within(dialog).getByText("Стоимость", { selector: "strong" }));
+  await userEvent.click(within(dialog).getByRole("tab", { name: "Стоимость" }));
   const choice = within(dialog).getByLabelText("Участники");
-  expect(choice).toHaveValue("all");
-  expect(within(dialog).getByLabelText("Цена билета")).toHaveValue("1050");
+  expect(nativeSelect(choice)).toHaveValue("all");
+  expect(nativeSelect(within(dialog).getByLabelText("Цена билета"))).toHaveValue("1050");
   expect(within(dialog).queryByLabelText("Количество участников")).not.toBeInTheDocument();
-  await userEvent.selectOptions(choice, "manual");
+  await selectBrandOption(userEvent, choice, "manual");
   const count = within(dialog).getByLabelText("Количество участников");
   await userEvent.clear(count);
   await userEvent.type(count, "3");
   expect(within(dialog).getByText("Итого за группу").parentElement).toHaveTextContent("3 150,00 THB");
-  await userEvent.selectOptions(within(dialog).getByLabelText("Статус стоимости"), "pending");
+  await selectBrandOption(userEvent, within(dialog).getByLabelText("Статус стоимости"), "pending");
   expect(within(dialog).getByText("Стоимость неизвестна", { selector: "strong" })).toBeInTheDocument();
-  await userEvent.selectOptions(within(dialog).getByLabelText("Статус стоимости"), "known");
+  await selectBrandOption(userEvent, within(dialog).getByLabelText("Статус стоимости"), "known");
   await userEvent.clear(within(dialog).getByLabelText("Цена билета"));
   await userEvent.type(within(dialog).getByLabelText("Цена билета"), "0");
   expect(within(dialog).getByText("Итого за группу").parentElement).toHaveTextContent("0,00 THB");
@@ -139,11 +141,11 @@ test("cost distinguishes all participants, manual count, unknown price and exclu
 test("all participants remain dynamic while an explicit count stays fixed", async () => {
   const save = vi.fn();
   const { rerender } = render(<ItemForm initial={base} trip={{ ...trip, items: [base] }} playgroundCompact onCancel={() => {}} onSubmit={save} />);
-  await userEvent.click(screen.getByText("Стоимость", { selector: "strong" }));
-  expect(screen.getByLabelText("Участники")).toHaveValue("all");
+  await userEvent.click(screen.getByRole("tab", { name: "Стоимость" }));
+  expect(nativeSelect(screen.getByLabelText("Участники"))).toHaveValue("all");
   rerender(<ItemForm initial={base} trip={{ ...trip, participants: 8, items: [base] }} playgroundCompact onCancel={() => {}} onSubmit={save} />);
   expect(screen.getByText("Итого за группу").parentElement).toHaveTextContent("8 400,00 THB");
-  await userEvent.selectOptions(screen.getByLabelText("Участники"), "manual");
+  await selectBrandOption(userEvent, screen.getByLabelText("Участники"), "manual");
   const count = screen.getByLabelText("Количество участников");
   await userEvent.clear(count);
   await userEvent.type(count, "3");
@@ -156,25 +158,25 @@ test("all participants remain dynamic while an explicit count stays fixed", asyn
 test("quantity and currency update the existing calculation and persist", async () => {
   render(<EventPlayground />);
   let dialog = await screen.findByRole("dialog", { name: /Редактирование/ });
-  await userEvent.click(within(dialog).getByText("Стоимость", { selector: "strong" }));
+  await userEvent.click(within(dialog).getByRole("tab", { name: "Стоимость" }));
   await userEvent.click(within(dialog).getByText("Дополнительные параметры"));
   const quantity = within(dialog).getByLabelText("Количество");
   await userEvent.clear(quantity);
   await userEvent.type(quantity, "2");
   expect(within(dialog).getByText("Итого за группу").parentElement).toHaveTextContent("12 600,00 THB");
-  await userEvent.selectOptions(within(dialog).getByLabelText("Валюта цены"), "USD");
+  await selectBrandOption(userEvent, within(dialog).getByLabelText("Валюта цены"), "USD");
   expect(within(dialog).getByText("Укажите курс валюты", { selector: "strong" })).toBeInTheDocument();
-  await userEvent.selectOptions(within(dialog).getByLabelText("Валюта цены"), "__custom");
+  await selectBrandOption(userEvent, within(dialog).getByLabelText("Валюта цены"), "__custom");
   const code = within(dialog).getByLabelText("Код валюты");
   await userEvent.clear(code);
   await userEvent.type(code, "jpy");
-  expect(code).toHaveValue("JPY");
-  await userEvent.selectOptions(within(dialog).getByLabelText("Валюта цены"), "THB");
+  expect(nativeSelect(code)).toHaveValue("JPY");
+  await selectBrandOption(userEvent, within(dialog).getByLabelText("Валюта цены"), "THB");
   await userEvent.click(within(dialog).getByRole("button", { name: "Сохранить" }));
   await userEvent.click(await screen.findByRole("button", { name: "Открыть редактор" }));
   dialog = screen.getByRole("dialog", { name: /Редактирование/ });
-  await userEvent.click(within(dialog).getByText("Стоимость", { selector: "strong" }));
-  expect(within(dialog).getByLabelText("Количество")).toHaveValue("2");
+  await userEvent.click(within(dialog).getByRole("tab", { name: "Стоимость" }));
+  expect(nativeSelect(within(dialog).getByLabelText("Количество"))).toHaveValue("2");
   expect(within(dialog).getByText("Итого за группу").parentElement).toHaveTextContent("12 600,00 THB");
 });
 
@@ -188,7 +190,7 @@ test("links can be edited, removed and added with one shared visibility setting"
   await userEvent.click(within(dialog).getByLabelText("Действия: Сайт перевозчика"));
   await userEvent.click(within(dialog).getByRole("button", { name: "Изменить ссылку «Сайт перевозчика»" }));
   const input = within(dialog).getByLabelText("Сайт перевозчика");
-  expect(input).toHaveValue("https://www.railway.co.th/");
+  expect(nativeSelect(input)).toHaveValue("https://www.railway.co.th/");
   await userEvent.clear(input);
   fireEvent.change(input, { target: { value: "не ссылка" } });
   await userEvent.click(within(dialog).getByRole("button", { name: "Готово: Сайт перевозчика" }));
@@ -219,6 +221,7 @@ test("links can be edited, removed and added with one shared visibility setting"
 test("client and private notes preserve paragraphs and expand long text independently", async () => {
   render(<EventPlayground />);
   let dialog = await screen.findByRole("dialog", { name: /Редактирование/ });
+  await userEvent.click(within(dialog).getByRole("tab", { name: "Описание" }));
   await userEvent.click(within(dialog).getByText("Описание для клиента", { selector: "strong" }));
   await userEvent.click(within(dialog).getByText("Внутренние заметки", { selector: "strong" }));
   const client = within(dialog).getByLabelText("Описание события");
@@ -240,16 +243,17 @@ test("client and private notes preserve paragraphs and expand long text independ
   await userEvent.click(within(dialog).getByRole("button", { name: "Сохранить" }));
   await userEvent.click(await screen.findByRole("button", { name: "Открыть редактор" }));
   dialog = screen.getByRole("dialog", { name: /Редактирование/ });
+  await userEvent.click(within(dialog).getByRole("tab", { name: "Описание" }));
   await userEvent.click(within(dialog).getByText("Описание для клиента", { selector: "strong" }));
   await userEvent.click(within(dialog).getByText("Внутренние заметки", { selector: "strong" }));
-  expect(within(dialog).getByLabelText("Описание события")).toHaveValue("Первый абзац\nВторой абзац");
-  expect(within(dialog).getByLabelText("Внутренняя заметка")).toHaveValue("Только для команды");
+  expect(nativeSelect(within(dialog).getByLabelText("Описание события"))).toHaveValue("Первый абзац\nВторой абзац");
+  expect(nativeSelect(within(dialog).getByLabelText("Внутренняя заметка"))).toHaveValue("Только для команды");
 });
 
 test("stages remain compact and retain edits after closing and reopening", async () => {
   render(<EventPlayground />);
   let dialog = await screen.findByRole("dialog", { name: /Редактирование/ });
-  const advanced = within(dialog).getByText("Дополнительные настройки", { selector: "strong" }).closest("details")!;
+  const advanced = within(dialog).getByText("Дополнительные настройки", { selector: "strong" }).closest("[data-editor-section]") as HTMLElement;
   await userEvent.click(within(advanced).getByText("Дополнительные настройки", { selector: "strong" }));
   expect(within(advanced).getByText("Этапов пока нет")).toBeInTheDocument();
   await userEvent.click(within(advanced).getByRole("button", { name: "Добавить этап" }));
@@ -288,8 +292,8 @@ test("existing stages remain available and unchanged when changing category", as
   const save = vi.fn();
   render(<ItemForm initial={item} trip={{ ...trip, items: [item] }} playgroundCompact onCancel={() => {}} onSubmit={save} />);
   await userEvent.click(screen.getByRole("button", { name: "Изменить категорию" }));
-  await userEvent.selectOptions(screen.getByLabelText("Тип события"), "meal");
-  await userEvent.selectOptions(screen.getByLabelText("Подкатегория"), "cafe");
+  await selectBrandOption(userEvent, screen.getByLabelText("Тип события"), "meal");
+  await selectBrandOption(userEvent, screen.getByLabelText("Подкатегория"), "cafe");
   await userEvent.click(screen.getByRole("button", { name: "Применить категорию" }));
   await userEvent.click(screen.getByText("Дополнительные настройки", { selector: "strong" }));
   expect(screen.getByText("Посадка", { selector: "strong" })).toBeInTheDocument();

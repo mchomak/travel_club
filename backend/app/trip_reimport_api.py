@@ -51,7 +51,10 @@ def _get_snapshot(db, trip_id, snapshot_id, kind):
         TripRevisionSnapshot.kind == kind,
     ))
     if snapshot is None:
-        raise HTTPException(404, "Снимок не найден")
+        raise HTTPException(404, {
+            "code": "REIMPORT_SNAPSHOT_UNAVAILABLE",
+            "message": "Снимок недоступен. Создайте новый экспорт",
+        })
     return snapshot
 
 

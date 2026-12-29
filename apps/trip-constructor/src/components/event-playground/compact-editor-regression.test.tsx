@@ -1,4 +1,5 @@
-﻿import { cleanup, render, screen, within } from '@testing-library/react';
+import { nativeSelect, selectBrandOption } from "../trips/brand-fields-test";
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import { ItemForm } from '@/components/trips/item-form';
@@ -23,10 +24,10 @@ test('switching between saved foreign currencies keeps the selected existing rat
   const onDirtyChange = vi.fn();
   const user = userEvent.setup();
   render(<ItemForm initial={item} trip={{ ...trip, rates: [{ currency: 'EUR', rate: '40' }, { currency: 'USD', rate: '35' }], items: [item] }} playgroundCompact onDirtyChange={onDirtyChange} onCancel={() => {}} onSubmit={onSubmit} />);
-  await user.click(screen.getByText('Стоимость', { selector: 'strong' }));
-  expect(screen.getByLabelText('Курс EUR')).toHaveValue('40');
-  await user.selectOptions(screen.getByLabelText('Валюта цены'), 'USD');
-  expect(screen.getByLabelText('Курс USD')).toHaveValue('35');
+  await user.click(screen.getByRole('tab', { name: 'Стоимость' }));
+  expect(nativeSelect(screen.getByLabelText('Курс EUR'))).toHaveValue('40');
+  await selectBrandOption(user, screen.getByLabelText('Валюта цены'), 'USD');
+  expect(nativeSelect(screen.getByLabelText('Курс USD'))).toHaveValue('35');
   expect(onDirtyChange).toHaveBeenLastCalledWith(true);
   await user.click(screen.getByRole('button', { name: 'Сохранить' }));
   expect(onSubmit).toHaveBeenCalledWith({ ...item, currency: 'USD' }, undefined);
@@ -45,11 +46,11 @@ test('a new event waits for category and subtype before showing its summary', as
   render(<ItemForm initial={item} trip={trip} requireTypeChoice playgroundCompact onCancel={() => {}} onSubmit={() => {}} />);
   expect(screen.getByLabelText('Тип события')).toBeVisible();
   expect(screen.getByRole('button', { name: 'Сохранить' })).toBeDisabled();
-  await userEvent.selectOptions(screen.getByLabelText('Тип события'), 'activity');
+  await selectBrandOption(userEvent, screen.getByLabelText('Тип события'), 'activity');
   expect(screen.queryByRole('group', { name: 'Сводка события' })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Сохранить' })).toBeDisabled();
-  await userEvent.selectOptions(screen.getByLabelText('Подкатегория'), 'excursion');
-  expect(screen.getByRole('group', { name: 'Сводка события' })).toBeVisible();
+  await selectBrandOption(userEvent, screen.getByLabelText('Подкатегория'), 'excursion');
+  expect(screen.getByText('Сводка события', { selector: 'summary', exact: false })).toBeVisible();
   expect(screen.getByRole('button', { name: 'Сохранить' })).toBeEnabled();
 });
 
@@ -59,10 +60,10 @@ test('editing category applies the selection and preserves common data', async (
   const user = userEvent.setup();
   render(<ItemForm initial={item} trip={{ ...trip, items: [item] }} playgroundCompact onCancel={() => {}} onSubmit={onSubmit} />);
   await user.click(screen.getByRole('button', { name: 'Изменить категорию' }));
-  expect(screen.getByLabelText('Тип события')).toHaveValue('meal');
-  expect(screen.getByLabelText('Подкатегория')).toHaveValue('cafe');
-  await user.selectOptions(screen.getByLabelText('Тип события'), 'activity');
-  await user.selectOptions(screen.getByLabelText('Подкатегория'), 'activity');
+  expect(nativeSelect(screen.getByLabelText('Тип события'))).toHaveValue('meal');
+  expect(nativeSelect(screen.getByLabelText('Подкатегория'))).toHaveValue('cafe');
+  await selectBrandOption(user, screen.getByLabelText('Тип события'), 'activity');
+  await selectBrandOption(user, screen.getByLabelText('Подкатегория'), 'activity');
   await user.click(screen.getByRole('button', { name: 'Применить категорию' }));
   await user.click(screen.getByRole('button', { name: 'Сохранить' }));
   expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ type: 'activity', subtype: 'activity', title: 'Мой обед', internal_note: 'Важная заметка', unit_price: '120' }), undefined);
@@ -74,8 +75,8 @@ test('hotel summaries and saved pricing warning reflect the stay', () => {
   const summary = screen.getByRole('group', { name: 'Сводка события' });
   expect(summary).toHaveTextContent('3 ноября, 15:00');
   expect(summary).toHaveTextContent('5 ноября, 11:00');
-  const schedule = screen.getByText('Расписание', { selector: 'strong' }).closest('details')!;
-  expect(within(schedule.querySelector('summary')!).getByText(/5 ноября, 11:00/)).toBeInTheDocument();
+  const schedule = document.querySelector('[data-editor-section="schedule"]') as HTMLElement;
+  expect(within(schedule.querySelector('header')!).getByText(/5 ноября, 11:00/)).toBeInTheDocument();
   expect(screen.getByText(/В сохранённом расчёте указано 1 дней/)).toBeInTheDocument();
 });
 
@@ -100,7 +101,7 @@ test('validation navigation opens a nested compact stage and focuses its field',
   await screen.findByText('Проверьте этап');
   expect(field).toHaveFocus();
   expect(field.closest('details')).toHaveAttribute('open');
-  expect(screen.getByText('Дополнительные настройки', { selector: 'strong' }).closest('details')).toHaveAttribute('open');
+  expect(field).toBeVisible();
 });
 
 test('saving an unchanged hotel preserves a stored pricing duration that differs from its nights', async () => {
@@ -116,7 +117,7 @@ test('editing hotel dates and hours saves the stay and recalculates its nightly 
   const onSubmit = vi.fn();
   const user = userEvent.setup();
   render(<ItemForm initial={item} trip={{ ...trip, items: [item] }} playgroundCompact onCancel={() => {}} onSubmit={onSubmit} />);
-  await user.click(screen.getByText('Расписание', { selector: 'strong' }));
+  await user.click(screen.getByRole('tab', { name: 'Расписание' }));
   const checkIn = screen.getByRole('group', { name: 'Заезд' });
   const checkOut = screen.getByRole('group', { name: 'Выезд' });
   await user.clear(within(checkOut).getByLabelText('Дата'));

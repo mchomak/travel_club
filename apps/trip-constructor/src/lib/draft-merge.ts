@@ -51,6 +51,10 @@ function combine(base: unknown, local: unknown, server: unknown, choice: Choice,
   }
   if (equal(base, server, key)) return local;
   const removed = base !== undefined && (local === undefined || server === undefined);
+  // Ordinary text edits follow the latest local intent; destructive and financial
+  // conflicts remain explicit and are handled below.
+  const structural = /(^id$|_id$|_ids$|url|link|currency|mode|status|date|time|price|rate|percent|quantity|capacity|position|type|subtype|icon|color|background|provider|signature|code)/i;
+  if (!removed && typeof local === "string" && typeof server === "string" && !structural.test(key)) return local;
   conflicts.push({ path, reason: removed ? "Удаление против изменения" : "Разные значения одного поля", local, server });
   return choice === "local" ? local : server;
 }
@@ -265,5 +269,23 @@ export function mergeDraft(base: TripInput, local: TripInput, server: TripInput,
   }
   draft.items = [...items.values()];
   draft.days = [...days.values()].sort((a, b) => a.date.localeCompare(b.date));
-  return { draft, conflicts };
+  // A single repeated numeric edit has an unambiguous local winner only when
+  // the surrounding calculation context is unchanged on both sides.
+  const safePercent = base.pricing_mode === local.pricing_mode && base.pricing_mode === server.pricing_mode;
+  const remaining = conflicts.filter(conflict => {
+    if (safePercent && (conflict.path === "pricing_percent" || conflict.path === "pricing_mode")) return false;
+    const match = /^items\.([^.]+)\.(unit_price|quantity|start_time|end_time)$/.exec(conflict.path);
+    if (!match) return true;
+    const old = b.get(match[1]), left = l.get(match[1]), right = s.get(match[1]);
+    if (!old || !left || !right || local.participants !== base.participants || server.participants !== base.participants
+        || local.base_currency !== base.base_currency || server.base_currency !== base.base_currency
+        || !equal(local.rates, base.rates) || !equal(server.rates, base.rates)) return true;
+    const numeric = match[2] === "unit_price" || match[2] === "quantity";
+    const context = (item: ItemInput) => fields(item, [
+      ...costs.filter(key => numeric ? key !== match[2] : key !== "quantity" && key !== "unit_price"),
+      ...schedule.filter(key => key !== "start_time" && key !== "end_time"),
+    ]);
+    return !equal(context(old), context(left)) || !equal(context(old), context(right));
+  });
+  return { draft, conflicts: remaining };
 }

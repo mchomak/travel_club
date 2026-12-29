@@ -1,4 +1,5 @@
-﻿import { afterEach, expect, test, vi } from 'vitest';
+import { nativeSelect, selectBrandOption } from "./brand-fields-test";
+import { afterEach, expect, test, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ItemForm } from './item-form';
@@ -37,7 +38,7 @@ test('flight shows compact quantity without changing the saved value', async () 
  render(<ItemForm initial={item} trip={trip} onSubmit={save} onCancel={vi.fn()} />);
  await userEvent.click(screen.getByText('Стоимость', { selector: 'summary span' }));
  await userEvent.click(screen.getByText('Дополнительные параметры'));
- expect(screen.getByLabelText('Количество')).toHaveValue('1');
+ expect(nativeSelect(screen.getByLabelText('Количество'))).toHaveValue('1');
  await userEvent.click(screen.getByRole('button', { name: 'Сохранить перелёт' }));
  expect(save).toHaveBeenCalledWith(item, undefined);
 });
@@ -49,9 +50,9 @@ test('flight status changes explicitly between unknown and free', async () => {
  const save = vi.fn();
  render(<ItemForm initial={item} trip={trip} onSubmit={save} onCancel={vi.fn()} />);
  await userEvent.click(screen.getByText('Стоимость', { selector: 'summary span' }));
- await userEvent.selectOptions(screen.getByLabelText('Статус стоимости'), 'pending');
- expect(screen.getByLabelText('Статус стоимости')).toHaveValue('pending');
- await userEvent.selectOptions(screen.getByLabelText('Статус стоимости'), 'free');
+ await selectBrandOption(userEvent, screen.getByLabelText('Статус стоимости'), 'pending');
+ expect(nativeSelect(screen.getByLabelText('Статус стоимости'))).toHaveValue('pending');
+ await selectBrandOption(userEvent, screen.getByLabelText('Статус стоимости'), 'free');
  await userEvent.click(screen.getByRole('button', { name: 'Сохранить перелёт' }));
  expect(save).toHaveBeenCalledWith(expect.objectContaining({unit_price:'0', price_pending:false, included:true}), undefined);
 });
@@ -64,7 +65,7 @@ test('making a price free preserves a changed exclusion choice', async () => {
  render(<ItemForm initial={item} trip={trip} onSubmit={save} onCancel={vi.fn()} />);
  await userEvent.click(screen.getByText('Стоимость', { selector: 'summary span' }));
  await userEvent.click(screen.getByLabelText('Учитывать в стоимости поездки'));
- await userEvent.selectOptions(screen.getByLabelText('Статус стоимости'), 'free');
+ await selectBrandOption(userEvent, screen.getByLabelText('Статус стоимости'), 'free');
  await userEvent.click(screen.getByRole('button', { name: 'Сохранить перелёт' }));
  expect(save).toHaveBeenCalledWith(expect.objectContaining({unit_price:'0', price_pending:false, included:false}), undefined);
 });
@@ -82,18 +83,18 @@ test('re-entering a price for an initially pending flight preserves manual exclu
   const status = screen.getByLabelText('Статус стоимости');
   const included = screen.getByLabelText('Учитывать в стоимости поездки');
   await user.type(price, '100');
-  expect(status).toHaveValue('pending');
+  expect(nativeSelect(status)).toHaveValue('pending');
   expect(included).toBeDisabled();
-  await user.selectOptions(status, 'known');
+  await selectBrandOption(user, status, 'known');
   expect(included).not.toBeChecked();
   await user.click(included);
   expect(included).toBeChecked();
   await user.click(included);
-  await user.selectOptions(status, 'pending');
+  await selectBrandOption(user, status, 'pending');
   await user.clear(price);
   await user.type(price, '250');
-  expect(status).toHaveValue('pending');
-  await user.selectOptions(status, 'known');
+  expect(nativeSelect(status)).toHaveValue('pending');
+  await selectBrandOption(user, status, 'known');
   expect(included).not.toBeChecked();
   await user.click(screen.getByRole('button', { name: 'Сохранить перелёт' }));
 

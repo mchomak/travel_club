@@ -10,26 +10,15 @@ The app does not cache private pages or API responses in a service worker. After
 
 ## Starting and resuming a trip
 
-Create a trip at `/admin/trips/new` with its title, dates, participant count, and base currency. The basic form can expand **Дополнительные параметры** for its client title, pricing mode, and notes. Saving opens the v2 calendar. The existing step-by-step builder is still available at `/admin/trips/{id}/builder?step=2`.
+Create a trip at `/admin/trips/new` with its title, dates, participant count, and base currency. The basic form can expand **?????????????? ?????????** for its client title, pricing mode, and notes. Saving opens the calendar at `/admin/trips/{id}`.
 
-The six stages are:
-
-1. Main trip settings
-2. Long-haul travel
-3. Hotels
-4. Day-by-day program
-5. Expenses and cost
-6. Review
-
-The `step` query parameter is an integer from 1 to 6. A missing or invalid value opens stage 2. Stage 4 also stores the selected day ID as `day`. For example, `/admin/trips/{id}/builder?step=4&day={day-id}` opens that day directly. Reloading or opening this URL restores its stage and day. The full editor's **Пошаговый конструктор** action targets stage 4.
-
-Switching days, steps or views between the builder and full editor keeps the same draft session and updates the URL without waiting for a server save. Apply or cancel an open form or unfinished map selection first. Client preview reads the saved server version, so opening preview from the editor waits for synchronization.
+Old `/admin/trips/{id}/builder` links redirect to the workspace: step 1 opens settings, steps 2 and 3 open the calendar, step 4 opens the day, step 5 opens the budget and step 6 opens review. A valid `day` selects that trip day; an unknown day falls back safely. Old admin preview links open the client editor. Apply or cancel an open form before changing sections. The Website preview reads the confirmed server version.
 
 The v2 client editor shares that draft session and edits client-facing text, presentation and photos independently of working descriptions. The embedded Website preview and its separate tab show the confirmed server revision; viewport controls do not change the trip. Publishing or updating a link is explicit, and the existing public link continues to show its saved snapshot until an update. Browser printing remains available without a dedicated print or PDF action.
 
 ## Calendar and day in v2
 
-Open an existing trip with `?workspace=v2`. The calendar shows one day, three days, a week or the whole trip. Use **Перейти к дате** to move to a date. On touch screens, scroll with a normal swipe and hold an event before dragging it. Use the event form to change complex travel schedules and check time-zone offsets.
+Open an existing trip at `/admin/trips/{id}`. The calendar shows one day, three days, a week or the whole trip. Use **Перейти к дате** to move to a date. On touch screens, scroll with a normal swipe and hold an event before dragging it. Use the event form to change complex travel schedules and check time-zone offsets.
 
 **День** shows events, stays, start and end points and relevant warnings. Overlapping events remain editable. A gap between events is a suggestion until **Добавить свободное время** is selected and the event form is applied.
 

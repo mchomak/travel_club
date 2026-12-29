@@ -1,8 +1,8 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useFormContext } from "react-hook-form";
-import { CalendarDays, ChevronDown, CircleDollarSign, Clock3, FileText, Info, Link, LockKeyhole, MapPin, Pencil, Plane, Settings, TrainFront, Users, X } from "lucide-react";
+import { CalendarDays, CircleDollarSign, Clock3, FileText, Info, Link, LockKeyhole, MapPin, Pencil, Plane, Settings, TrainFront, Users, X } from "lucide-react";
 import type { ItemCalculation, ItemInput, TripInput } from "@/lib/contracts";
 import { formatDate, formatMoney, modeLabels } from "@/lib/trip-ui";
 import { reviewTrip } from "@/lib/day-program";
@@ -14,10 +14,10 @@ import styles from "./event-playground.module.css";
 
 type Section = { id: string; title: string; summary: ReactNode; icon: typeof MapPin; content: ReactNode; fields: readonly (keyof ItemInput)[]; initiallyOpen?: boolean };
 
-export function EditorSection({ id, title, summary, icon: Icon, content, fields, initiallyOpen }: Section) {
+export function EditorSection({ id, title, summary, icon: Icon, content, fields }: Section) {
   const { formState: { errors } } = useFormContext<ItemInput>();
   const hasError = fields.some(field => errors[field]);
-  return <details data-editor-section={id} className={styles.section} open={initiallyOpen}><summary><span className={styles.sectionIcon}><Icon size={21} aria-hidden /></span><span className={styles.sectionLabel}><strong>{title}</strong><small>{hasError ? "Проверьте заполнение" : summary}</small></span><ChevronDown className={styles.chevron} size={20} aria-hidden /></summary><div className={styles.sectionContent}>{content}</div></details>;
+  return <section data-editor-section={id} className={styles.section}><header><span className={styles.sectionIcon}><Icon size={21} aria-hidden /></span><span className={styles.sectionLabel}><strong>{title}</strong><small>{hasError ? "Проверьте заполнение" : summary}</small></span></header><div className={styles.sectionContent}>{content}</div></section>;
 }
 
 export function EventSummary({ item, trip, calculation, clarificationNotes = [], utcOutdated = false, onEditCategory }: { item: ItemInput; trip: TripInput; calculation: ItemCalculation | null; clarificationNotes?: string[]; utcOutdated?: boolean; onEditCategory?: () => void }) {
@@ -43,14 +43,28 @@ export function EventSummary({ item, trip, calculation, clarificationNotes = [],
   </div>;
 }
 
-export function CompactEditor({ item, trip, calculation, categorySelector, editingCategory, onEditCategory, route, schedule, cost, links, advanced, onDelete, onClose, clarificationNotes, isNew, utcOutdated }: {
+export function CompactEditor({ item, trip, calculation, categorySelector, editingCategory, onEditCategory, route, schedule, cost, links, advanced, onDelete, onClose, clarificationNotes, utcOutdated }: {
   item: ItemInput; trip: TripInput; calculation: ItemCalculation | null; categorySelector: ReactNode; editingCategory: boolean; onEditCategory: () => void; route: ReactNode; schedule: ReactNode; cost: ReactNode; links: ReactNode; advanced: ReactNode; onDelete?: () => void; onClose?: () => void; clarificationNotes?: string[]; isNew: boolean; utcOutdated?: boolean;
 }) {
   const { register, formState: { errors } } = useFormContext<ItemInput>();
+  const editor = useRef<HTMLDivElement>(null);
+  const tabsId = useId();
+  const [selectedSection, setSelectedSection] = useState("route");
+  useEffect(() => {
+    const node = editor.current;
+    if (!node) return;
+    function reveal(event: Event) {
+      const section = (event.target as Element).closest<HTMLElement>("[data-editor-section]")?.dataset.editorSection;
+      if (section) setSelectedSection(section === "links" || section === "stages" ? "route" : section);
+    }
+    node.addEventListener("constructor-editor-reveal", reveal);
+    return () => node.removeEventListener("constructor-editor-reveal", reveal);
+  }, []);
   const startDate = item.type === "hotel" ? item.check_in : trip.days.find(day => day.id === item.day_id)?.date;
   const endDate = item.type === "hotel" ? item.check_out : trip.days.find(day => day.id === item.end_day_id)?.date ?? startDate;
   const startTime = item.type === "hotel" ? item.check_in_time : item.start_time;
   const endTime = item.type === "hotel" ? item.check_out_time : item.end_time;
+  const needsAttention = !!clarificationNotes?.length || !!utcOutdated || reviewTrip({ ...trip, items: [...trip.items.filter(existing => existing.id !== item.id), item] }).some(warning => warning.itemIds.includes(item.id));
   const linkCount = [item.external_url, item.map_url, item.booking_url].filter(Boolean).length;
   const unitPrice = /^\d+(?:\.\d+)?$/.test(item.unit_price) ? formatMoney(item.unit_price, item.currency) : "Цена не указана";
   const costSummary = item.price_pending ? `Стоимость неизвестна · ${item.included ? "В смете" : "Не в смете"}` : `${modeLabels[item.calculation_mode]} · ${unitPrice}${calculation ? ` · Итого ${formatMoney(calculation.original_amount, item.currency)}` : " · Не рассчитано"} · ${item.included ? "В смете" : "Не в смете"}`;
@@ -63,5 +77,12 @@ export function CompactEditor({ item, trip, calculation, categorySelector, editi
     { id: "notes", title: "Внутренние заметки", icon: LockKeyhole, fields: ["internal_note"], summary: item.internal_note?.trim() ? "Добавлена заметка" : "Не заполнены", content: <div className={styles.privateNote}><span>Только команда</span><MultilineField label="Внутренняя заметка" registration={register("internal_note", { validate: maxTextLength(10000) })} error={errors.internal_note?.message} /></div> },
     { id: "stages", title: "Дополнительные настройки", icon: Settings, fields: ["stages"], summary: item.stages?.length ? `Этапов: ${item.stages.length}` : "Этапы события", content: <div className={styles.advancedSettings}>{advanced}</div> },
   ];
-  return <CompactFieldHints.Provider value><div className={styles.compact}>{onClose && <button type="button" className="icon-button" aria-label={item.type === "flight" ? "Закрыть редактор перелёта" : "Закрыть редактор события"} onClick={onClose}><X size={20} aria-hidden /></button>}{editingCategory ? categorySelector : <><EventSummary item={item} trip={trip} calculation={calculation} clarificationNotes={clarificationNotes} utcOutdated={utcOutdated} onEditCategory={onEditCategory} /><div className={styles.sections}>{sections.map(section => <EditorSection key={section.title} {...section} initiallyOpen={isNew && ["route", "schedule", "cost"].includes(section.id)} />)}</div>{onDelete && <button type="button" className={styles.deleteAction} onClick={onDelete}>Удалить элемент</button>}</>}</div></CompactFieldHints.Provider>;
+  return <CompactFieldHints.Provider value><div ref={editor} className={styles.compact}>{onClose && <button type="button" className="icon-button" aria-label={item.type === "flight" ? "Закрыть редактор перелёта" : "Закрыть редактор события"} onClick={onClose}><X size={20} aria-hidden /></button>}{editingCategory ? categorySelector : <><button type="button" className={styles.editCategoryInline} onClick={onEditCategory}>Изменить категорию</button><details className={styles.summaryFold}><summary>Сводка события {needsAttention && <span>· Есть что уточнить</span>}</summary><EventSummary item={item} trip={trip} calculation={calculation} clarificationNotes={clarificationNotes} utcOutdated={utcOutdated} /></details><div className={styles.editorTabs} role="tablist" aria-label="Разделы редактора">{([
+        ["route", "Основное"], ["schedule", "Расписание"], ["cost", "Стоимость"], ["notes", "Описание"]
+      ] as const).map(([id, label]) => <button key={id} id={`${tabsId}-${id}`} role="tab" type="button" aria-selected={selectedSection === id} aria-controls={`${tabsId}-${id}-panel`} tabIndex={selectedSection === id ? 0 : -1} onClick={() => setSelectedSection(id)} onKeyDown={event => {
+        const buttons = Array.from(event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? []);
+        const index = buttons.indexOf(event.currentTarget);
+        const next = event.key === "ArrowRight" ? (index + 1) % buttons.length : event.key === "ArrowLeft" ? (index + buttons.length - 1) % buttons.length : event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : -1;
+        if (next >= 0) { event.preventDefault(); buttons[next]?.focus(); buttons[next]?.click(); }
+      }}>{label}</button>)}</div><div className={styles.sections}>{["route", "schedule", "cost", "notes"].map(id => <div key={id} id={`${tabsId}-${id}-panel`} role="tabpanel" aria-labelledby={`${tabsId}-${id}`} hidden={selectedSection !== id}>{sections.filter(section => (section.id === "links" || section.id === "stages" ? "route" : section.id) === id).map(section => <EditorSection key={section.title} {...section} />)}</div>)}</div>{onDelete && <button type="button" className={styles.deleteAction} onClick={onDelete}>Удалить элемент</button>}</>}</div></CompactFieldHints.Provider>;
 }

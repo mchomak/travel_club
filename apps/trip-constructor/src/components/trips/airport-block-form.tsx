@@ -1,4 +1,5 @@
 "use client";
+import { BrandDate } from "./brand-fields";
 import { useRecoveredForm, useRememberForm } from "./workspace/form-drafts";
 
 import { useEffect, useState } from "react";
@@ -42,7 +43,7 @@ export function AirportBlockForm({ flight, days, kind, onSave, onCancel, onDirty
   };
   return <form className="trip-form" onSubmit={save}>
     <div className="form-section"><h3>{name}</h3><p className="field-hint">{flight.title} · {kind === "before" ? "Вылет" : "Прилёт"} {boundary.date} в {clock(boundary.minute)}. Время местное, без пересчёта часовых поясов.</p>
-      <div className="form-grid"><Field label={kind === "before" ? "Дата приезда" : "Дата окончания выхода"}><input type="date" value={date} onChange={event => changeDate(event.target.value)} required /></Field>
+      <div className="form-grid"><Field label={kind === "before" ? "Дата приезда" : "Дата окончания выхода"}><BrandDate value={date} onChange={event => changeDate(event.target.value)} required /></Field>
       <Field label={kind === "before" ? "Время приезда" : "Время окончания выхода"}><input type="time" value={time} onChange={event => changeTime(event.target.value)} required /></Field></div>
       <p className="field-hint mt-3">Выберите время рейса, чтобы скрыть блок (0 минут).</p>
       {error && <p className="field-error mt-3" role="alert">{error}</p>}

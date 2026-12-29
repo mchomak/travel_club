@@ -84,7 +84,7 @@ test("requires saving edits before creating a trip, then opens the created trip"
   await waitFor(() => expect(screen.getByRole("button", { name: "Создать поездку из черновика" })).toBeEnabled());
   await user.click(screen.getByRole("button", { name: "Создать поездку из черновика" }));
   await waitFor(() => expect(apply).toHaveBeenCalledWith("draft-1", 2));
-  expect(navigation.push).toHaveBeenCalledWith("/admin/trips/trip-created?workspace=v2");
+  expect(navigation.push).toHaveBeenCalledWith("/admin/trips/trip-created");
 });
 test("a previously applied draft opens its trip without applying again", async () => {
   navigation.push.mockReset();
@@ -93,7 +93,7 @@ test("a previously applied draft opens its trip without applying again", async (
   const apply = vi.spyOn(importDraftApi, "apply"); const user = userEvent.setup(); renderDrafts();
   await user.click(await screen.findByRole("button", { name: /Открыть черновик/ }));
   await user.click(await screen.findByRole("button", { name: "Открыть поездку" }));
-  expect(apply).not.toHaveBeenCalled(); expect(navigation.push).toHaveBeenCalledWith("/admin/trips/existing?workspace=v2");
+  expect(apply).not.toHaveBeenCalled(); expect(navigation.push).toHaveBeenCalledWith("/admin/trips/existing");
 });
 test("an invalid saved draft offers a safe partial import with an explicit warning", async () => {
   vi.spyOn(importDraftApi, "list").mockResolvedValue([{ id: "draft-1", version: 1, created_at: "2026-01-01", updated_at: "2026-01-01", trip_id: null }]);

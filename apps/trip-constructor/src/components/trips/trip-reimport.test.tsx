@@ -56,7 +56,8 @@ test("restoration requires confirmation and uses the applied version", async () 
   await user.click(await screen.findByRole("checkbox", { name: /participants/ }));
   await user.click(screen.getByRole("button", { name: "Применить выбранное" }));
   await user.click(screen.getByRole("button", { name: "Подтвердить применение" }));
-  await user.selectOptions(await screen.findByLabelText("Резервная версия"), "backup");
+  await user.click(await screen.findByRole("combobox", { name: "Резервная версия" }));
+  await user.click(await screen.findByRole("option", { name: /backup/ }));
   await user.click(await screen.findByRole("button", { name: "Восстановить прежнюю версию" }));
   expect(restore).not.toHaveBeenCalled();
   await user.click(screen.getByRole("button", { name: "Подтвердить восстановление" }));
@@ -133,7 +134,8 @@ test("asks separately before restoring removal of populated dates", async () => 
   await user.click(await screen.findByRole("checkbox", { name: /participants/ }));
   await user.click(screen.getByRole("button", { name: "Применить выбранное" }));
   await user.click(screen.getByRole("button", { name: "Подтвердить применение" }));
-  await user.selectOptions(await screen.findByLabelText("Резервная версия"), "backup");
+  await user.click(await screen.findByRole("combobox", { name: "Резервная версия" }));
+  await user.click(await screen.findByRole("option", { name: /backup/ }));
   await user.click(await screen.findByRole("button", { name: "Восстановить прежнюю версию" }));
   await user.click(screen.getByRole("button", { name: "Подтвердить восстановление" }));
   expect(await screen.findByText(/2026-11-01/)).toBeInTheDocument(); expect(restore).toHaveBeenCalledTimes(1);
@@ -145,7 +147,8 @@ test("opens saved backup history after reload and restores the explicitly select
   vi.mocked(reimportApi.backups).mockResolvedValue([{ id: "history-1", trip_version: 2, created_at: "2026-10-01T10:00:00Z" }]);
   const restore = vi.spyOn(reimportApi, "restore").mockResolvedValue({ trip: { version: 10 } as never, backup_snapshot_id: "next" });
   const user = userEvent.setup(); render(<TripReimport tripId="trip-1" currentVersion={9} onApplied={vi.fn()} />);
-  await user.selectOptions(await screen.findByLabelText("Резервная версия"), "history-1");
+  await user.click(await screen.findByRole("combobox", { name: "Резервная версия" }));
+  await user.click(await screen.findByRole("option", { name: /history-1/ }));
   await user.click(screen.getByRole("button", { name: "Восстановить прежнюю версию" }));
   expect(restore).not.toHaveBeenCalled();
   await user.click(screen.getByRole("button", { name: "Подтвердить восстановление" }));
@@ -155,10 +158,37 @@ test("opens saved backup history after reload and restores the explicitly select
 test("uses the latest saved version and reports a stale-version conflict", async () => {
   const restore = vi.spyOn(reimportApi, "restore").mockRejectedValue(new ApiError(409, "VERSION_CONFLICT", "Конфликт"));
   const user = userEvent.setup(); const view = render(<TripReimport tripId="trip-1" currentVersion={4} onApplied={vi.fn()} />);
-  await user.selectOptions(await screen.findByLabelText("Резервная версия"), "backup");
+  await user.click(await screen.findByRole("combobox", { name: "Резервная версия" }));
+  await user.click(await screen.findByRole("option", { name: /backup/ }));
   view.rerender(<TripReimport tripId="trip-1" currentVersion={8} onApplied={vi.fn()} />);
   await user.click(screen.getByRole("button", { name: "Восстановить прежнюю версию" }));
   await user.click(screen.getByRole("button", { name: "Подтвердить восстановление" }));
   await waitFor(() => expect(restore).toHaveBeenCalledWith("trip-1", expect.objectContaining({ expected_version: 8 }), undefined));
   expect(await screen.findByRole("alert")).toHaveTextContent("Восстановление не выполнено");
+});
+
+
+test("expired export base keeps the file and explains how to start again", async () => {
+  vi.spyOn(reimportApi, "preview").mockRejectedValue(new ApiError(404, "REIMPORT_SNAPSHOT_UNAVAILABLE", "Снимок не найден"));
+  const user = userEvent.setup();
+  render(<TripReimport tripId="trip-1" currentVersion={4} onApplied={vi.fn()} />);
+  await user.upload(screen.getByLabelText("Исправленный JSON"), file(valid));
+  expect(await screen.findByRole("alert")).toHaveTextContent("новый экспорт");
+  expect(screen.getByText(/Файл: route.json/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Применить выбранное" })).not.toBeInTheDocument();
+});
+
+test("snapshot removed after preview prevents applying and preserves the uploaded file", async () => {
+  vi.spyOn(reimportApi, "preview").mockResolvedValue(preview);
+  vi.spyOn(reimportApi, "apply").mockRejectedValue(new ApiError(404, "REIMPORT_SNAPSHOT_UNAVAILABLE", "Снимок не найден"));
+  const onApplied = vi.fn(), user = userEvent.setup();
+  render(<TripReimport tripId="trip-1" currentVersion={4} onApplied={onApplied} />);
+  await user.upload(screen.getByLabelText("Исправленный JSON"), file(valid));
+  await user.click(await screen.findByRole("checkbox", { name: /participants/ }));
+  await user.click(screen.getByRole("button", { name: "Применить выбранное" }));
+  await user.click(screen.getByRole("button", { name: "Подтвердить применение" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("новый экспорт");
+  expect(screen.getByText(/Файл: route.json/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Применить выбранное" })).not.toBeInTheDocument();
+  expect(onApplied).not.toHaveBeenCalled();
 });

@@ -26,8 +26,8 @@
   white-space: pre-wrap;
 }
 .warnings {
-  background: #44341b;
-  color: #fff0bd;
+  background: var(--constructor-data-03);
+  color: var(--constructor-data-13);
   list-style: disc inside;
 }
 .timeline {
@@ -38,17 +38,17 @@
 }
 .entry {
   border: 1px solid var(--color-line);
-  border-inline-start: 4px solid #479cb1;
+  border-inline-start: 4px solid var(--constructor-data-04);
   border-radius: 12px;
   background: var(--color-paper);
   overflow-wrap: anywhere;
 }
 .entry[data-selected="true"] {
-  border-color: #479cb1;
+  border-color: var(--constructor-data-04);
 }
 .event {
   display: grid;
-  grid-template-columns: minmax(90px, .7fr) minmax(0, 3fr) minmax(74px, .7fr);
+  grid-template-columns: minmax(80px, .7fr) 38px minmax(0, 3fr) minmax(74px, .7fr) 18px;
   text-align: start;
   align-items: start;
   gap: 12px;
@@ -61,7 +61,7 @@
   white-space: pre-wrap;
 }
 .event .incomplete {
-  color: #d1972a;
+  color: var(--constructor-data-07);
 }
 .time {
   font-variant-numeric: tabular-nums;
@@ -93,3 +93,14 @@
     grid-column: 1 / -1;
   }
 }
+
+.add { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 16px; border-radius: 9px; color: var(--constructor-surface-plain); background: var(--color-accent); font-weight: 650; }
+.icon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 9px; color: var(--constructor-data-02); background: var(--constructor-data-09); }
+.entry[data-type="flight"] .icon, .entry[data-type="train_bus"] .icon, .entry[data-type="transfer"] .icon { color: var(--constructor-data-01); background: var(--constructor-data-08); }
+.entry[data-type="excursion"] .icon { color: var(--constructor-data-05); background: var(--constructor-data-11); }
+.entry[data-type="meal"] .icon { color: var(--constructor-data-06); background: var(--constructor-data-12); }
+.entry[data-type="hotel"] { background: var(--constructor-data-10); }
+@media (max-width: 580px) { .event { grid-template-columns: 38px minmax(0, 1fr) auto; } .event .time { grid-column: 1 / -1; } .event > svg { display: none; } }
+
+.event > span:nth-last-of-type(1) { white-space: nowrap; }
+@media (max-width: 900px) { .event > span:nth-last-of-type(1) { font-size: 12px; } }

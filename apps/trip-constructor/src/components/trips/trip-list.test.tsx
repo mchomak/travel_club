@@ -18,7 +18,7 @@ test("shows the local queue beside the trip instead of presenting a stale calcul
   const notice = await screen.findByText(/Есть локальные изменения/);
   const article = notice.closest("article")!;
   expect(within(article).queryByText("Себестоимость")).not.toBeInTheDocument();
-  expect(within(article).getByRole("link", { name: "Маршрут" })).toHaveAttribute("href", "/admin/trips/one?workspace=v2");
+  expect(within(article).getByRole("link", { name: "Маршрут" })).toHaveAttribute("href", "/admin/trips/one");
 });
 
 test("copy offers tasks and contacts as separate opt-in choices", async () => {

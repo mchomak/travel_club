@@ -1,3 +1,4 @@
+import { BrandSelect } from "./brand-fields";
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import photos from "@shared/trip-photos.json";
@@ -42,13 +43,13 @@ export function PhotoField({ label, name, value, onChange, tripId, onBusyChange 
   const uploaded = !!tripId && !!value && uploadId.test(value);
   const website = process.env.NEXT_PUBLIC_WEBSITE_URL;
   return <><Field label={label} wide>
-    <select name={name} value={value ?? ""} onChange={event => {
+    <BrandSelect name={name} value={value ?? ""} onChange={event => {
       cancel(); setError(""); onChange(event.target.value || null);
     }}>
       <option value="">Без фотографии</option>
       {uploaded && <option value={value!}>Своя фотография</option>}
       {catalog.map(([id, entry]) => <option key={id} value={id}>{entry.alt}</option>)}
-    </select>
+    </BrandSelect>
     {preview ? <Image src={preview} alt="Предпросмотр фотографии" width={280} height={160} unoptimized className="h-32 w-56 rounded object-cover" /> : <>
       {photo && <figure>
         <Image src={website ? new URL(photo.src, website).href : photo.src} alt={photo.alt}

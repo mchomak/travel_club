@@ -15,19 +15,22 @@ test("workspace calendar saves the selected scale separately for each preference
   localStorage.removeItem(firstKey); localStorage.removeItem(secondKey);
   const props = { days, items: [], onOpenItem: vi.fn() };
   const first = render(<TripCalendar {...props} preferenceKey={firstKey} />);
-  await user.selectOptions(screen.getByRole("combobox", { name: "Масштаб календаря" }), "1");
+  await user.click(screen.getByRole("combobox", { name: "Масштаб календаря" }));
+  await user.click(screen.getByRole("option", { name: "1 день" }));
   expect(first.container.querySelectorAll(".trip-calendar-day")).toHaveLength(1);
-  await user.selectOptions(screen.getByRole("combobox", { name: "Масштаб календаря" }), "7");
+  await user.click(screen.getByRole("combobox", { name: "Масштаб календаря" }));
+  await user.click(screen.getByRole("option", { name: "Неделя" }));
   expect(first.container.querySelectorAll(".trip-calendar-day")).toHaveLength(7);
   expect(first.container.querySelector(".trip-calendar-scroll")).toHaveStyle({ overflowX: "auto" });
-  await user.selectOptions(screen.getByRole("combobox", { name: "Масштаб календаря" }), "3");
+  await user.click(screen.getByRole("combobox", { name: "Масштаб календаря" }));
+  await user.click(screen.getByRole("option", { name: "3 дня" }));
   expect(first.container.querySelectorAll(".trip-calendar-day")).toHaveLength(3);
   first.unmount();
   const second = render(<TripCalendar {...props} preferenceKey={secondKey} />);
-  expect(screen.getByRole("combobox", { name: "Масштаб календаря" })).toHaveValue("auto");
+  expect(screen.getByRole("combobox", { name: "Масштаб календаря" })).toHaveTextContent("Неделя");
   second.unmount();
   const restored = render(<TripCalendar {...props} preferenceKey={firstKey} />);
-  expect(screen.getByRole("combobox", { name: "Масштаб календаря" })).toHaveValue("3");
+  expect(screen.getByRole("combobox", { name: "Масштаб календаря" })).toHaveTextContent("3 дня");
   expect(restored.container.querySelectorAll(".trip-calendar-day")).toHaveLength(3);
   localStorage.removeItem(firstKey); localStorage.removeItem(secondKey);
 });
@@ -40,7 +43,8 @@ test("whole-trip scale shows compact partial weeks and date jump keeps the selec
   localStorage.removeItem(key);
   render(<TripCalendar days={days} items={[]} onOpenItem={vi.fn()} onSelectDate={select} selectedDayId={days[2].id} preferenceKey={key} />);
 
-  await user.selectOptions(screen.getByRole("combobox", { name: "Масштаб календаря" }), "trip");
+  await user.click(screen.getByRole("combobox", { name: "Масштаб календаря" }));
+  await user.click(screen.getByRole("option", { name: "Вся поездка" }));
   expect(screen.getByRole("region", { name: "Обзор поездки" })).toBeVisible();
   expect(screen.getAllByRole("region", { name: /Неделя/ })).toHaveLength(2);
   expect(screen.getAllByRole("button", { name: /окт/ })).toHaveLength(9);
@@ -50,6 +54,7 @@ test("whole-trip scale shows compact partial weeks and date jump keeps the selec
   expect(select).toHaveBeenCalledWith(days[8].id);
   expect(screen.getByRole("button", { name: /3 окт/ })).toHaveAttribute("aria-current", "date");
 
+  await user.click(screen.getByLabelText("Настройки календаря"));
   fireEvent.change(screen.getByLabelText("Перейти к дате"), { target: { value: days[4].date } });
   expect(select).toHaveBeenLastCalledWith(days[4].id);
   expect(localStorage.getItem(key)).toBe("trip");
@@ -617,4 +622,66 @@ test("a late stage fits without reserving space for a nonexistent hidden counter
     expect(screen.getByText("Late")).toBeVisible();
     expect(screen.getByText("Late").parentElement).toHaveStyle({ top: "72px", height: "22px" });
   } finally { vi.unstubAllGlobals(); }
+});
+
+
+test("workspace starts with seven days at both tablet widths without changing prototype responsiveness", () => {
+  let resize: ResizeObserverCallback = () => {};
+  class Observer { constructor(callback: ResizeObserverCallback) { resize = callback; } observe() {} disconnect() {} }
+  vi.stubGlobal("ResizeObserver", Observer);
+  const key = "calendar-test:tablet-week";
+  localStorage.removeItem(key);
+  try {
+    const days = Array.from({ length: 8 }, (_, index) => emptyDay(`2028-05-0${index + 1}`));
+    const view = render(<TripCalendar days={days} items={[]} onOpenItem={vi.fn()} preferenceKey={key} />);
+    for (const width of [820, 1180]) {
+      act(() => resize([{ contentRect: { width } } as ResizeObserverEntry], {} as ResizeObserver));
+      expect(view.container.querySelectorAll(".trip-calendar-day")).toHaveLength(7);
+    }
+    expect(view.container.querySelector(".trip-calendar-scroll")).toHaveStyle({ overflowX: "auto" });
+  } finally { localStorage.removeItem(key); vi.unstubAllGlobals(); }
+});
+
+
+test("workspace add event opens a real creation interval on the selected day", async () => {
+  const days = [emptyDay("2028-05-01"), emptyDay("2028-05-02")];
+  const create = vi.fn();
+  render(<TripCalendar days={days} items={[]} onOpenItem={vi.fn()} onCreateRange={create}
+    selectedDayId={days[1].id} preferenceKey="calendar-test:add" />);
+  await userEvent.click(screen.getByRole("button", { name: "Добавить событие" }));
+  expect(create).toHaveBeenCalledWith(days[1].id, "09:00", "10:00");
+});
+
+
+test("workspace uses compact hour rows without changing the shared calendar reference", () => {
+  const day = emptyDay("2028-05-01");
+  const key = "calendar-test:compact-hours";
+  const props = { days: [day], items: [], onOpenItem: vi.fn() };
+  const product = render(<TripCalendar {...props} preferenceKey={key} />);
+  expect(product.container.querySelector(".trip-calendar-day")).toHaveStyle({ height: "1296px" });
+  product.unmount();
+  const reference = render(<TripCalendar {...props} compact />);
+  expect(reference.container.querySelector(".trip-calendar-day")).toHaveStyle({ height: "1536px" });
+});
+
+
+test("compact workspace positions and snaps mouse and touch gestures to their actual times", () => {
+  const days = ["2026-10-01", "2026-10-02"].map((date, index) => ({ id: `day-${index}`, date })) as DayInput[];
+  const item = { id: "event", day_id: "day-0", end_day_id: null, type: "activity", title: "Прогулка", start_time: "09:00", end_time: "10:00" } as ItemInput;
+  const create = vi.fn(), move = vi.fn();
+  render(<TripCalendar days={days} items={[item]} onOpenItem={vi.fn()} onMoveItem={move} onCreateRange={create} preferenceKey="calendar-test:snap" />);
+  positionDays();
+  const card = screen.getByRole("button", { name: /Открыть занятие Прогулка/ });
+  expect(card).toHaveStyle({ top: "486px", height: "52px" });
+  fireEvent.pointerDown(card, { pointerId: 3, pointerType: "mouse", button: 0, clientX: 100, clientY: 100 + 9 * 54 + 5 });
+  fireEvent.pointerMove(card, { pointerId: 3, pointerType: "mouse", clientX: 350, clientY: 100 + 11 * 54 + 5 });
+  fireEvent.pointerUp(card, { pointerId: 3, pointerType: "mouse", clientX: 350, clientY: 100 + 11 * 54 + 5 });
+  expect(move).toHaveBeenCalledWith("event", "day-1", "11:00", "12:00", null);
+  fireEvent.click(screen.getByLabelText("Настройки календаря"));
+  fireEvent.click(screen.getByRole("button", { name: "Выбирать и переносить касанием" }));
+  const cell = document.querySelector<HTMLElement>(".trip-calendar-day")!;
+  fireEvent.pointerDown(cell, { pointerId: 6, pointerType: "touch", button: 0, clientX: 100, clientY: 100 + 12 * 54 });
+  fireEvent.pointerMove(cell, { pointerId: 6, pointerType: "touch", clientX: 100, clientY: 100 + 13 * 54 });
+  fireEvent.pointerUp(cell, { pointerId: 6, pointerType: "touch", clientX: 100, clientY: 100 + 13 * 54 });
+  expect(create).toHaveBeenCalledWith("day-0", "12:00", "13:15");
 });

@@ -1,9 +1,9 @@
-﻿.budget { display: grid; gap: 20px; max-width: 1200px; margin: 0 auto; }
+.budget { display: grid; gap: 20px; max-width: 1200px; margin: 0 auto; }
 .budget header { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
 .budget h1 { font-size: 1.6rem; font-weight: 700; }
-.budget header p, .budget small { color: #64748b; }
+.budget header p, .budget small { color: var(--constructor-accent-07); }
 .summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-.summary > div, .budget details { background: white; border: 1px solid #e2e8f0; border-radius: 14px; padding: 18px; }
+.summary > div, .budget details { background: var(--constructor-surface-plain); border: 1px solid var(--constructor-surface-03); border-radius: 14px; padding: 18px; }
 .summary > div { display: grid; gap: 8px; }
 .summary strong { font-size: 1.4rem; }
 .pricing { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
@@ -11,10 +11,32 @@
 .groups { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
 .groups h3 { font-weight: 700; margin-bottom: 8px; }
 .groups p, .rows > p { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; }
-.item { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid #e2e8f0; padding: 10px 0; }
+.item { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--constructor-surface-03); padding: 10px 0; }
 .itemLink { display: grid; text-align: left; gap: 4px; flex: 1; min-height: 44px; }
-.confirmed { background: white; border: 1px solid #e2e8f0; border-radius: 14px; padding: 18px; margin: 16px 0; }
+.confirmed { background: var(--constructor-surface-plain); border: 1px solid var(--constructor-surface-03); border-radius: 14px; padding: 18px; margin: 16px 0; }
 .confirmed summary, .confirmed h3 { font-weight: 700; padding: 8px 0; }
 .confirmed dl > div { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; }
 @media (max-width: 850px) { .summary, .groups { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 560px) { .summary, .groups, .pricing { grid-template-columns: 1fr; } .budget header { align-items: flex-start; flex-direction: column; } }
+
+.budget h1 { font-size: clamp(21px, 2.3vw, 29px); font-weight: 690; letter-spacing: -.027em; }
+.summary > div, .budget details, .overviewPanel { background: var(--color-paper); border: 1px solid var(--color-line); border-radius: 12px; padding: 16px; }
+.summary strong { color: var(--color-accent); font-size: clamp(24px, 2.5vw, 34px); line-height: 1.15; }
+.overview { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.overviewPanel { min-width: 0; display: grid; align-content: start; gap: 10px; }
+.overviewPanel h2 { font-size: 16px; font-weight: 680; }
+.overviewPanel h2 small { font-weight: 500; color: var(--color-muted); }
+.overviewPanel p, .pending small { color: var(--color-muted); font-size: 14px; }
+.groupRow { display: grid; gap: 4px; font-size: 14px; }
+.groupRow > div { display: flex; justify-content: space-between; gap: 8px; }
+.groupRow progress { width: 100%; height: 7px; accent-color: var(--color-accent); }
+.pending { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 54px; padding: 8px; text-align: left; border-radius: 8px; }
+.pending:hover { background: var(--constructor-surface-10); }
+.pending span, .pending small { display: block; }
+@media (max-width: 700px) { .overview { grid-template-columns: 1fr; } }
+
+.summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.saleRows { display: grid; gap: 8px; }
+.saleRows p { display: flex; justify-content: space-between; gap: 12px; }
+.sale summary { min-height: 32px; }
+@media (max-width: 560px) { .summary { grid-template-columns: 1fr; } }

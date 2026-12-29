@@ -1,3 +1,4 @@
+import { nativeSelect, selectBrandOption } from "./brand-fields-test";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
@@ -27,11 +28,11 @@ test("the flight type selector opens from the heading actions with the keyboard"
   await user.keyboard("{Enter}{Tab}");
   const select = screen.getByRole("combobox", { name: "Тип события" });
   expect(select).toHaveFocus();
-  await user.selectOptions(select, "hotel");
+  await selectBrandOption(user, select, "hotel");
   const dialog = screen.getByRole("dialog", { name: "Изменить тип события?" });
   await user.click(within(dialog).getByRole("button", { name: "Отмена" }));
 
-  expect(select).toHaveValue("flight");
+  expect(nativeSelect(select)).toHaveValue("flight");
   expect(screen.getByDisplayValue("Билет из импорта")).toBeVisible();
   await waitFor(() => expect(select).toHaveFocus());
   await user.tab({ shift: true });
@@ -60,7 +61,7 @@ test("the flight summary shows both local endpoints and computes elapsed time on
   const offset = screen.getByLabelText("UTC при прибытии");
   expect(offset).not.toBeVisible();
   await user.click(screen.getByText("Часовые пояса"));
-  await user.selectOptions(offset, "");
+  await selectBrandOption(user, offset, "");
   expect(summary).not.toHaveTextContent("9 ч 0 мин");
   expect(screen.getByText(/Укажите оба смещения UTC для расчёта длительности/)).toBeVisible();
 });
@@ -75,8 +76,8 @@ test("editing a place prompts a UTC check without changing the saved offset or i
   await user.type(place, "Внуково");
 
   expect(screen.getByText(/Место или дата изменились/)).toBeVisible();
-  expect(screen.getByLabelText("UTC при отправлении")).toHaveValue("180");
-  expect(screen.getByLabelText("Название перелёта")).toHaveValue("Название из импорта");
+  expect(nativeSelect(screen.getByLabelText("UTC при отправлении"))).toHaveValue("180");
+  expect(nativeSelect(screen.getByLabelText("Название перелёта"))).toHaveValue("Название из импорта");
   await user.click(screen.getByText("Часовые пояса"));
   await user.click(screen.getByRole("button", { name: "Подтвердить текущие смещения" }));
   expect(screen.queryByText(/Место или дата изменились/)).not.toBeInTheDocument();
@@ -86,16 +87,16 @@ test("a new flight uses the route name and stops updating it after a manual edit
   const { user } = setupFlight({ departure_label: "SVO", arrival_label: "BKK" }, true);
   const title = screen.getByLabelText("Название перелёта");
   const place = screen.getByLabelText("Место прилёта");
-  expect(title).toHaveValue("SVO — BKK");
+  expect(nativeSelect(title)).toHaveValue("SVO — BKK");
   await user.clear(place);
   await user.type(place, "DMK");
-  expect(title).toHaveValue("SVO — DMK");
+  expect(nativeSelect(title)).toHaveValue("SVO — DMK");
 
   await user.clear(title);
   await user.type(title, "Рейс группы");
   await user.clear(place);
   await user.type(place, "BKK");
-  expect(title).toHaveValue("Рейс группы");
+  expect(nativeSelect(title)).toHaveValue("Рейс группы");
 });
 
 test.each(["Место вылета", "Место прилёта"])("changing %s hides elapsed time everywhere until UTC offsets are confirmed", async label => {
@@ -122,12 +123,12 @@ test.each(["Место вылета", "Место прилёта"])("changing %s
 test("editing an arrival date hides duration until its UTC offset is checked", async () => {
   const { user, days } = setupFlight({ start_time: "01:15", end_time: "14:15", departure_utc_offset_minutes: 180, arrival_utc_offset_minutes: 420 });
   const summary = screen.getByRole("group", { name: "Сводка перелёта" });
-  await user.selectOptions(screen.getByLabelText("Дата прилёта"), days[1].id);
+  await selectBrandOption(user, screen.getByLabelText("Дата прилёта"), days[1].id);
   expect(screen.getByText(/Место или дата изменились/)).toBeVisible();
   expect(screen.queryByText("33 ч 0 мин")).not.toBeInTheDocument();
   expect(summary).not.toHaveTextContent("9 ч 0 мин");
   await user.click(screen.getByText("Часовые пояса"));
-  await user.selectOptions(screen.getByLabelText("UTC при прибытии"), "360");
+  await selectBrandOption(user, screen.getByLabelText("UTC при прибытии"), "360");
   expect(summary).toHaveTextContent("34 ч 0 мин");
   expect(screen.queryByText(/Место или дата изменились/)).not.toBeInTheDocument();
 });
@@ -141,13 +142,13 @@ test.each(["place", "date"])("saving an edited %s requires an explicit UTC check
     await user.clear(screen.getByLabelText("Место прилёта"));
     await user.type(screen.getByLabelText("Место прилёта"), "NRT");
   } else {
-    await user.selectOptions(screen.getByLabelText("Дата прилёта"), days[1].id);
+    await selectBrandOption(user, screen.getByLabelText("Дата прилёта"), days[1].id);
   }
   await user.click(screen.getByRole("button", { name: "Сохранить перелёт" }));
   expect(onSubmit).not.toHaveBeenCalled();
   expect(screen.getByText(/Чтобы сохранить без расчёта длительности, очистите оба смещения/)).toBeVisible();
   expect(screen.getByRole("button", { name: "Подтвердить текущие смещения" })).toBeVisible();
-  if (edit === "place") expect(screen.getByLabelText("Место прилёта")).toHaveValue("NRT");
+  if (edit === "place") expect(nativeSelect(screen.getByLabelText("Место прилёта"))).toHaveValue("NRT");
 
   await user.click(screen.getByRole("button", { name: "Подтвердить текущие смещения" }));
   await user.click(screen.getByRole("button", { name: "Сохранить перелёт" }));
@@ -158,7 +159,7 @@ test.each(["place", "date"])("saving an edited %s requires an explicit UTC check
   const trip = { ...newTrip(), days, start_date: days[0].date, end_date: days[1].date, items: [saved], rates: [] };
   render(<ItemForm initial={saved} trip={trip} onSubmit={vi.fn()} onCancel={vi.fn()} />);
   expect(screen.getByRole("group", { name: "Сводка перелёта" })).toHaveTextContent(edit === "place" ? "9 ч 0 мин" : "33 ч 0 мин");
-  expect(screen.getByLabelText("Место прилёта")).toHaveValue(edit === "place" ? "NRT" : item.arrival_label);
+  expect(nativeSelect(screen.getByLabelText("Место прилёта"))).toHaveValue(edit === "place" ? "NRT" : item.arrival_label);
 });
 
 test("an edited flight can be saved and reopened without UTC when offsets are explicitly cleared", async () => {
@@ -170,8 +171,8 @@ test("an edited flight can be saved and reopened without UTC when offsets are ex
   await user.type(screen.getByLabelText("Место прилёта"), "NRT");
   await user.click(screen.getByRole("button", { name: "Сохранить перелёт" }));
   expect(onSubmit).not.toHaveBeenCalled();
-  await user.selectOptions(screen.getByLabelText("UTC при отправлении"), "");
-  await user.selectOptions(screen.getByLabelText("UTC при прибытии"), "");
+  await selectBrandOption(user, screen.getByLabelText("UTC при отправлении"), "");
+  await selectBrandOption(user, screen.getByLabelText("UTC при прибытии"), "");
   await user.click(screen.getByRole("button", { name: "Сохранить перелёт" }));
   expect(onSubmit).toHaveBeenCalledTimes(1);
   const saved = onSubmit.mock.calls[0][0] as ItemInput;
@@ -181,7 +182,7 @@ test("an edited flight can be saved and reopened without UTC when offsets are ex
   render(<ItemForm initial={saved} trip={trip} onSubmit={vi.fn()} onCancel={vi.fn()} />);
   expect(screen.getByRole("group", { name: "Сводка перелёта" })).not.toHaveTextContent("9 ч 0 мин");
   expect(screen.getByText(/Укажите оба смещения UTC для расчёта длительности/)).toBeVisible();
-  expect(screen.getByLabelText("Место прилёта")).toHaveValue("NRT");
+  expect(nativeSelect(screen.getByLabelText("Место прилёта"))).toHaveValue("NRT");
 });
 
 test("the airport preview shows local dates across midnight and stops counting at zero", async () => {

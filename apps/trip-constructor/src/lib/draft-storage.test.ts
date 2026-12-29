@@ -78,3 +78,45 @@ test("rapid writes are ordered and stale writers in two tabs cannot overwrite on
   expect(recovered.initial?.draft.internal_title).toBe("First");
   recovered.release();
 });
+
+test("corrupt stored document is rejected without replacing the branch", async () => {
+  const storage = await openStorage("owner", "trip");
+  await storage.write(record("wrong-trip"));
+  storage.release();
+  await expect(openStorage("owner", "trip")).rejects.toThrow();
+  expect(await listDrafts("owner")).toHaveLength(1);
+  const other = await openStorage("other", "trip");
+  expect(other.initial).toBeUndefined();
+  other.release();
+});
+
+test("rejects an incomplete stored draft without overwriting it", async () => {
+  const storage = await openStorage("owner", "trip");
+  const data = record("trip");
+  delete (data.draft as Partial<typeof data.draft>).rates;
+  data.dirty = true;
+  await storage.write(data);
+  storage.release();
+  await expect(openStorage("owner", "trip")).rejects.toThrow();
+  expect(await listDrafts("owner")).toHaveLength(1);
+});
+
+test("rejects a saved day without its required date", async () => {
+  const storage = await openStorage("owner", "trip");
+  const data = record("trip");
+  data.draft.days = [{ id: "day" } as typeof data.draft.days[number]];
+  await storage.write(data);
+  storage.release();
+  await expect(openStorage("owner", "trip")).rejects.toThrow();
+  expect(await listDrafts("owner")).toHaveLength(1);
+});
+
+test("rejects malformed saved map places without discarding the branch", async () => {
+  const storage = await openStorage("owner", "trip");
+  const data = record("trip");
+  data.draft.days = [{ id: "day", date: "2027-01-01", map_start: {} } as typeof data.draft.days[number]];
+  await storage.write(data);
+  storage.release();
+  await expect(openStorage("owner", "trip")).rejects.toThrow();
+  expect(await listDrafts("owner")).toHaveLength(1);
+});

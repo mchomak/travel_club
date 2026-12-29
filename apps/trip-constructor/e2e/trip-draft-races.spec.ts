@@ -116,6 +116,8 @@ for (const lost of [false, true]) {
     const trip: TripDocument = await created.json();
     const path = `/api/trips/${trip.id}`;
     await page.goto(`/admin/trips/${trip.id}`);
+    const budgetButton = page.getByRole("navigation", { name: "Разделы поездки" }).getByRole("button", { name: "Бюджет", exact: true });
+    await budgetButton.click();
     const percent = page.getByLabel("Наценка, %", { exact: true });
     const indicator = page.getByTestId("draft-status");
     await expect(indicator).toContainText("На сервере");
@@ -146,7 +148,8 @@ for (const lost of [false, true]) {
       expect((await read(page, path)).pricing_percent).toBe("11.0000");
       await percent.fill("22");
       await percent.fill("33");
-      await expect(indicator).toHaveText("На устройстве");
+      await expect(indicator).toContainText("На устройстве");
+      await expect(indicator).not.toContainText("На сервере");
       expect(writes).toEqual(["11"]);
     } finally {
       release();
@@ -158,6 +161,7 @@ for (const lost of [false, true]) {
     expect(history.map(row => row.trip_version)).toEqual([3, 2, 1]);
     await page.reload();
     await expect(indicator).toContainText("На сервере · v3");
+    await budgetButton.click();
     await expect(percent).toHaveValue(/^33(?:\.0+)?$/);
     expect(await read(page, path)).toMatchObject({ version: 3, pricing_percent: "33.0000" });
     expect(await (await page.request.get(path + "/history")).json()).toEqual(history);

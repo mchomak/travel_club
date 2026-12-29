@@ -1,9 +1,13 @@
-﻿"use client";
+"use client";
+import { BrandSelect } from "./brand-fields";
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
+import { ChevronRight } from "lucide-react";
 import { openEditorDetails } from "./event-editor-shell";
+import type { TripInput } from "@/lib/contracts";
+import { formatDate } from "@/lib/trip-ui";
 import styles from "./trip-validation-panel.module.css";
 
 export type ValidationIssue = {
@@ -28,6 +32,7 @@ export type ValidationIssue = {
 
 type Props = {
   issues: ValidationIssue[];
+  trip?: Pick<TripInput, "days" | "items">;
   selectedIds: string[];
   importDraftId?: string | null;
   onSelect?: (ids: string[]) => void;
@@ -53,6 +58,15 @@ export function ImportSourceLink({ draftId, className }: { draftId?: string | nu
     {draftId && <span className="break-all"> · Черновик {draftId}</span>}</>;
 }
 
+const categoryLabels: Record<string, string> = { client: "Клиентская редакция", finance: "Финансы", completeness: "Полнота", schedule: "Расписание", technical: "Технические замечания" };
+const categoryLabel = (value: string) => categoryLabels[value] ?? (/^[a-z_]+$/i.test(value) ? "Другое" : value);
+function displayValue(value: unknown) {
+  if (value == null || value === "") return "Не указано";
+  if (typeof value === "boolean") return value ? "Да" : "Нет";
+  if (typeof value === "string" || typeof value === "number") return String(value);
+  return "Посмотрите значение в форме";
+}
+
 const severityLabels: Record<string, string> = { critical: "Критические", error: "Ошибки", warning: "Предупреждения", info: "Рекомендации" };
 const severityLabel: Record<string, string> = { critical: "Критическое замечание", error: "Ошибка", warning: "Предупреждение", info: "Рекомендация" };
 
@@ -76,8 +90,10 @@ export function ValidationIssueContext({ issue, location, stale, children }: {
       const root = host.current;
       if (!root) return;
       const controls = field ? Array.from(root.querySelectorAll<HTMLElement>("[name], [data-editor-focus]"))
-        .filter(element => !element.matches(":disabled, [type=hidden]") && !element.closest("[hidden]")) : [];
-      const control = controls.find(element => element.getAttribute("name") === field) ?? controls.find(element => element.dataset.editorFocus === field);
+        .filter(element => !element.matches(":disabled, [type=hidden]")) : [];
+      const matched = controls.find(element => element.getAttribute("name") === field) ?? controls.find(element => element.dataset.editorFocus === field);
+      const control = matched?.matches('select[aria-hidden="true"]')
+        ? matched.parentElement?.querySelector<HTMLElement>('[role="combobox"]') ?? matched : matched;
       const stage = stageId ? Array.from(root.querySelectorAll<HTMLElement>("[data-editor-stage]")).find(element => element.dataset.editorStage === stageId) : undefined;
       const group = section ? Array.from(root.querySelectorAll<HTMLElement>("[data-editor-section]")).find(element => element.dataset.editorSection === section) : undefined;
       const container = control?.closest<HTMLElement>(".field, [data-editor-field-container]") ?? stage ?? group ?? root;
@@ -122,7 +138,7 @@ export function ValidationIssueContext({ issue, location, stale, children }: {
   </div>;
 }
 
-export function TripValidationPanel({ issues, selectedIds, importDraftId, onSelect, onNavigate, onRevalidate, onGeneratePrompt, onExport, onImport, onIgnore, onRestore, onDefer, onRestoreDeferred, stale = false, fixedIssues = [], checkedAt, checkedVersion, reviewLayout = false }: Props) {
+export function TripValidationPanel({ issues, trip, selectedIds, importDraftId, onSelect, onNavigate, onRevalidate, onGeneratePrompt, onExport, onImport, onIgnore, onRestore, onDefer, onRestoreDeferred, stale = false, fixedIssues = [], checkedAt, checkedVersion, reviewLayout = false }: Props) {
   const [severity, setSeverity] = useState("");
   const [category, setCategory] = useState("");
   const [day, setDay] = useState("");
@@ -134,6 +150,8 @@ export function TripValidationPanel({ issues, selectedIds, importDraftId, onSele
   const [saving, setSaving] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const allIssues = [...issues, ...fixedIssues];
+  const dayLabel = (id: string) => { const index = trip?.days.findIndex(value => value.id === id) ?? -1; const day = trip?.days[index]; return day ? `День ${index + 1} · ${formatDate(day.date)}` : "День поездки"; };
+  const itemLabel = (id: string) => trip?.items.find(value => value.id === id)?.title || "Событие поездки";
   const categories = [...new Set(allIssues.map(issue => issue.category))];
   const days = [...new Set(allIssues.flatMap(issue => issue.day_id ? [issue.day_id] : []))];
   const items = [...new Set(allIssues.flatMap(issue => issue.item_id ? [issue.item_id] : []))];
@@ -163,29 +181,31 @@ export function TripValidationPanel({ issues, selectedIds, importDraftId, onSele
   return <section className={styles.panel} aria-labelledby="validation-title">
     <header className={styles.header}>
       <div><h2 id="validation-title">Проверка маршрута</h2><p>Активных замечаний: {active.length}</p>{checkedAt && <p>Последняя серверная проверка: {new Date(checkedAt).toLocaleString("ru-RU")} · версия {checkedVersion}</p>}</div>
-      <button type="button" className="secondary-button" disabled={!onRevalidate || saving} onClick={onRevalidate}>Проверить снова</button>
+      <div className={styles.headerActions}><div className={styles.progress}><strong>{fixedIssues.length} из {issues.length + fixedIssues.length} исправлено</strong><progress aria-label="Прогресс проверки" value={fixedIssues.length} max={Math.max(1, issues.length + fixedIssues.length)} /></div><button type="button" className="secondary-button" disabled={!onRevalidate || saving} onClick={onRevalidate}>Проверить снова</button></div>
     </header>
     <div className={styles.counts} aria-label="Статус замечаний"><button type="button" aria-pressed={status === "active"} onClick={() => setStatus("active")}>К проверке: {active.length}</button><button type="button" aria-pressed={status === "deferred"} onClick={() => setStatus("deferred")}>Отложено: {deferred.length}</button><button type="button" aria-pressed={status === "ignored"} onClick={() => setStatus("ignored")}>Пропущено: {ignored.length}</button><button type="button" aria-pressed={status === "fixed"} onClick={() => setStatus("fixed")}>Исправлено: {fixedIssues.length}</button></div>
+    <details className={styles.filterDetails} open={!reviewLayout}><summary>Фильтры и выбор замечаний</summary>
     <div className={styles.counts} aria-label="Количество замечаний">
       {Object.entries(severityLabels).map(([key, label]) => <span key={key}>{label}: {active.filter(issue => issue.severity === key).length}</span>)}
       <span>Пропущено: {ignored.length}</span>
     </div>
     <div className={styles.filters}>
-      <label>Критичность<select value={severity} onChange={event => setSeverity(event.target.value)}><option value="">Все</option>{Object.entries(severityLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
-      <label>Категория<select value={category} onChange={event => setCategory(event.target.value)}><option value="">Все</option>{categories.map(value => <option key={value} value={value}>{value}</option>)}</select></label>
-      <label>День<select value={day} onChange={event => setDay(event.target.value)}><option value="">Все</option>{days.map(value => <option key={value} value={value}>{value}</option>)}</select></label>
-      <label>Событие<select value={item} onChange={event => setItem(event.target.value)}><option value="">Все</option>{items.map(value => <option key={value} value={value}>{value}</option>)}</select></label>
-      <label>Статус замечания<select value={status} onChange={event => setStatus(event.target.value)}><option value="">Все</option><option value="active">Активные</option><option value="deferred">Отложенные</option><option value="ignored">Пропущенные</option><option value="fixed">Исправленные</option></select></label>
+      <label>Критичность<BrandSelect value={severity} onChange={event => setSeverity(event.target.value)}><option value="">Все</option>{Object.entries(severityLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</BrandSelect></label>
+      <label>Категория<BrandSelect value={category} onChange={event => setCategory(event.target.value)}><option value="">Все</option>{categories.map(value => <option key={value} value={value}>{categoryLabel(value)}</option>)}</BrandSelect></label>
+      <label>День<BrandSelect value={day} onChange={event => setDay(event.target.value)}><option value="">Все</option>{days.map(value => <option key={value} value={value}>{dayLabel(value)}</option>)}</BrandSelect></label>
+      <label>Событие<BrandSelect value={item} onChange={event => setItem(event.target.value)}><option value="">Все</option>{items.map(value => <option key={value} value={value}>{itemLabel(value)}</option>)}</BrandSelect></label>
+      <label>Статус замечания<BrandSelect value={status} onChange={event => setStatus(event.target.value)}><option value="">Все</option><option value="active">Активные</option><option value="deferred">Отложенные</option><option value="ignored">Пропущенные</option><option value="fixed">Исправленные</option></BrandSelect></label>
     </div>
     {stale && <p role="status">Результаты устарели. Повторите проверку, чтобы изменить замечания.</p>}
     {actionError && <p role="alert">{actionError}</p>}
     <label className={styles.selectAll}><input type="checkbox" checked={allSelected} disabled={!onSelect || !active.length || status === "fixed" || stale || saving} onChange={() => onSelect?.(allSelected ? [] : active.map(issue => issue.id))} /> Выбрать все замечания</label>
-    {filtered.length ? <div className={reviewLayout ? styles.reviewGrid : undefined}>{reviewLayout && <nav className={styles.issueNavigation} aria-label="Список замечаний">{filtered.map(issue => <button key={issue.id} type="button" aria-pressed={issue.id === detail?.id} onClick={() => setDetailId(issue.id)}><strong>{issue.title}</strong><small>{severityLabels[issue.severity] ?? issue.severity} · {issue.category}</small></button>)}</nav>}<ul className={styles.list}>{filtered.map(issue => <li key={issue.id} hidden={reviewLayout && issue.id !== detail?.id} className={styles.issue}>
-      <div className={styles.issueHeading}><label><input type="checkbox" aria-label={`Выбрать: ${issue.title}`} checked={!issue.ignored && !issue.deferred && selectedIds.includes(issue.id)} disabled={!onSelect || !!issue.ignored || !!issue.deferred || status === "fixed" || stale || saving} onChange={event => onSelect?.(event.target.checked ? [...selectedActiveIds, issue.id] : selectedActiveIds.filter(id => id !== issue.id))} /><strong>{issue.title}</strong></label><span>{severityLabels[issue.severity] ?? issue.severity} · {issue.category}</span></div>
-      <p>{issue.message}</p>{issue.recommendation && <p className={styles.recommendation}>{issue.recommendation}</p>}{issue.current_value !== undefined && <p>Исходное значение: <code>{JSON.stringify(issue.current_value)}</code></p>}
+    </details>
+    {filtered.length ? <div className={reviewLayout ? styles.reviewGrid : undefined}>{reviewLayout && <nav className={styles.issueNavigation} aria-label="Список замечаний">{filtered.map(issue => <button key={issue.id} type="button" aria-pressed={issue.id === detail?.id} onClick={() => setDetailId(issue.id)}><span className={styles.dot} data-severity={issue.severity} /><span><strong>{issue.title}</strong><small>{severityLabels[issue.severity] ?? "Замечания"} · {categoryLabel(issue.category)}</small></span><ChevronRight size={16} aria-hidden /></button>)}</nav>}<ul className={styles.list}>{filtered.map(issue => <li key={issue.id} hidden={reviewLayout && issue.id !== detail?.id} className={styles.issue}>
+      <div className={styles.issueHeading}><label><input type="checkbox" aria-label={`Выбрать: ${issue.title}`} checked={!issue.ignored && !issue.deferred && selectedIds.includes(issue.id)} disabled={!onSelect || !!issue.ignored || !!issue.deferred || status === "fixed" || stale || saving} onChange={event => onSelect?.(event.target.checked ? [...selectedActiveIds, issue.id] : selectedActiveIds.filter(id => id !== issue.id))} /><strong>{issue.title}</strong></label><span>{severityLabels[issue.severity] ?? "Замечания"} · {categoryLabel(issue.category)}</span></div>
+      <p>{issue.message}</p>{issue.recommendation && <p className={styles.recommendation}>{issue.recommendation}</p>}{issue.current_value !== undefined && <p>Исходное значение: <span>{displayValue(issue.current_value)}</span></p>}
       {status === "fixed" ? <p>Исправлено после повторной проверки.</p> : issue.ignored ? <><p>Пропущено{issue.ignore_reason ? `: ${issue.ignore_reason}` : ""}</p><button type="button" className="text-link" aria-label={`Восстановить: ${issue.title}`} disabled={!onRestore || stale || saving} onClick={() => { void restore(issue); }}>Восстановить</button></> : (issue.severity === "warning" || issue.severity === "info") && <><button type="button" className="text-link" aria-label={`Пропустить: ${issue.title}`} disabled={!onIgnore || stale || saving} onClick={() => { setIgnoringId(issue.id); setReason(""); setActionError(null); }}>Пропустить</button>{ignoringId === issue.id && <div><label>Причина пропуска: {issue.title}<textarea value={reason} maxLength={1000} disabled={stale || saving} onChange={event => setReason(event.target.value)} /></label><div className={styles.actions}><button type="button" className="secondary-button" disabled={!reason.trim() || stale || saving || !onIgnore} onClick={() => { void ignore(issue); }}>Подтвердить пропуск</button><button type="button" className="secondary-button" disabled={saving} onClick={() => { setIgnoringId(null); setReason(""); }}>Отмена</button></div></div>}</>}
       {status !== "fixed" && !issue.ignored && <button type="button" className="text-link" disabled={stale || saving || !(issue.deferred ? onRestoreDeferred : onDefer)} onClick={async () => { setSaving(true); setActionError(null); try { await (issue.deferred ? onRestoreDeferred : onDefer)?.(issue); } catch (error) { setActionError(error instanceof Error ? error.message : "Не удалось изменить статус замечания."); } finally { setSaving(false); } }}>{issue.deferred ? "Вернуть к проверке" : "Отложить"}</button>}
-      <div className={styles.issueFooter}><code>{issue.path}</code>{issue.code.startsWith("unapplied_")
+      <div className={styles.issueFooter}>{issue.code.startsWith("unapplied_")
         ? <span><ImportSourceLink className="text-link" draftId={importDraftId} /></span>
         : <button type="button" className="text-link" aria-label={`Перейти к замечанию: ${issue.title}`} disabled={!onNavigate || status === "fixed"} onClick={() => onNavigate?.(issue)}>Перейти к замечанию</button>}</div>
     </li>)}</ul></div> : <p className={styles.empty}>{issues.length ? "Замечаний по выбранным фильтрам нет." : "Замечаний не найдено."}</p>}

@@ -1,3 +1,7 @@
+import asyncio
+import logging
+from contextlib import asynccontextmanager, suppress
+
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -18,8 +22,33 @@ from app.validation import validation_message
 from app.validation_ignores import router as validation_ignores_router
 
 
+async def _retention_loop():
+    from app.history_retention import run_retention
+
+    while True:
+        try:
+            await asyncio.to_thread(run_retention, dry_run=False, scheduled=True)
+        except Exception:
+            logging.getLogger(__name__).exception("History retention failed")
+        await asyncio.sleep(24 * 60 * 60)
+
+
+@asynccontextmanager
+async def _lifespan(application):
+    task = None
+    if get_settings().history_retention_enabled:
+        task = asyncio.create_task(_retention_loop())
+    try:
+        yield
+    finally:
+        if task is not None:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+
+
 def create_app() -> FastAPI:
-    application = FastAPI(title="Travel Club", docs_url=None, redoc_url=None)
+    application = FastAPI(title="Travel Club", docs_url=None, redoc_url=None, lifespan=_lifespan)
     application.include_router(auth_router)
     application.include_router(trips_router)
     application.include_router(import_drafts_router)

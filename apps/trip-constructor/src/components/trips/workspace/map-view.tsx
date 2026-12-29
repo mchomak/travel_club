@@ -1,6 +1,8 @@
-﻿"use client";
+"use client";
+import { BrandSelect } from "../brand-fields";
 
 import { useMemo } from "react";
+import { Map as MapIcon, MapPin } from "lucide-react";
 import { buildDayRoute } from "@/lib/day-route";
 import { validRoutePlace } from "@/lib/local-route";
 import { formatDate } from "@/lib/trip-ui";
@@ -20,15 +22,15 @@ export function MapView({ onDayChange, trip, dayId, selectedItemId, onSelectItem
   const selected = plan.nodes.find(node => node.itemId && node.itemId === selectedItemId);
   return <section className={styles.view} aria-label="Карта дня">
     <header className={styles.header}>
-      <h2>Карта дня</h2>
-      <label>День <select value={dayId} onChange={event => onDayChange(event.target.value)}>
+      <h2><MapIcon size={21} aria-hidden />Карта дня</h2>
+      <label>День <BrandSelect value={dayId} onChange={event => onDayChange(event.target.value)}>
         {trip.days.filter(day => day.date >= trip.start_date && day.date <= trip.end_date).slice().sort((a, b) => a.date.localeCompare(b.date)).map((day, index) => <option key={day.id} value={day.id}>День {index + 1} · {formatDate(day.date)}</option>)}
-      </select></label>
+      </BrandSelect></label>
     </header>
     <div className={styles.layout}>
       <DayRouteMap trip={trip} dayId={dayId} onChange={onChange} onAddTransfer={onAddTransfer} onOpenItem={onOpenItem} selectedItemId={selectedItemId} onSelectItem={onSelectItem} hideBoundaries={hideBoundaries} mapFirst />
       <div className={styles.places}>
-      {selected && <div className={styles.selection}><strong>{selected.label}</strong><p>{selected.place?.name || "Место не указано"}</p>
+      {selected && <div className={styles.selection}><strong><MapPin size={16} aria-hidden />{selected.label}</strong><p>{selected.place?.name || "Место не указано"}</p>
         {onOpenItem && <button type="button" className="secondary-button" onClick={() => onOpenItem(selected.itemId!)}>Открыть событие</button>}
       </div>}
       <ol className={styles.list} aria-label="Места дня">

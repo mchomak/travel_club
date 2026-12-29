@@ -25,3 +25,14 @@ test("overlaps remain visible and free time is offered only after the last overl
   expect(onFreeTime).toHaveBeenCalledExactlyOnceWith("10:00", "11:00");
   expect(trip.items).toHaveLength(3);
 });
+
+
+test("day header creates an event using the workspace action", () => {
+  const day = emptyDay("2028-02-29");
+  const trip = { ...newTrip(), start_date: day.date, end_date: day.date, days: [day], items: [], rates: [] };
+  const add = vi.fn();
+  render(<DayView trip={trip} dayId={day.id} selectedItemId={null} onOpen={vi.fn()} onFreeTime={vi.fn()}
+    onReorder={vi.fn()} onDetails={vi.fn()} onAddEvent={add} />);
+  fireEvent.click(screen.getByRole("button", { name: "Добавить событие" }));
+  expect(add).toHaveBeenCalledOnce();
+});

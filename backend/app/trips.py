@@ -7,10 +7,10 @@ from datetime import UTC, datetime, timedelta
 from typing import Literal
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, Header, HTTPException, Response
 from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
-from sqlalchemy import delete, insert, select
+from sqlalchemy import delete, func, insert, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import object_session
 
@@ -21,6 +21,7 @@ from app.models import (
     TripDay,
     TripImportDraft,
     TripItem,
+    TripOperationReceipt,
     TripRevision,
     TripWorkEntry,
 )
@@ -48,8 +49,10 @@ from app.schemas import (
 )
 from app.trip_business_validation import validate_business_rules
 from app.trip_history import (
+    detailed_history_cutoff,
     find_operation,
     list_revisions,
+    operation_revision,
     request_digest,
     require_version,
     revision,
@@ -367,6 +370,10 @@ def preserve_legacy_revision(db, trip: Trip):
     if db.scalar(select(TripRevision.id).where(
         TripRevision.trip_id == trip.id, TripRevision.trip_version == trip.version,
     )) is None:
+        # A cleaned historical version must not be recreated by the next edit.
+        transaction_time = db.scalar(select(func.transaction_timestamp()))
+        if trip.updated_at < detailed_history_cutoff(transaction_time):
+            return
         author = trip.created_by if trip.version == 1 else None
         db.add(revision(trip, read_input(trip), author))
 
@@ -380,6 +387,11 @@ def persist(
         saved = read_input(trip)
         result = document(trip, saved)
         db.add(revision(trip, saved, editor_id or trip.created_by, operation_id, digest))
+        if operation_id is not None:
+            db.add(TripOperationReceipt(
+                trip_id=trip.id, created_by=editor_id, operation_id=operation_id,
+                trip_version=trip.version, request_digest=digest,
+            ))
         if commit:
             db.commit()
         return result
@@ -403,13 +415,27 @@ def _persist(db, trip: Trip, payload: TripInput, *, increment_version: bool) -> 
     save_work_entries(trip, payload)
     db.add(trip)
     db.flush()
-    # Delete items first because the composite FK deliberately cascades day deletion.
-    for model in (TripItem, TripCurrencyRate):
-        db.execute(delete(model).where(model.trip_id == trip.id))
+    existing_items = {item.id: item for item in trip.items}
+    wanted_items = {item.id for item in payload.items}
+    existing_rates = {rate.currency: rate for rate in trip.rates}
+    wanted_rates = {rate.currency for rate in payload.rates}
+    for item_id in existing_items.keys() - wanted_items:
+        db.delete(existing_items[item_id])
+    for currency in existing_rates.keys() - wanted_rates:
+        db.delete(existing_rates[currency])
     # Keep retained days in place so day-scoped map selections and images survive a save.
     existing_days = {day.id: day for day in trip.days}
     removed_days = existing_days.keys() - {day.id for day in payload.days}
     if removed_days:
+        # Detach retained items before deleting a day: both day FKs cascade.
+        # Their requested references are restored after new days have been inserted.
+        for item_id in existing_items.keys() & wanted_items:
+            item = existing_items[item_id]
+            if item.day_id in removed_days:
+                item.day_id = None
+            if item.end_day_id in removed_days:
+                item.end_day_id = None
+        db.flush()
         db.execute(delete(TripDay).where(TripDay.trip_id == trip.id, TripDay.id.in_(removed_days)))
     for day in payload.days:
         existing_day = existing_days.get(day.id)
@@ -422,9 +448,20 @@ def _persist(db, trip: Trip, payload: TripInput, *, increment_version: bool) -> 
     for item, snapshot in zip(payload.items, calculation.items, strict=True):
         item_data = item.model_dump()
         item_data["stages"] = [stage.model_dump(mode="json") for stage in item.stages]
-        db.add(TripItem(trip_id=trip.id, **item_data, **snapshot.model_dump(exclude={"id"})))
+        item_data.update(snapshot.model_dump(exclude={"id"}))
+        existing_item = existing_items.get(item.id)
+        if existing_item is None:
+            db.add(TripItem(trip_id=trip.id, **item_data))
+        else:
+            for field, value in item_data.items():
+                if field != "id":
+                    setattr(existing_item, field, value)
     for rate in payload.rates:
-        db.add(TripCurrencyRate(trip_id=trip.id, **rate.model_dump()))
+        existing_rate = existing_rates.get(rate.currency)
+        if existing_rate is None:
+            db.add(TripCurrencyRate(trip_id=trip.id, **rate.model_dump()))
+        else:
+            existing_rate.rate = rate.rate
     db.flush()
     db.refresh(trip)
 
@@ -525,12 +562,30 @@ def retrieve_trip(trip_id: UUID, user: Admin, db: Database, expected_version: in
 
 
 @router.get("/{trip_id}/operations/{operation_id}")
-def operation_receipt(trip_id: UUID, operation_id: UUID, user: Admin, db: Database):
+def operation_receipt(
+    trip_id: UUID, operation_id: UUID, user: Admin, db: Database,
+    x_operation_receipt_version: str | None = Header(default=None),
+):
     get_trip(db, trip_id)
     saved = find_operation(db, trip_id, user.id, operation_id)
     if saved is None:
-        raise HTTPException(404, "Сохранение не найдено")
-    return {"version": saved.trip_version, "trip": saved.data}
+        raise HTTPException(404, {
+            "code": "OPERATION_NOT_FOUND", "message": "Сохранение не найдено",
+        })
+    detailed = operation_revision(db, saved)
+    if detailed is None:
+        if x_operation_receipt_version == "2":
+            return {"status": "applied_history_expired", "version": saved.trip_version}
+        raise expired_operation(saved.trip_version, status_code=410)
+    return {"version": saved.trip_version, "trip": detailed.data}
+
+
+def expired_operation(version: int, status_code: int = 409):
+    return HTTPException(status_code, {
+        "code": "OPERATION_HISTORY_EXPIRED",
+        "message": "Сохранение выполнено, подробная версия недоступна",
+        "details": {"version": version},
+    })
 
 
 @router.get("/{trip_id}/history", response_model=list[TripRevisionInfo])
@@ -642,6 +697,8 @@ def update_trip(
                     "code": "OPERATION_REUSED",
                     "message": "Этот идентификатор сохранения уже использован",
                 })
+            if operation_revision(db, previous) is None:
+                raise expired_operation(previous.trip_version)
             # Never acknowledge a later editor's version as this operation. The original
             # accepted base remains available through the receipt even after further edits.
             require_version(trip.version, previous.trip_version)

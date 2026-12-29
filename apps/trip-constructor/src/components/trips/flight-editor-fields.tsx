@@ -1,4 +1,5 @@
 "use client";
+import { BrandSelect } from "./brand-fields";
 import { useState } from "react";
 import { useFormContext } from "react-hook-form";
 import type { ItemInput, TripInput } from "@/lib/contracts";
@@ -88,14 +89,14 @@ function FlightEndpointFields({ endpoint, item, trip, flightHistory, arrivalDate
     </div>
     <div className={styles.endpointFields}>
       <Field label={departure ? "Дата вылета" : "Дата прилёта"} error={errors[dateField]?.message}>
-        <select {...registeredDate} onChange={event => {
+        <BrandSelect {...registeredDate} onChange={event => {
           if (!departure) onChooseEndDay();
           void registeredDate.onChange(event);
         }}>
           <option value="">{departure ? "Не выбрана" : implicitDateLabel}</option>
           {trip.days.filter(day => day.date >= trip.start_date && day.date <= trip.end_date).map(day =>
             <option key={day.id} value={day.id}>{formatDate(day.date)}{day.city ? ` · ${day.city}` : ""}</option>)}
-        </select>
+        </BrandSelect>
       </Field>
       <ScheduleTimeField name={departure ? "start_time" : "end_time"} label={`${label} по местному времени`} />
       <div className="field-wide" data-editor-field={`${endpoint}_city`}>

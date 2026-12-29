@@ -132,9 +132,55 @@ function safeSnapshot(value: StoredDraft): StoredDraft {
       || typeof field === "string" && field.startsWith("data:image/") ? undefined : field));
 }
 
+function validInput(value: unknown): value is TripInput {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const input = value as Record<string, unknown>;
+  const rows = (key: string, identity: string) => Array.isArray(input[key]) && input[key].every(row =>
+    row && typeof row === "object" && typeof row[identity] === "string" && row[identity]);
+  const place = (value: unknown) => value == null || typeof value === "object" && !Array.isArray(value)
+    && typeof (value as Record<string, unknown>).name === "string"
+    && typeof (value as Record<string, unknown>).address === "string"
+    && typeof (value as Record<string, unknown>).latitude === "number"
+    && Number.isFinite((value as Record<string, unknown>).latitude)
+    && typeof (value as Record<string, unknown>).longitude === "number"
+    && Number.isFinite((value as Record<string, unknown>).longitude)
+    && ["geoapify", "manual", "google_link"].includes(String((value as Record<string, unknown>).provider));
+  return rows("days", "id") && (input.days as Record<string, unknown>[]).every(day =>
+      typeof day.date === "string" && !!day.date && place(day.map_start) && place(day.map_end)
+      && (day.map_leg_modes === undefined || Array.isArray(day.map_leg_modes)))
+    && rows("items", "id") && (input.items as Record<string, unknown>[]).every(item =>
+      typeof item.type === "string" && typeof item.calculation_mode === "string" && typeof item.currency === "string"
+      && typeof item.unit_price === "string" && typeof item.quantity === "string"
+      && place(item.map_place) && place(item.map_end_place)
+      && (item.stages === undefined || Array.isArray(item.stages)))
+    && rows("rates", "currency") && (input.rates as Record<string, unknown>[]).every(rate => typeof rate.rate === "string")
+    && ["notes", "tasks", "contacts"].every(key => input[key] === undefined || rows(key, "id"))
+    && ["internal_title", "start_date", "end_date", "base_currency", "pricing_mode", "pricing_percent"]
+      .every(key => typeof input[key] === "string")
+    && typeof input.participants === "number";
+}
+
+function validStored(value: StoredDraft, tripId: string): boolean {
+  const document = value.document;
+  return validInput(value.draft) && validInput(document) && document.id === tripId
+    && typeof document.created_by === "string" && !!document.created_by
+    && Number.isSafeInteger(document.version) && document.version > 0
+    && !!document.calculation && typeof document.calculation === "object"
+    && Array.isArray(document.calculation.items) && Array.isArray(document.calculation.days)
+    && Number.isSafeInteger(value.revision) && value.revision >= 0
+    && typeof value.dirty === "boolean" && !!value.forms && typeof value.forms === "object" && !Array.isArray(value.forms)
+    && (!value.mergeBase || validInput(value.mergeBase))
+    && (value.pending === null || !!value.pending && typeof value.pending.id === "string"
+      && !!value.pending.id && validInput(value.pending.input) && Number.isSafeInteger(value.pending.input.version)
+      && typeof value.pending.confirm === "boolean");
+}
+
 export async function openStorage(userId: string, tripId: string, openedAt = Date.now(), fresh = false): Promise<DraftStorage> {
   const rows = await summaries(userId, tripId);
   const prefix = scope(userId, tripId);
+  if (rows.some(row => row.id !== tripId || typeof row.branch !== "string" || !row.branch)) {
+    throw new Error("Invalid saved draft.");
+  }
   const priorities = rows.sort((a, b) => Number(b.dirty) - Number(a.dirty) ||
     Number(b.pending) - Number(a.pending) || b.openedAt - a.openedAt);
   for (const branch of [...(fresh ? [] : priorities.map(row => row.branch)), crypto.randomUUID()]) {
@@ -148,8 +194,7 @@ export async function openStorage(userId: string, tripId: string, openedAt = Dat
         const get = documents.get(key);
         get.onsuccess = () => result(get.result);
       });
-      if (initial && (initial.document?.id !== tripId || !Number.isSafeInteger(initial.revision)
-          || !Array.isArray(initial.draft?.items) || !Array.isArray(initial.draft?.days))) {
+      if (initial && !validStored(initial, tripId)) {
         throw new Error("Не удалось прочитать сохранённый черновик.");
       }
       let revision = initial?.revision;

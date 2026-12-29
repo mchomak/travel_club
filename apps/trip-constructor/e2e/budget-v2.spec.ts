@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
+import { recordSynthetic } from "./synthetic-fixture";
 import { randomBytes } from "node:crypto";
 import type { CalculationMode, ItemInput, TripDocument } from "../src/lib/contracts";
 import { newItem, newTrip } from "../src/lib/trip-ui";
@@ -23,6 +24,7 @@ test.beforeAll(async ({ playwright }) => {
 });
 
 test.afterAll(() => {
+  if (process.env.CONSTRUCTOR_UI_COMPARE_KEEP === "1") return;
   database("import json,sys; from sqlalchemy import select,delete; from app.db import SessionLocal; from app.models import User,Trip,LoginAttempt; p=json.load(sys.stdin); db=SessionLocal(); user=db.scalar(select(User).where(User.login==p['login'])); db.execute(delete(Trip).where(Trip.created_by==user.id)) if user else None; db.delete(user) if user else None; db.execute(delete(LoginAttempt).where(LoginAttempt.login==p['login'])); db.commit(); db.close()", { login });
 });
 
@@ -34,6 +36,7 @@ test("seven pricing modes survive reload and budget edits reach the original eve
   const created = await page.request.post("/api/trips", { headers, data: { ...newTrip(), internal_title: "E2E budget formulas", start_date: "2026-11-01", end_date: "2026-11-04", participants: 5 } });
   expect(created.ok(), await created.text()).toBe(true);
   const trip = await created.json() as TripDocument;
+  if (process.env.CONSTRUCTOR_UI_COMPARE_KEEP === "1") await recordSynthetic("budget-v2.spec.ts", login, trip.id);
   const input = tripInput(trip);
   const cases: { mode: CalculationMode; amount: string; patch?: Partial<ItemInput> }[] = [
     { mode: "per_person", amount: "500.00" },
@@ -86,7 +89,7 @@ test("seven pricing modes survive reload and budget edits reach the original eve
   const saved = await reopened.json() as TripDocument;
   expect(saved.items.find(item => item.calculation_mode === "capacity")).toMatchObject({ unit_price: "150.00", normalized_amount: "300.00" });
   await budget.getByRole("button", { name: /Formula capacity\b/ }).click();
-  if (!await dialog.getByLabel("Правило расчёта").isVisible()) await dialog.locator("summary").getByText("Стоимость", { exact: true }).click();
-  await expect(dialog.getByLabel("Правило расчёта")).toHaveValue("capacity");
+  if (!await dialog.getByRole("combobox", { name: "Правило расчёта" }).isVisible()) await dialog.getByRole("tab", { name: "Стоимость" }).click();
+  await expect(dialog.getByRole("combobox", { name: "Правило расчёта" }).locator("..").locator("select")).toHaveValue("capacity");
   await expect(dialog.locator('input[name="unit_price"]')).toHaveValue(/^150(?:\.00)?$/);
 });

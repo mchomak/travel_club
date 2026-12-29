@@ -29,9 +29,9 @@ test("in-flight edits inherit generated days and the normalized server values", 
   });
 });
 
-test("resolving a price or deletion keeps unrelated edits on both sides", () => {
+test("resolving a deletion keeps unrelated edits on both sides", () => {
   const local = { ...base, internal_note: "L", items: [{ ...first, unit_price: "2" }, second] };
-  for (const items of [[{ ...first, unit_price: "3" }, second], [second]]) {
+  for (const items of [[second]]) {
     const server = { ...base, client_note: "S", items };
     const ours = mergeDraft(base, local, server, "local");
     expect(ours.conflicts[0].path).toContain(first.id);
@@ -142,4 +142,32 @@ test("a hotel price choice keeps an independent same-day reorder", () => {
   const local = { ...initial, items: [{ ...hotel, position: 3, unit_price: "150" }] };
   const server = { ...initial, items: [{ ...hotel, unit_price: "200" }] };
   expect(mergeDraft(initial, local, server, "server").draft.items).toEqual([{ ...hotel, position: 3, unit_price: "200" }]);
+});
+
+test("same price and markup edits retain the latest local value when modes are unchanged", () => {
+  const local = { ...base, pricing_percent: "15", items: [{ ...first, unit_price: "12" }, second] };
+  const server = { ...base, pricing_percent: "20", items: [{ ...first, unit_price: "18" }, second] };
+  const { draft, conflicts } = mergeDraft(base, local, server);
+  expect(conflicts).toEqual([]);
+  expect(draft.pricing_percent).toBe("15");
+  expect(draft.items[0].unit_price).toBe("12");
+});
+
+test("same quantity and time edits preserve latest values and independent remote notes", () => {
+  const local = { ...base, items: [{ ...first, quantity: "2", start_time: "09:00" }, second] };
+  const server = { ...base, client_note: "Remote", items: [{ ...first, quantity: "3", start_time: "10:00" }, second] };
+  const { draft, conflicts } = mergeDraft(base, local, server);
+  expect(conflicts).toEqual([]);
+  expect(draft.client_note).toBe("Remote");
+  expect(draft.items[0]).toMatchObject({ quantity: "2", start_time: "09:00" });
+});
+
+test("ordinary concurrent strings use local values while retaining independent changes", () => {
+  const local = { ...base, client_title: "Local", items: [{ ...first, location: "Local place" }, second] };
+  const server = { ...base, client_title: "Remote", internal_note: "Remote note", items: [{ ...first, location: "Remote place" }, second] };
+  const { draft, conflicts } = mergeDraft(base, local, server);
+  expect(conflicts).toEqual([]);
+  expect(draft.client_title).toBe("Local");
+  expect(draft.internal_note).toBe("Remote note");
+  expect(draft.items[0].location).toBe("Local place");
 });

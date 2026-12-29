@@ -1,3 +1,5 @@
+import { selectBrand } from "./brand-select";
+import { recordSynthetic } from "./synthetic-fixture";
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
@@ -24,6 +26,7 @@ test.beforeAll(async ({ playwright }) => {
 });
 
 test.afterAll(() => {
+  if (process.env.CONSTRUCTOR_UI_COMPARE_KEEP === "1") return;
   // The isolation guard selects a disposable database; remove only this run's owner and trips.
   database("import json,sys; from sqlalchemy import select,delete; from app.db import SessionLocal; from app.models import User,Trip,LoginAttempt; p=json.load(sys.stdin); db=SessionLocal(); user=db.scalar(select(User).where(User.login==p['login'])); db.execute(delete(Trip).where(Trip.created_by==user.id)) if user else None; db.delete(user) if user else None; db.execute(delete(LoginAttempt).where(LoginAttempt.login==p['login'])); db.commit(); db.close()", { login });
 });
@@ -35,6 +38,7 @@ test("v2 map and work records survive offline synchronization and stay private",
   const created = await page.request.post("/api/trips", { headers, data: { ...newTrip(), internal_title: "E2E v2 workspace", start_date: "2026-10-01", end_date: "2026-10-02" } });
   expect(created.ok()).toBe(true);
   const trip = await created.json() as TripDocument;
+  if (process.env.CONSTRUCTOR_UI_COMPARE_KEEP === "1") await recordSynthetic("workspace-v2.spec.ts", login, trip.id);
   const input = tripInput(trip);
   input.days[1].internal_note = "PRIVATE_V2_DAY";
   input.items = [
@@ -44,7 +48,7 @@ test("v2 map and work records survive offline synchronization and stay private",
   const seeded = await page.request.put(`/api/trips/${trip.id}`, { headers, data: { ...input, version: trip.version } });
   expect(seeded.ok(), await seeded.text()).toBe(true);
 
-  await page.goto(`/admin/trips/${trip.id}?workspace=v2&section=map&day=${trip.days[0].id}`);
+  await page.goto(`/admin/trips/${trip.id}?section=map&day=${trip.days[0].id}`);
   const map = page.getByRole("region", { name: "Карта дня", exact: true });
   const places = map.getByRole("list", { name: "Места дня" });
   const canvas = map.getByLabel("Карта выбранного дня", { exact: true });
@@ -63,7 +67,7 @@ test("v2 map and work records survive offline synchronization and stay private",
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({ path: join(qa, "06-map-selected.png"), animations: "disabled" });
   }
-  await map.locator("select").selectOption(trip.days[1].id);
+  await selectBrand(map.getByRole("combobox", { name: "День" }), trip.days[1].id);
   await expect(page).toHaveURL(new RegExp(`day=${trip.days[1].id}`));
   await expect(places).not.toContainText("Музей v2");
 
@@ -93,7 +97,7 @@ test("v2 map and work records survive offline synchronization and stay private",
   await context.setOffline(true);
   try {
     await page.getByRole("checkbox", { name: "Выполнено: PRIVATE_V2_TASK" }).check();
-    await expect(page.getByTestId("draft-status")).toHaveText("На устройстве");
+    await expect(page.getByTestId("draft-status")).toContainText("На устройстве");
   } finally { await context.setOffline(false); }
   await expect(page.getByTestId("draft-status")).toContainText("На сервере", { timeout: 15000 });
   const reopened = await page.request.get(`/api/trips/${trip.id}`);
@@ -114,11 +118,12 @@ test("v2 map and work records survive offline synchronization and stay private",
   }
 
   await page.getByRole("navigation", { name: "Разделы поездки" }).getByRole("button", { name: "Клиентская редакция" }).click();
-  await page.getByRole("button", { name: "Открыть предпросмотр" }).click();
-  await expect(page).toHaveURL(/\/preview$/);
-  await page.getByRole("button", { name: "Создать ссылку" }).click();
+  const showPreview = page.getByRole("button", { name: "Показать предпросмотр" });
+  if (await showPreview.isVisible()) await showPreview.click();
+  await expect(page.frameLocator('iframe[title="Предпросмотр клиентской программы"]').locator("body")).toBeVisible();
+  await page.getByRole("button", { name: "Опубликовать", exact: true }).click();
   const popup = page.waitForEvent("popup");
-  await page.getByRole("link", { name: "Открыть клиентский вид" }).click();
+  await page.getByRole("link", { name: "Открыть опубликованное" }).click();
   const publicPage = await popup;
   const token = new URL(publicPage.url()).pathname.split("/").at(-1);
   const publicResponse = await page.request.get(`/api/public/trips/${token}`);

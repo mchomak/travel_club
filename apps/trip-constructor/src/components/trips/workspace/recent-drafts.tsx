@@ -39,7 +39,7 @@ export function RecentDrafts({ user }: { user: string }) {
     </header>
     <ul className="divide-y divide-line">
       {(all ? query.data : quick).map(row => <li key={row.id} className="flex flex-wrap items-center gap-2 py-1">
-        <Link className="text-link mr-auto min-w-0 py-2 [overflow-wrap:anywhere]" href={`/admin/trips/${row.id}?workspace=v2`}>{row.title}</Link>
+        <Link className="text-link mr-auto min-w-0 py-2 [overflow-wrap:anywhere]" href={`/admin/trips/${row.id}`}>{row.title}</Link>
         {row.pending && <span className="text-sm text-muted">Есть изменения</span>}
         <button className="subtle-button" disabled={busy} onClick={() => void update(() => setPinned(user, row.id, !row.pinned))}>
           {row.pinned ? <PinOff size={16} aria-hidden /> : <Pin size={16} aria-hidden />}{row.pinned ? "Открепить" : "Закрепить"}

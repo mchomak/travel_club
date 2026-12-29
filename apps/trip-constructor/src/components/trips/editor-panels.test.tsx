@@ -1,3 +1,4 @@
+import { nativeSelect, selectBrandOption } from "./brand-fields-test";
 import { afterEach, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -12,8 +13,8 @@ test("reopens the selected day photo and allows removing it", async () => {
   const day = { ...emptyDay("2026-10-01"), photo_id: "thai-train" };
   render(<DayForm day={day} onSave={onSave} onCancel={() => {}} />);
   const photo = screen.getByRole("combobox", { name: "Фото дня" });
-  expect(photo).toHaveValue("thai-train");
-  await user.selectOptions(photo, "");
+  expect(nativeSelect(photo)).toHaveValue("thai-train");
+  await selectBrandOption(user, photo, "");
   await user.click(screen.getByRole("button", { name: "Сохранить день" }));
   expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ photo_id: null }));
 });

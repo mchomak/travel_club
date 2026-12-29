@@ -291,3 +291,108 @@ def test_actions_cannot_use_a_replaced_version(authenticated, db):
     assert client.delete(path, headers=HEADERS, params=current).status_code == 204
     assert client.get(path + "/history").status_code == 404
     assert db.scalar(select(TripRevision.id).where(TripRevision.trip_id == trip["id"])) is None
+
+
+@pytest.mark.parametrize("status", ["draft", "archived"])
+def test_retention_cutoff_is_inclusive_without_changing_live_history(authenticated, db, status):
+    from datetime import timedelta
+
+    from app.trip_history import detailed_history_cutoff
+
+    trip = create_trip(authenticated)
+    path = f"/api/trips/{trip['id']}"
+    operation = str(uuid4())
+    payload = editable(trip)
+    payload["status"] = status
+    saved = authenticated.put(
+        path + "?operation_id=" + operation, headers=HEADERS, json=payload,
+    ).json()
+    fixed_now = datetime(2026, 12, 29, 12, tzinfo=UTC)
+    cutoff = detailed_history_cutoff(fixed_now)
+    assert cutoff == datetime(2026, 12, 8, 12, tzinfo=UTC)
+    rows = db.scalars(select(TripRevision).where(
+        TripRevision.trip_id == trip['id'],
+    ).order_by(TripRevision.trip_version)).all()
+    rows[0].created_at = cutoff - timedelta(microseconds=1)
+    rows[1].created_at = cutoff
+    exported = authenticated.post(path + '/reimport/export', headers=HEADERS).json()
+    snapshot = db.get(TripRevisionSnapshot, exported['snapshot_id'])
+    snapshot.created_at = cutoff + timedelta(microseconds=1)
+    db.commit()
+    assert db.scalars(select(TripRevision.trip_version).where(
+        TripRevision.trip_id == trip['id'], TripRevision.created_at >= cutoff,
+    )).all() == [2]
+    assert db.scalar(select(TripRevisionSnapshot.id).where(
+        TripRevisionSnapshot.id == snapshot.id, TripRevisionSnapshot.created_at >= cutoff,
+    )) == snapshot.id
+    # DATA-1 does not activate retention, delete history, or break old receipts.
+    assert len(authenticated.get(path + '/history').json()) == 2
+    assert authenticated.get(path + '/operations/' + operation).json()['version'] == 2
+    assert authenticated.put(path + '?operation_id=' + operation, headers=HEADERS,
+                             json=payload).json() == saved
+    assert authenticated.get(path).json() == saved
+
+
+def test_resolved_price_and_markup_save_recalculates_on_server(authenticated):
+    trip = create_trip(authenticated)
+    path = f"/api/trips/{trip['id']}"
+    payload = v2_payload(trip)
+    payload['items'][0]['unit_price'] = '100'
+    payload['pricing_mode'] = 'markup'
+    payload['pricing_percent'] = '10'
+    base = authenticated.put(path, headers=HEADERS, json=payload).json()
+    remote = editable(base)
+    remote['items'][0]['unit_price'] = '150'
+    remote['pricing_percent'] = '20'
+    latest = authenticated.put(path, headers=HEADERS, json=remote).json()
+    local = editable(base)
+    local['items'][0]['unit_price'] = '200'
+    local['pricing_percent'] = '25'
+    assert authenticated.put(path, headers=HEADERS, json=local).status_code == 409
+    local['version'] = latest['version']
+    resolved = authenticated.put(path, headers=HEADERS, json=local)
+    assert resolved.status_code == 200
+    assert resolved.json()['calculation']['cost_total'] == '200.00'
+    assert resolved.json()['calculation']['client_price'] == '250.00'
+
+
+@pytest.mark.parametrize('status', ['draft', 'archived'])
+def test_old_unchanged_trip_remains_available_before_retention_is_implemented(
+    authenticated, db, status,
+):
+    from datetime import timedelta
+
+    from app.trip_history import detailed_history_cutoff
+
+    trip = create_trip(authenticated, status=status)
+    row = db.get(Trip, trip['id'])
+    fixed_now = datetime(2026, 12, 29, 12, tzinfo=UTC)
+    cutoff = detailed_history_cutoff(fixed_now)
+    row.updated_at = cutoff - timedelta(days=100)
+    history = db.scalar(select(TripRevision).where(TripRevision.trip_id == trip['id']))
+    history.created_at = cutoff - timedelta(days=100)
+    db.commit()
+    current = authenticated.get(f"/api/trips/{trip['id']}")
+    assert current.status_code == 200
+    assert current.json()['status'] == status
+    assert current.json()['version'] == 1
+    assert len(authenticated.get(f"/api/trips/{trip['id']}/history").json()) == 1
+
+
+def test_snapshot_retention_boundary_is_inclusive_in_postgres(authenticated, db, admin):
+    from datetime import timedelta
+
+    from app.trip_history import detailed_history_cutoff
+
+    trip = create_trip(authenticated)
+    cutoff = detailed_history_cutoff(datetime(2026, 12, 29, 12, tzinfo=UTC))
+    for delta in (-1, 0, 1):
+        db.add(TripRevisionSnapshot(
+            trip_id=trip['id'], created_by=admin.id, trip_version=1, kind='export',
+            data={'marker': delta}, created_at=cutoff + timedelta(microseconds=delta),
+        ))
+    db.commit()
+    kept = db.scalars(select(TripRevisionSnapshot.data).where(
+        TripRevisionSnapshot.trip_id == trip['id'], TripRevisionSnapshot.created_at >= cutoff,
+    )).all()
+    assert sorted(row['marker'] for row in kept) == [0, 1]

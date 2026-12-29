@@ -2,18 +2,37 @@
 .view h2, .view h3, .view p { margin: 0; }
 .view h2 { font-size: 1.4rem; font-weight: 700; }
 .view h3 { font-weight: 650; }
-.view > p { color: #59656a; }
+.view > p { color: var(--constructor-accent-05); }
 .columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 1rem; align-items: start; }
 .panel { display: grid; min-width: 0; gap: .8rem; padding: 1rem; border: 1px solid var(--color-line); border-radius: 12px; background: var(--color-paper); }
 .panel button, .undo button { min-height: 44px; padding-inline: .65rem; border: 1px solid var(--color-line); border-radius: 8px; cursor: pointer; }
 .panel button:disabled { opacity: .55; cursor: default; }
-.panel input:not([type="checkbox"]), .panel textarea { width: 100%; min-width: 0; padding: .55rem; border: 1px solid #b8c5c1; border-radius: 6px; font: inherit; }
+.panel input:not([type="checkbox"]), .panel textarea { width: 100%; min-width: 0; padding: .55rem; border: 1px solid var(--constructor-line-01); border-radius: 6px; font: inherit; }
 .panel textarea { min-height: 5rem; resize: vertical; }
-.card { display: grid; gap: .45rem; padding: .75rem; background: #f5f8f7; border-radius: 8px; }
+.card { display: grid; gap: .45rem; padding: .75rem; background: var(--constructor-surface-14); border-radius: 8px; }
 .card label, .contact label { display: grid; gap: .3rem; }
 .owner, .row { display: flex; align-items: center; gap: .5rem; }
 .owner { justify-content: space-between; }
 .row input:not([type="checkbox"]) { flex: 1; }
 .row button { flex-shrink: 0; }
 .contact { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: .6rem; align-items: end; }
-.undo { padding: .75rem; background: #f5f3e7; border-radius: 8px; }
+.undo { padding: .75rem; background: var(--constructor-surface-12); border-radius: 8px; }
+
+.view h2, .view h3 { display: flex; align-items: center; gap: .55rem; }
+.view h2 svg, .view h3 svg { color: var(--color-accent); flex: none; }
+.panel { border-color: var(--color-line); box-shadow: 0 2px 8px var(--constructor-shadow-subtle); }
+.card { background: var(--constructor-surface-13); }
+.row { flex-wrap: wrap; }
+
+.view h2 { font-size: clamp(21px, 2.3vw, 29px); font-weight: 690; letter-spacing: -.027em; }
+.panel { gap: 10px; padding: 16px; border-radius: 12px; }
+.panel h3 { font-size: 16px; font-weight: 680; }
+.panel h3 small { color: var(--color-muted); font-size: 13px; font-weight: 500; }
+.panel button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: var(--color-paper); font-size: 14px; font-weight: 620; }
+.panel button:hover:not(:disabled) { background: var(--constructor-surface-08); }
+.row input[type="checkbox"] { width: 22px; height: 22px; accent-color: var(--color-accent); }
+
+.card:has(> label) { grid-template-columns: minmax(0, 1fr) auto; align-items: end; background: transparent; padding: 0; }
+.card:has(> label) > button, .contact > button { min-width: 44px; }
+.contact { grid-template-columns: 1fr 1fr 1.5fr auto; }
+@media (max-width: 700px) { .contact { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

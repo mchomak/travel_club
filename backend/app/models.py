@@ -223,6 +223,29 @@ class TripRevision(Base):
     )
 
 
+class TripOperationReceipt(Base):
+    """Durable idempotency marker, independent of detailed revision retention."""
+
+    __tablename__ = "trip_operation_receipts"
+    trip_id: Mapped[UUID] = mapped_column(
+        ForeignKey("trips.id", ondelete="CASCADE"), primary_key=True
+    )
+    created_by: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT"), primary_key=True
+    )
+    operation_id: Mapped[UUID] = mapped_column(primary_key=True)
+    trip_version: Mapped[int]
+    request_digest: Mapped[str] = mapped_column(String(64))
+    __table_args__ = (CheckConstraint("trip_version > 0", name="trip_operation_receipt_version"),)
+
+
+class TripHistoryRetentionSchedule(Base):
+    __tablename__ = "trip_history_retention_schedule"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    last_completed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    __table_args__ = (CheckConstraint("id = 1", name="trip_history_retention_singleton"),)
+
+
 class TripRevisionSnapshot(Base):
     __tablename__ = "trip_revision_snapshots"
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)

@@ -1,4 +1,5 @@
 "use client";
+import { BrandDate, BrandSelect } from "./brand-fields";
 import { useRecoveredForm, useRememberForm } from "./workspace/form-drafts";
 import { useEffect, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
@@ -27,15 +28,15 @@ export function TripForm({ initial, onSubmit, action, onCancel, onDirtyChange, v
   const [error, setError] = useState<unknown>(null);
   return <form onSubmit={handleSubmit(async values => { setError(null); try { if (!confirmApply()) return; await onSubmit(basic ? { ...values, status: "draft" } : values); } catch (e) { setError(e); } })} className="trip-form">
     <div className="form-grid"><Field label="Название поездки" error={errors.internal_title?.message} wide><input autoFocus {...register("internal_title")} placeholder="Например, неделя в Японии" aria-invalid={!!errors.internal_title} /></Field>
-      {showDates && <><Field label="Начало" error={errors.start_date?.message}><input type="date" {...register("start_date")} /></Field><Field label="Окончание" error={errors.end_date?.message}><input type="date" {...register("end_date")} /></Field></>}
+      {showDates && <><Field label="Начало" error={errors.start_date?.message}><BrandDate {...register("start_date")} /></Field><Field label="Окончание" error={errors.end_date?.message}><BrandDate {...register("end_date")} /></Field></>}
       <Field label="Участники" error={errors.participants?.message}><input type="number" min="1" max="10000" {...register("participants", { valueAsNumber: true })} /></Field><Field label="Базовая валюта" hint="В ней считаем итог поездки" error={errors.base_currency?.message}><input list="base-currencies" maxLength={3} readOnly={!basic} {...register("base_currency", { setValueAs: (v: string) => v.toUpperCase() })} /><datalist id="base-currencies">{currencies.map(c => <option key={c}>{c}</option>)}</datalist></Field>
       {base !== initial.base_currency && <p className="field-wide finance-warning" role="status">Курсы нужно ввести заново: теперь они означают стоимость одной единицы иностранной валюты в {base || "новой базовой валюте"}. Прежние курсы будут сброшены.</p>}
       <Advanced className="field-wide">{basic && <summary>Дополнительные параметры</summary>}<div className="form-grid">
       <Field label="Название для клиента" hint="Если оставить пустым, клиент увидит «Ваше путешествие»" wide><input {...register("client_title")} /></Field>
       <Controller control={control} name="cover_photo_id" render={({ field }) =>
         <PhotoField label="Фото обложки" name={field.name} value={field.value} onChange={field.onChange} />} />
-      {!basic && <Field label="Статус"><select {...register("status")}>{Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></Field>}
-      <Field label="Как определяем цену"><select {...register("pricing_mode")}><option value="markup">Наценка к себестоимости</option><option value="target_margin">Целевая маржинальность</option></select></Field>
+      {!basic && <Field label="Статус"><BrandSelect {...register("status")}>{Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</BrandSelect></Field>}
+      <Field label="Как определяем цену"><BrandSelect {...register("pricing_mode")}><option value="markup">Наценка к себестоимости</option><option value="target_margin">Целевая маржинальность</option></BrandSelect></Field>
       <Field label="Процент" hint="Наценка: доля от затрат. Маржинальность: доля прибыли в цене." error={errors.pricing_percent?.message}><input inputMode="decimal" {...register("pricing_percent")} /></Field>
       <Field label="Заметка для клиента" wide><textarea rows={3} {...register("client_note")} /></Field><Field label="Внутренняя заметка" hint="Видна только команде" wide><textarea rows={3} {...register("internal_note")} /></Field></div></Advanced></div>
     {!!error && <ErrorNotice error={error} />}

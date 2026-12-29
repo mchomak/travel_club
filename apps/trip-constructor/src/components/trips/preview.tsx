@@ -138,7 +138,7 @@ export function TripPreview({ id, embedded = false, revision, blocked = false }:
     {feedback && <p role="status" className="mt-4">{feedback}</p>}
     {mapWarning && <p role="alert" className="finance-warning mt-4">Публикация создана, но карта недоступна: {mapWarning} Вернитесь в редактор, чтобы проверить карту.</p>}
     {error && <p role="alert" className="text-danger mt-4">{error}</p>}
-    {blockers.length > 0 && <div><ul>{blockers.map((message, index) => <li key={index}>{message}</li>)}</ul><Link className="text-link" href={`/admin/trips/${id}?workspace=v2`}>Вернуться к проверке поездки</Link></div>}
+    {blockers.length > 0 && <div><ul>{blockers.map((message, index) => <li key={index}>{message}</li>)}</ul><Link className="text-link" href={`/admin/trips/${id}`}>Вернуться к проверке поездки</Link></div>}
     {confirmation && <Confirm
       title={confirmation === "rotate" ? "Заменить ссылку?" : "Отключить ссылку?"}
       action={confirmation === "rotate" ? "Заменить" : "Отключить"}

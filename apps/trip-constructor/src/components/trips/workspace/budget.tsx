@@ -1,7 +1,9 @@
-﻿"use client";
+"use client";
+import { BrandDate, BrandSelect } from "../brand-fields";
 import { useEffect, useState } from "react";
 import { FormProvider, useForm, useWatch } from "react-hook-form";
 import Decimal from "decimal.js";
+import { ArrowUpRight } from "lucide-react";
 import type { Calculation, CurrencyRateInput, ItemInput, TripDocument, TripInput } from "@/lib/contracts";
 import { calculateTrip } from "@/lib/pricing";
 import { formatDate, formatMoney, itemLabels } from "@/lib/trip-ui";
@@ -30,11 +32,31 @@ export function Budget({ trip, calculation, version, provisional, onRates, onOpe
   return <section className={styles.budget} aria-label="Бюджет поездки">
     <header><div><h1>Бюджет поездки</h1><p role="status">{provisional ? `Предварительный расчёт · подтверждена версия ${version}` : `Подтверждённая версия ${version}`}</p></div><button type="button" className="secondary-button" onClick={onRates}>Валюты и курсы</button></header>
     <div className={styles.summary}>
-      <div><span>Себестоимость группы</span><strong>{money(calculation?.cost_total)}</strong><small>{money(calculation?.cost_per_person)} на человека</small></div>
-      <div><span>Цена продажи группы</span><strong>{money(calculation?.client_price)}</strong><small>{calculation ? money(new Decimal(calculation.client_price).div(trip.participants).toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toFixed(2)) : "—"} на человека</small></div>
-      <div><span>Прибыль</span><strong>{money(calculation?.profit)}</strong><small>Маржинальность {calculation ? `${calculation.actual_margin_percent} %` : "—"}</small></div>
+      <div><span>Себестоимость группы</span><strong>{money(calculation?.cost_total)}</strong><small>{trip.participants} участников</small></div>
+      <div><span>Себестоимость на человека</span><strong>{money(calculation?.cost_per_person)}</strong><small>Средняя себестоимость</small></div>
     </div>
-    <div className={styles.pricing}><Field label="Способ расчёта цены"><select value={trip.pricing_mode} onChange={event => onChange({ pricing_mode: event.target.value as TripInput["pricing_mode"] })}><option value="markup">Наценка</option><option value="target_margin">Целевая маржинальность</option></select></Field><Field label={trip.pricing_mode === "markup" ? "Наценка, %" : "Целевая маржинальность, %"}><input inputMode="decimal" value={trip.pricing_percent} onChange={event => onChange({ pricing_percent: event.target.value })} /></Field></div>
+    <div className={styles.overview}>
+      <section className={styles.overviewPanel} aria-label="Структура расходов"><h2>Структура расходов</h2>
+        {groups.map(group => {
+          const amount = calculation ? group.types.reduce((sum, type) => sum.plus(calculation.by_type[type]), new Decimal(0)) : null;
+          const total = calculation ? new Decimal(calculation.cost_total) : null;
+          const share = amount && total?.gt(0) ? amount.div(total).mul(100).toNumber() : 0;
+          return <div className={styles.groupRow} key={group.label}><div><span>{group.label}</span><strong>{amount ? money(amount.toFixed(2)) : "—"}</strong></div>
+            <progress aria-label={group.label} value={share} max={100} /></div>;
+        })}
+      </section>
+      <section className={styles.overviewPanel} aria-label="Цены уточняются"><h2>Цены уточняются <small>{trip.items.filter(item => item.price_pending).length}</small></h2>
+        <p>{trip.items.some(item => item.price_pending) ? "Эти позиции пока не входят в итог." : "Нет позиций с неподтверждённой ценой."}</p>
+        {trip.items.filter(item => item.price_pending).map(item => <button type="button" className={styles.pending} key={item.id} onClick={() => onOpenItem(item.id)}><span><strong>{item.title}</strong><small>{itemLabels[item.type]} · Цена уточняется</small></span><ArrowUpRight size={17} aria-hidden /></button>)}
+      </section>
+    </div>
+    <details className={styles.sale}><summary>Цена продажи и прибыль</summary><div className={styles.saleRows}>
+      <p><span>Цена продажи группы</span><strong>{money(calculation?.client_price)}</strong></p>
+      <p><span>Цена продажи на человека</span><strong>{calculation ? money(new Decimal(calculation.client_price).div(trip.participants).toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toFixed(2)) : "—"}</strong></p>
+      <p><span>Прибыль</span><strong>{money(calculation?.profit)}</strong></p>
+      <p><span>Маржинальность</span><strong>{calculation ? `${calculation.actual_margin_percent} %` : "—"}</strong></p>
+    </div></details>
+    <div className={styles.pricing}><Field label="Способ расчёта цены"><BrandSelect value={trip.pricing_mode} onChange={event => onChange({ pricing_mode: event.target.value as TripInput["pricing_mode"] })}><option value="markup">Наценка</option><option value="target_margin">Целевая маржинальность</option></BrandSelect></Field><Field label={trip.pricing_mode === "markup" ? "Наценка, %" : "Целевая маржинальность, %"}><input inputMode="decimal" value={trip.pricing_percent} onChange={event => onChange({ pricing_percent: event.target.value })} /></Field></div>
     <details open><summary>Состав расходов</summary><div className={styles.groups}>{groups.map(group => <section key={group.label}><h3>{group.label} · {calculation ? money(group.types.reduce((sum, type) => sum.plus(calculation.by_type[type]), new Decimal(0)).toFixed(2)) : "—"}</h3>{group.types.map(type => <p key={type}>{itemLabels[type]} <strong>{money(calculation?.by_type[type])}</strong></p>)}</section>)}</div></details>
     <details open><summary>Расходы по дням и общие расходы</summary><div className={styles.rows}>{calculation?.days.map(day => <p key={day.day_id}><span>{formatDate(day.date, true)}</span><strong>{money(day.total)}</strong></p>)}<p><span>Общие расходы</span><strong>{money(calculation?.general_total)}</strong></p></div></details>
     <details open><summary>Позиции и быстрые правки</summary><div className={styles.rows}>{trip.items.map(item => { const cost = calculation?.items.find(entry => entry.id === item.id); return <div key={item.id} className={styles.item}><button type="button" className={styles.itemLink} onClick={() => onOpenItem(item.id)}><strong>{item.title}</strong><small>{itemLabels[item.type]} · {item.price_pending ? "Цена уточняется" : item.included ? "В смете" : "Исключено"}</small>{cost && !item.price_pending && <small>{money(cost.normalized_amount)}{item.currency !== trip.base_currency && ` · ${formatMoney(cost.original_amount, item.currency)} × ${cost.rate_used}`}</small>}</button><button type="button" className="secondary-button" onClick={() => onEditCost(item)}>Изменить цену</button></div>; })}{!trip.items.length && <p>Пока нет расходов.</p>}</div></details>
@@ -68,7 +90,7 @@ export function QuickCostForm({ initial, trip, onSave, onCancel, onDirtyChange }
     calculateTrip({ ...trip, rates, items: [saved] });
     if (confirmApply()) onSave(saved, item.currency !== trip.base_currency && rate !== trip.rates.find(entry => entry.currency === item.currency)?.rate ? { currency: item.currency, rate } : undefined);
   } catch (e) { setError(e); } })}>
-    {(item.calculation_mode === "hotel" || item.type === "hotel") && <div className="form-grid"><Field label="Заезд"><input type="date" {...form.register("check_in")} /></Field><Field label="Выезд"><input type="date" {...form.register("check_out")} /></Field></div>}
+    {(item.calculation_mode === "hotel" || item.type === "hotel") && <div className="form-grid"><Field label="Заезд"><BrandDate {...form.register("check_in")} /></Field><Field label="Выезд"><BrandDate {...form.register("check_out")} /></Field></div>}
     <CostSection item={{ ...previewItem, unit_price: item.unit_price }} initial={initial} trip={trip} typeChosen calculation={calculation} rate={rate} setRate={setRate} compact config={item.type === "hotel" ? { priceLabel: "Цена номера за ночь", basicModes: ["hotel", "per_person_per_day", "manual"], pendingPrice: true } : { priceLabel: "Цена за единицу", pendingPrice: true }} />
     {!!error && <ErrorNotice error={error} />}<div className="form-actions"><button type="button" className="secondary-button" onClick={onCancel}>Отмена</button><button className="primary-button">Применить стоимость</button></div>
   </form></FormProvider>;

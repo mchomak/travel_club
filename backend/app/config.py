@@ -12,6 +12,7 @@ class Settings(BaseSettings):
         env_file=Path(__file__).resolve().parents[2] / ".env", extra="ignore"
     )
     app_env: Literal["development", "test", "production"] = "development"
+    history_retention_enabled: bool = False
     postgres_host: str = "127.0.0.1"
     postgres_port: int = 5432
     postgres_db: str = "travel_club"

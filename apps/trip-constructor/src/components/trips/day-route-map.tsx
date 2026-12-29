@@ -1,4 +1,5 @@
 "use client";
+import { BrandDate } from "./brand-fields";
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import type {ItemInput,MapPlace,TripInput} from '@/lib/contracts';
 import {buildDayRoute,setMapLegMode,summarizeDayRoute,formatRouteDistance,formatRouteDuration,type BoundaryResolution,type RouteLeg} from '@/lib/day-route';
@@ -171,7 +172,7 @@ function TransferAction({trip,leg,result,routingEnabled,onApply,onOpenItem}:{tri
  }
  if(same&&!saved)return null;
  return <div className={styles.transferAction}>
-  {needsArrival&&<div className={styles.arrivalInputs}><label>Прибыть к — дата<input type="date" value={arrivalDate} min={trip.start_date} max={trip.end_date} onChange={event=>{setArrivalDate(event.target.value);setFailure(null);}}/></label><label>Прибыть к — местное время<input type="time" value={arrivalTime} onChange={event=>{setArrivalTime(event.target.value);setFailure(null);}}/></label></div>}
+  {needsArrival&&<div className={styles.arrivalInputs}><label>Прибыть к — дата<BrandDate value={arrivalDate} min={trip.start_date} max={trip.end_date} onChange={event=>{setArrivalDate(event.target.value);setFailure(null);}}/></label><label>Прибыть к — местное время<input type="time" value={arrivalTime} onChange={event=>{setArrivalTime(event.target.value);setFailure(null);}}/></label></div>}
   {saved?<><p><strong>{saved.title}</strong> · {saved.start_time?.slice(0,5)}–{saved.end_time?.slice(0,5)}{saved.price_pending?' · Стоимость не указана':''}</p>{onOpenItem&&<button type="button" className="text-link" onClick={()=>onOpenItem(saved.id)}>Открыть трансфер</button>}{status?.stale&&status.leg&&<button type="button" className="secondary-button" disabled={busy||!routingEnabled} onClick={()=>void submit()}>Обновить трансфер по исходным событиям</button>}</>:<>
    {preview?.ok&&<p>{preview.item.start_time}–{preview.item.end_time} · {leg.mode==='drive'?'Такси · стоимость нужно указать отдельно':'Пеший переход · бесплатно'}</p>}
    <button type="button" className="secondary-button" disabled={!measurement||measurement.status!=='ok'||busy} onClick={()=>void submit()}>Добавить трансфер в маршрут</button>

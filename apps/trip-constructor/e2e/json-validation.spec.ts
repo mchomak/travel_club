@@ -1,3 +1,4 @@
+import { selectBrand } from "./brand-select";
 import { expect, test, type Page } from "@playwright/test";
 import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -37,7 +38,7 @@ test("exports, previews, applies and restores a selected event change", async ({
   await page.getByLabel("Участники", { exact: true }).fill("2");
   await page.getByLabel("Базовая валюта", { exact: true }).fill("CNY");
   await page.getByRole("button", { name: "Создать поездку", exact: true }).click();
-  await expect(page).toHaveURL(/\/admin\/trips\/[0-9a-f-]+\?workspace=v2&section=calendar(?:&|$)/);
+  await expect(page).toHaveURL(/\/admin\/trips\/[0-9a-f-]+\?section=calendar(?:&|$)/);
   const id = page.url().match(/\/trips\/([0-9a-f-]+)(?:\?|$)/)![1];
   const initialResponse = await page.request.get(`/api/trips/${id}`);
   expect(initialResponse.ok()).toBe(true);
@@ -75,9 +76,12 @@ test("exports, previews, applies and restores a selected event change", async ({
   await expect(dialog.getByRole("button", { name: "Восстановить прежнюю версию" })).toBeVisible();
   await expect.poll(async () => ((await (await page.request.get(`/api/trips/${id}`)).json()) as TripDocument).items.find(value => value.id === item.id)?.title).toBe("Исправленное событие");
   await expect(page.getByRole("region", { name: "Без времени", includeHidden: true }).getByText("Исправленное событие", { exact: true })).toHaveText("Исправленное событие");
-  const backups = dialog.getByLabel("Резервная версия");
-  await expect(backups.locator("option")).toHaveCount(2);
-  await backups.selectOption({ index: 1 });
+  const backups = dialog.getByRole("combobox", { name: "Резервная версия" });
+  const nativeBackups = backups.locator("..").locator("select");
+  await expect(nativeBackups.locator("option")).toHaveCount(2);
+  const backupId = await nativeBackups.locator("option").nth(1).getAttribute("value");
+  expect(backupId).toBeTruthy();
+  await selectBrand(backups, backupId!);
   await dialog.getByRole("button", { name: "Восстановить прежнюю версию" }).click();
   await dialog.getByRole("button", { name: "Подтвердить восстановление" }).click();
   await expect.poll(async () => ((await (await page.request.get(`/api/trips/${id}`)).json()) as TripDocument).items.find(value => value.id === item.id)?.title).toBe("Исходное событие");
@@ -115,7 +119,7 @@ test("creates an incomplete trip from a draft while preserving an unknown event"
   const draftId = (await heading.innerText()).match(/Черновик ([0-9a-f-]+)/)?.[1];
   expect(draftId).toBeTruthy();
   await page.getByRole("button", { name: "Создать поездку из черновика" }).click();
-  await expect(page).toHaveURL(/\/admin\/trips\/[0-9a-f-]+\?workspace=v2(?:&|$)/);
+  await expect(page).toHaveURL(/\/admin\/trips\/[0-9a-f-]+(?:\?|$)/);
   await expect(page.getByRole("status").filter({ hasText: "Часть исходных данных не применена. Смета неполная" })).toBeVisible();
   const id = page.url().match(/\/trips\/([0-9a-f-]+)(?:\?|$)/)![1];
   const tripResponse = await page.request.get(`/api/trips/${id}`);

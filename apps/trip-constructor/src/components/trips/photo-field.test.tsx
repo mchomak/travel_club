@@ -1,3 +1,4 @@
+import { nativeSelect } from "./brand-fields-test";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { PhotoField } from "./photo-field";
@@ -28,7 +29,7 @@ test("network failure retains the old selection and asks for retry", async () =>
   fireEvent.change(input, { target: { files: [file()] } });
   expect(await screen.findByRole("alert")).toHaveTextContent("повторите загрузку");
   expect(onChange).not.toHaveBeenCalled();
-  expect(screen.getByLabelText("Фото")).toHaveValue("tropical-coast");
+  expect(nativeSelect(screen.getByLabelText("Фото"))).toHaveValue("tropical-coast");
 });
 
 test("cancelled processing cannot upload or replace the photo", async () => {

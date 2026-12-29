@@ -1,4 +1,5 @@
 "use client";
+import { BrandSelect } from "./brand-fields";
 import { useEffect, useState } from "react";
 import { ApiError } from "@/lib/api";
 import type { TripDocument } from "@/lib/contracts";
@@ -16,6 +17,12 @@ function parseDocument(text: string, tripId: string): Proposal {
   if (!object(data.reimport) || typeof data.reimport.trip_id !== "string" || typeof data.reimport.snapshot_id !== "string" || !data.reimport.snapshot_id) throw new Error("В файле отсутствуют метаданные повторного импорта. Используйте экспорт этой поездки для исправления.");
   if (data.reimport.trip_id !== tripId) throw new Error("Файл относится к другой поездке. Выберите экспорт текущей поездки.");
   return { snapshot_id: data.reimport.snapshot_id, proposed: data.trip };
+}
+function unavailableSnapshot(error: unknown) {
+  return error instanceof ApiError && error.code === "REIMPORT_SNAPSHOT_UNAVAILABLE";
+}
+function snapshotMessage() {
+  return new Error("Исходный снимок недоступен или срок его хранения истёк. Сохраните исправленный файл, создайте новый экспорт и повторите изменения в новом файле.");
 }
 function label(change: ReimportChange) {
   const tags = [];
@@ -60,7 +67,7 @@ export function TripReimport({ tripId, currentVersion, onApplied }: { tripId: st
     setBusy(true); setError(null); setPreview(null); setSelected([]); setConfirmation(null);
     try { setPreview(await reimportApi.preview(tripId, next, currentVersion, userId)); }
     catch (e) {
-      setError(e instanceof ApiError && e.status === 409
+      setError(unavailableSnapshot(e) ? snapshotMessage() : e instanceof ApiError && e.status === 409
         ? new Error("Поездка изменилась. Перезагрузите страницу, проверьте актуальную версию и снова выберите файл.")
         : e);
     } finally { setBusy(false); }
@@ -90,6 +97,7 @@ export function TripReimport({ tripId, currentVersion, onApplied }: { tripId: st
       setBackupRefresh(value => value + 1); setBackupId(""); setPreview(null); setSelected([]); onApplied(result.trip);
     } catch (e) {
       if (askDateRemoval(e, "apply")) return;
+      if (unavailableSnapshot(e)) { setPreview(null); setSelected([]); setError(snapshotMessage()); return; }
       if (e instanceof ApiError && e.status === 409) { setPreview(null); setSelected([]); setError(new Error("Поездка изменилась или возник конфликт. Перезагрузите страницу, проверьте поездку и повторно сравните файл перед применением.")); } else setError(e);
     } finally { setBusy(false); }
   }
@@ -97,7 +105,7 @@ export function TripReimport({ tripId, currentVersion, onApplied }: { tripId: st
     if (!restoreRequest) return;
     setBusy(true); setError(null); setConfirmation(null); setDateRemoval(null);
     try { const result = await reimportApi.restore(tripId, { snapshot_id: restoreRequest.id, expected_version: restoreRequest.version, confirm_date_removal: confirmDateRemoval }, userId); setRestoreRequest(null); setBackupId(""); setBackupRefresh(value => value + 1); setPreview(null); setSelected([]); onApplied(result.trip); }
-    catch (e) { if (askDateRemoval(e, "restore")) return; setError(e instanceof ApiError && e.status === 409 ? new Error("Поездка изменилась. Восстановление не выполнено; обновите поездку и проверьте её состояние.") : e); }
+    catch (e) { if (askDateRemoval(e, "restore")) return; if (unavailableSnapshot(e)) { setRestoreRequest(null); setBackupId(""); setBackupRefresh(value => value + 1); setError(new Error("Резервная версия недоступна или срок её хранения истёк. Обновите список версий.")); return; } setError(e instanceof ApiError && e.status === 409 ? new Error("Поездка изменилась. Восстановление не выполнено; обновите поездку и проверьте её состояние.") : e); }
     finally { setBusy(false); }
   }
   const differences = preview?.validation_before && preview.validation_after ? issueDiff(preview.validation_before, preview.validation_after) : null;
@@ -117,7 +125,7 @@ export function TripReimport({ tripId, currentVersion, onApplied }: { tripId: st
     </>}
     {dateRemoval && <div role="alert"><p>В удаляемых днях есть данные. При продолжении они будут удалены{dateRemoval.dates.length ? `: ${dateRemoval.dates.join(", ")}` : "."}</p><div className={styles.actions}><button type="button" className="danger-button" disabled={busy} onClick={() => { if (dateRemoval.action === "apply") void apply(true); else void restore(true); }}>{dateRemoval.action === "apply" ? "Подтвердить удаление дней и применение" : "Подтвердить удаление дней и восстановление"}</button><button type="button" className="secondary-button" disabled={busy} onClick={() => setDateRemoval(null)}>Отмена удаления дней</button></div></div>}
     <div><h3>Резервные версии</h3><p>Выберите сохранённый снимок для восстановления. Текущее состояние будет заменено.</p>
-      {backupLoading ? <p>Загружаем резервные версии…</p> : backupError ? <ErrorNotice error={backupError} retry={() => { setBackupLoading(true); setBackupRefresh(value => value + 1); }} /> : backups.length ? <><label className={styles.file}>Резервная версия<select value={backupId} disabled={busy || !!dateRemoval || confirmation === "restore"} onChange={event => setBackupId(event.target.value)}><option value="">Выберите версию</option>{backups.map(backup => <option key={backup.id} value={backup.id}>Версия {backup.trip_version} · {backup.created_at} · {backup.id}</option>)}</select></label><button type="button" className="secondary-button" disabled={busy || !!dateRemoval || !backupId || confirmation === "restore"} onClick={() => { setRestoreRequest({ id: backupId, version: currentVersion }); setConfirmation("restore"); }}>Восстановить прежнюю версию</button></> : <p>Резервных версий пока нет.</p>}
+      {backupLoading ? <p>Загружаем резервные версии…</p> : backupError ? <ErrorNotice error={backupError} retry={() => { setBackupLoading(true); setBackupRefresh(value => value + 1); }} /> : backups.length ? <><label className={styles.file}>Резервная версия<BrandSelect value={backupId} disabled={busy || !!dateRemoval || confirmation === "restore"} onChange={event => setBackupId(event.target.value)}><option value="">Выберите версию</option>{backups.map(backup => <option key={backup.id} value={backup.id}>Версия {backup.trip_version} · {backup.created_at} · {backup.id}</option>)}</BrandSelect></label><button type="button" className="secondary-button" disabled={busy || !!dateRemoval || !backupId || confirmation === "restore"} onClick={() => { setRestoreRequest({ id: backupId, version: currentVersion }); setConfirmation("restore"); }}>Восстановить прежнюю версию</button></> : <p>Резервных версий пока нет.</p>}
       {confirmation === "restore" && <div><p>Восстановить поездку из выбранной резервной версии? Текущее состояние будет заменено.</p><div className={styles.actions}><button type="button" className="secondary-button" disabled={busy} onClick={() => { void restore(); }}>Подтвердить восстановление</button><button type="button" className="secondary-button" onClick={() => { setRestoreRequest(null); setConfirmation(null); }}>Отмена</button></div></div>}
     </div>
   </section>;

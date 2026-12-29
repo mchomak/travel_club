@@ -7,6 +7,7 @@ const sharedRoot = existsSync(path.join(workspaceRoot, "apps", "trip-constructor
   ? workspaceRoot : import.meta.dirname;
 
 const config: NextConfig = {
+  ...(process.env.CONSTRUCTOR_PROTOTYPE_DEV === "1" ? { distDir: ".next/prototype" } : {}),
   output: "standalone",
   turbopack: { root: sharedRoot },
   assetPrefix: "/_app/constructor",

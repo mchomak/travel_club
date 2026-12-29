@@ -1,3 +1,4 @@
+import { nativeSelect, selectBrandOption } from "./brand-fields-test";
 import { afterEach, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -21,9 +22,9 @@ test("clearing the title after cancelling navigation removes the unload warning"
   await waitFor(() => expect(warns()).toBe(false));
   await user.click(screen.getByText("Дополнительные параметры"));
   const cover = screen.getByRole("combobox", { name: "Фото обложки" });
-  await user.selectOptions(cover, "tropical-coast");
+  await selectBrandOption(user, cover, "tropical-coast");
   await waitFor(() => expect(warns()).toBe(true));
-  await user.selectOptions(cover, "");
+  await selectBrandOption(user, cover, "");
   await waitFor(() => expect(warns()).toBe(false));
 });
 test("creates a trip with an explicitly chosen cover photo", async () => {
@@ -32,8 +33,8 @@ test("creates a trip with an explicitly chosen cover photo", async () => {
   await user.type(screen.getByLabelText("Название поездки"), "Поездка");
   await user.click(screen.getByText("Дополнительные параметры"));
   const cover = screen.getByRole("combobox", { name: "Фото обложки" });
-  expect(cover).toHaveValue("");
-  await user.selectOptions(cover, "tropical-coast");
+  expect(nativeSelect(cover)).toHaveValue("");
+  await selectBrandOption(user, cover, "tropical-coast");
   await user.click(screen.getByRole("button", { name: "Создать поездку" }));
   await waitFor(() => expect(create).toHaveBeenCalledWith(expect.objectContaining({
     cover_photo_id: "tropical-coast",
@@ -48,7 +49,7 @@ test("basic creation hides advanced fields, always creates a draft and opens the
   await user.click(screen.getByRole("button", { name: "Создать поездку" }));
   await waitFor(() => expect(create).toHaveBeenCalledOnce());
   expect(create.mock.calls[0][0]).toMatchObject({ status: "draft", internal_title: "Япония" });
-  expect(navigation.replace).toHaveBeenCalledWith("/admin/trips/created?workspace=v2&section=calendar");
+  expect(navigation.replace).toHaveBeenCalledWith("/admin/trips/created?section=calendar");
 });
 
 test("does not create two trips when the form is submitted twice while the request is pending", async () => {
@@ -61,5 +62,5 @@ test("does not create two trips when the form is submitted twice while the reque
   fireEvent.submit(form);
   await waitFor(() => expect(create).toHaveBeenCalledOnce());
   resolve({ id: "created" } as TripDocument);
-  await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/admin/trips/created?workspace=v2&section=calendar"));
+  await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/admin/trips/created?section=calendar"));
 });

@@ -1,13 +1,21 @@
 """Version checks and immutable, editable trip revisions. Callers lock the parent trip."""
 
+from datetime import datetime, timedelta
 from hashlib import sha256
 from uuid import UUID
 
 from fastapi import HTTPException
 from sqlalchemy import select
 
-from app.models import Trip, TripRevision, User
+from app.models import Trip, TripOperationReceipt, TripRevision, User
 from app.schemas import TripInput, TripUpdate
+
+
+def detailed_history_cutoff(transaction_time: datetime) -> datetime:
+    """Inclusive boundary for the future retention policy; no cleanup is performed."""
+    if transaction_time.tzinfo is None or transaction_time.utcoffset() != timedelta(0):
+        raise ValueError("transaction_time must be UTC-aware")
+    return transaction_time - timedelta(days=21)
 
 
 def require_version(current: int, expected: int | None):
@@ -29,10 +37,17 @@ def request_digest(payload: TripUpdate, confirmed: bool) -> str:
 
 
 def find_operation(db, trip_id: UUID, user_id: UUID, operation_id: UUID):
+    return db.scalar(select(TripOperationReceipt).where(
+        TripOperationReceipt.trip_id == trip_id,
+        TripOperationReceipt.created_by == user_id,
+        TripOperationReceipt.operation_id == operation_id,
+    ))
+
+
+def operation_revision(db, receipt: TripOperationReceipt):
     return db.scalar(select(TripRevision).where(
-        TripRevision.trip_id == trip_id,
-        TripRevision.created_by == user_id,
-        TripRevision.operation_id == operation_id,
+        TripRevision.trip_id == receipt.trip_id,
+        TripRevision.trip_version == receipt.trip_version,
     ))
 
 

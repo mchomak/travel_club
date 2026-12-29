@@ -4,6 +4,7 @@ from decimal import Decimal
 from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy import text
 
 from app.models import TripItem
 from tests.conftest import FIXTURE_PASSWORD
@@ -52,6 +53,122 @@ def editable(document):
         for item in document["items"]
     ]
     return payload
+
+
+def test_save_only_updates_changed_items_and_recalculates_snapshots(authenticated, db):
+    trip = create_trip(authenticated)
+    path = f"/api/trips/{trip['id']}"
+    payload = editable(trip)
+    ids = [str(uuid4()), str(uuid4())]
+    payload['items'] = [
+        {'id': item_id, 'day_id': trip['days'][0]['id'], 'type': 'other',
+         'title': 'Item', 'calculation_mode': mode, 'currency': 'RUB', 'unit_price': '10'}
+        for item_id, mode in zip(ids, ['per_person', 'fixed'], strict=True)
+    ]
+    response = authenticated.put(path, headers=HEADERS, json=payload)
+    assert response.status_code == 200, response.text
+
+    def versions():
+        rows = db.execute(text(
+            'SELECT id, xmin::text FROM trip_items WHERE trip_id = :trip_id'
+        ), {'trip_id': UUID(trip['id'])})
+        return {str(row.id): row.xmin for row in rows}
+
+    before = versions()
+    payload = editable(response.json())
+    next(item for item in payload['items'] if item['id'] == ids[0])['internal_note'] = 'Changed'
+    response = authenticated.put(path, headers=HEADERS, json=payload)
+    assert response.status_code == 200, response.text
+    after_note = versions()
+    assert after_note[ids[0]] != before[ids[0]]
+    assert after_note[ids[1]] == before[ids[1]]
+
+    payload = editable(response.json())
+    payload['participants'] = 6
+    response = authenticated.put(path, headers=HEADERS, json=payload)
+    assert response.status_code == 200, response.text
+    after_people = versions()
+    assert after_people[ids[0]] != after_note[ids[0]]
+    assert after_people[ids[1]] == after_note[ids[1]]
+    items = {item['id']: item for item in response.json()['items']}
+    assert items[ids[0]]['normalized_amount'] == '60.00'
+    assert items[ids[1]]['normalized_amount'] == '10.00'
+    reloaded = {item['id']: item for item in authenticated.get(path).json()['items']}
+    assert reloaded[ids[0]]['normalized_amount'] == '60.00'
+    assert reloaded[ids[1]]['normalized_amount'] == '10.00'
+
+
+def test_save_preserves_rates_and_moves_item_from_replaced_day(authenticated, db):
+    trip = create_trip(authenticated)
+    path = f"/api/trips/{trip['id']}"
+    payload = editable(trip)
+    item_id = str(uuid4())
+    payload['rates'] = [{'currency': 'EUR', 'rate': '100'}]
+    payload['items'] = [{
+        'id': item_id, 'day_id': trip['days'][0]['id'],
+        'end_day_id': trip['days'][1]['id'], 'type': 'other',
+        'title': 'Item', 'calculation_mode': 'fixed', 'currency': 'EUR', 'unit_price': '10',
+        'start_time': '10:00', 'end_time': '11:00',
+    }]
+    response = authenticated.put(path, headers=HEADERS, json=payload)
+    assert response.status_code == 200, response.text
+
+    def rate_row():
+        return db.execute(text(
+            'SELECT id, xmin::text FROM trip_currency_rates WHERE trip_id = :trip_id'
+        ), {'trip_id': UUID(trip['id'])}).one()
+
+    before = rate_row()
+    payload = editable(response.json())
+    new_day_id = str(uuid4())
+    payload['days'][0]['id'] = new_day_id
+    payload['items'][0]['day_id'] = new_day_id
+    new_end_id = str(uuid4())
+    payload['days'][1]['id'] = new_end_id
+    payload['items'][0]['end_day_id'] = new_end_id
+    response = authenticated.put(path, headers=HEADERS, json=payload)
+    assert response.status_code == 200, response.text
+    assert response.json()['items'][0]['day_id'] == new_day_id
+    assert response.json()['items'][0]['end_day_id'] == new_end_id
+    assert authenticated.get(path).json()['items'][0]['id'] == item_id
+    assert rate_row() == before
+
+    payload = editable(response.json())
+    payload['rates'][0]['rate'] = '80'
+    response = authenticated.put(path, headers=HEADERS, json=payload)
+    assert response.status_code == 200, response.text
+    after = rate_row()
+    assert after.id == before.id and after.xmin != before.xmin
+    assert response.json()['items'][0]['normalized_amount'] == '800.00'
+    assert authenticated.get(path).json()['items'][0]['normalized_amount'] == '800.00'
+
+
+def test_save_adds_and_removes_items_and_rates_together(authenticated):
+    trip = create_trip(authenticated)
+    path = f"/api/trips/{trip['id']}"
+    payload = editable(trip)
+    old_id, retained_id, new_id = (str(uuid4()) for _ in range(3))
+
+    def item(item_id, currency):
+        return {'id': item_id, 'type': 'other', 'title': 'Item',
+                'calculation_mode': 'fixed', 'currency': currency, 'unit_price': '10'}
+
+    payload['rates'] = [{'currency': 'EUR', 'rate': '100'}]
+    payload['items'] = [item(old_id, 'EUR'), item(retained_id, 'RUB')]
+    response = authenticated.put(path, headers=HEADERS, json=payload)
+    assert response.status_code == 200, response.text
+    payload = editable(response.json())
+    payload['rates'] = [{'currency': 'USD', 'rate': '90'}]
+    payload['items'] = [entry for entry in payload['items'] if entry['id'] == retained_id]
+    payload['items'].append(item(new_id, 'USD'))
+    response = authenticated.put(path, headers=HEADERS, json=payload)
+    assert response.status_code == 200, response.text
+    loaded = authenticated.get(path).json()
+    assert {entry['id'] for entry in loaded['items']} == {retained_id, new_id}
+    assert len(loaded['rates']) == 1
+    assert loaded['rates'][0]['currency'] == 'USD'
+    assert Decimal(loaded['rates'][0]['rate']) == Decimal('90')
+    assert loaded['calculation']['cost_total'] == '910.00'
 
 
 def test_explicit_program_shift_preserves_ids_local_hours_and_cost(authenticated):

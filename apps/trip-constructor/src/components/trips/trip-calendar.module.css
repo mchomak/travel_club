@@ -147,3 +147,48 @@
   .week { padding: 10px; }
   .week h3 { align-items: flex-start; flex-direction: column; gap: 3px; }
 }
+
+/* The product calendar shares its engine with the prototype; scope its visual
+   treatment to the workspace so the reference stays unchanged. */
+.workspace { box-shadow: none; }
+.add { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; margin-left: auto; padding: 0 16px; border-radius: 9px; background: var(--color-accent); color: white; font-weight: 650; }
+.workspace :global(.trip-calendar-day-heading) { padding: 5px !important; min-height: 44px !important; border: 0 !important; }
+.workspace :global(.trip-calendar-day-heading) strong,
+.workspace :global(.trip-calendar-day-heading) small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.workspace :global(.trip-calendar-event) { --event-fill: #e6efe6; --event-edge: #71987e; background: var(--event-fill) !important; border-inline-start: 3px solid var(--event-edge) !important; color: #172f50 !important; box-shadow: none !important; }
+.workspace :global(.trip-calendar-transfer), .workspace :global(.trip-calendar-flight), .workspace :global(.trip-calendar-train_bus) { --event-fill: #e0ebf6; --event-edge: #678fb5; }
+.workspace :global(.trip-calendar-excursion) { --event-fill: #f3e8f4; --event-edge: #a97dab; }
+.workspace :global(.trip-calendar-meal) { --event-fill: #f6ebd6; --event-edge: #af884b; }
+.workspace :global(.trip-calendar-hotel-bar), .workspace :global(.trip-calendar-marker) { background: #dceee5 !important; color: #214638 !important; border-color: #a9cab8 !important; }
+.workspace :global(.trip-calendar-stage-line) { background: #71987e; }
+@media (max-width: 640px) { .add { margin-left: 0; } .weekSurface { min-width: 748px; } }
+
+.workspace :global(.trip-calendar-hotels) { background: #f6f8f5; border-color: #e4e6e2; }
+.workspace :global(.trip-calendar-airport) { background: #e7edf4 !important; color: #244260 !important; outline-color: #91aeca !important; }
+
+.daySummary { padding: 0 5px 5px; color: var(--color-muted); font-size: 10px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.workspace :global(.trip-calendar-navigation) { gap: 6px !important; margin-bottom: 8px !important; }
+.workspace :global(.trip-calendar-navigation) strong { font-size: .85rem; }
+.controls { gap: 6px 14px; margin-bottom: 8px; }
+
+.workspace :global(.trip-calendar-day-heading) strong { white-space: normal; overflow-wrap: normal; line-height: 1.15; }
+
+.controls { position: relative; display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+.controls h2 { margin-right: auto; font-size: clamp(18px, 2vw, 25px); line-height: 1.2; font-weight: 690; }
+.srOnly { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.paging { display: flex; gap: 4px; }
+.paging button, .options summary, .options button { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 7px 10px; border: 1px solid var(--color-line); border-radius: 8px; background: var(--color-paper); font-weight: 620; }
+.paging button:disabled { opacity: .45; }
+.options { position: relative; }
+.options summary { cursor: pointer; font-size: 13px; }
+.options[open] { z-index: 7; }
+.options[open] > label, .options[open] > button { position: relative; z-index: 8; background: var(--color-paper); }
+.add { margin-left: 0; }
+
+@media (min-width: 641px) and (max-width: 1023px) {
+  .workspace :global(.trip-calendar-dates) > div { display: grid; grid-template-columns: minmax(0, 1fr) 44px; align-items: center; }
+  .workspace :global(.trip-calendar-day-heading-row) { display: contents; }
+  .workspace :global(.trip-calendar-day-heading) { grid-column: 1 / -1; grid-row: 1; width: 100% !important; }
+  .workspace :global(.trip-calendar-day-edit) { grid-column: 2; grid-row: 2; }
+  .daySummary { grid-column: 1; grid-row: 2; white-space: normal; overflow: visible; overflow-wrap: anywhere; line-height: 1.25; }
+}

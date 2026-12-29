@@ -17,7 +17,7 @@ test("validation navigation opens the route and focuses the departure picker", a
   render(<ValidationIssueContext issue={issue} location={{ section: "route", field: "departure_label" }} stale={false}><ItemForm initial={base} trip={{ ...fixtureTrip, items: [base] }} playgroundCompact onCancel={() => {}} onSubmit={() => {}} /></ValidationIssueContext>);
   const picker = await screen.findByRole("combobox", { name: "Выбрать: станция отправления" });
   await waitFor(() => expect(picker).toHaveFocus());
-  expect(screen.getByText("Маршрут", { selector: "strong" }).closest("details")).toHaveAttribute("open");
+  expect(picker).toBeVisible();
   expect(screen.queryByText(/Это поле недоступно/)).not.toBeInTheDocument();
   expect(picker).toBeVisible();
 });
@@ -201,7 +201,7 @@ test("compact flight summary hides duration until changed UTC context is confirm
   fireEvent.change(screen.getByLabelText("Место вылета"), { target: { value: "Другой аэропорт" } });
   expect(summary).not.toHaveTextContent("3 ч 0 мин");
   expect(summary).toHaveTextContent("Проверьте часовые пояса");
-  await user.click(screen.getByText("Расписание", { selector: "strong" }));
+  await user.click(screen.getByRole("tab", { name: "Расписание" }));
   await user.click(screen.getByRole("button", { name: "Подтвердить" }));
   expect(summary).toHaveTextContent("3 ч 0 мин");
 });
