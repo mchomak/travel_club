@@ -15,7 +15,7 @@ const password = randomBytes(32).toString("base64url");
 const headers = { "X-Requested-With": "TravelClub" };
 
 const sizes = [{ width: 1440, height: 1000 }, { width: 820, height: 1180 }, { width: 1180, height: 820 }];
-const sections = [["calendar", "Календарь"], ["day", "День"], ["review", "Проверка"], ["map", "Карта"], ["notes", "Заметки"], ["client", "Клиентская редакция"], ["budget", "Бюджет"]] as const;
+const sections = [["calendar", "Календарь"], ["day", "День"], ["review", "Проверка"], ["map", "Карта"], ["notes", "Заметки"], ["budget", "Бюджет"], ["client", "Клиентская редакция"]] as const;
 
 test.beforeAll(() => {
   database("import json,sys; from app.db import SessionLocal; from app.bootstrap import create_admin; p=json.load(sys.stdin); db=SessionLocal(); create_admin(db,p['login'],p['password']); db.close()", { login, password });

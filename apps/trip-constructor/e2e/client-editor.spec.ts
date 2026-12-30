@@ -69,6 +69,19 @@ test("client editor previews draft changes and keeps publication separate", asyn
   const day = page.getByRole("group", { name: "Редактирование: Название дня 1" });
   await day.getByLabel("Название дня 1").fill("Клиентский день");
   await expect(frame.locator('[data-editor-field="day-title"]').first()).toHaveText("Клиентский день");
+  const dayPhoto = frame.getByRole("button", { name: "Выбрать фото дня 1", exact: true });
+  await expect(dayPhoto).toBeVisible();
+  await expect(dayPhoto).toHaveText("");
+  await dayPhoto.click();
+  const photoPanel = page.getByRole("group", { name: "Редактирование: Фото дня 1" });
+  await expect(photoPanel.getByText("Выбрать из галереи")).toBeVisible();
+  await photoPanel.getByRole("button", { name: "Отменить изменение поля" }).click();
+  await expect(photoPanel).toBeHidden();
+  await dayPhoto.click();
+  await photoPanel.getByText("Выбрать из галереи").click();
+  await photoPanel.getByRole("button", { name: "Ночная панорама Шанхая с реки" }).click();
+  await photoPanel.getByRole("button", { name: "Сохранить поле" }).click();
+  await expect(frame.locator("#overview-day-2028-05-01").getByRole("button", { name: "Изменить фото дня" })).toBeVisible();
   await day.getByRole("button", { name: "Сохранить поле" }).click();
 
   await frame.getByRole("button", { name: "Изменить обложку" }).click();
@@ -132,6 +145,8 @@ test("client editor previews draft changes and keeps publication separate", asyn
     expect(JSON.stringify(publicData)).not.toMatch(/PRIVATE_CLIENT_E2E|37191|editor_id/);
     await reader.goto(`/trip/${token}`);
     await expect(reader.getByRole("heading", { name: "Исходная поездка" })).toBeVisible();
+    await expect(reader.locator("#overview-day-2028-05-01 [class*='dayPhotoPlaceholder']")).toBeVisible();
+    await expect(reader.getByRole("button", { name: "Выбрать фото дня 1", exact: true })).toHaveCount(0);
     expect(await reader.locator("[data-editor-field]").count()).toBe(0);
   } finally { await anonymous.close(); }
 

@@ -178,8 +178,13 @@
 .dayPhoto { grid-column: 2; grid-row: 1; }
 .day:nth-of-type(even) .dayPhoto { grid-column: 1; }
 .chapterIntro { grid-column: 1; grid-row: 1; }
-.day:nth-of-type(even) .chapterBody[data-photo="true"] .chapterIntro { grid-column: 2; }
-.chapterBody[data-photo="false"] { display: block; }
+.day:nth-of-type(even) .chapterIntro { grid-column: 2; }
+.dayPhotoPlaceholder {
+  width: 100%; aspect-ratio: 4 / 3; border: 1px solid var(--rule);
+  border-radius: 16px; background: transparent;
+}
+button.dayPhotoPlaceholder { cursor: pointer; border-style: dashed; }
+button.dayPhotoPlaceholder:hover, button.dayPhotoPlaceholder:focus-visible { background: color-mix(in srgb, currentColor 5%, transparent); }
 .overviewDayHead { display: grid; gap: var(--tc-space-2); margin-bottom: var(--tc-space-5); }
 .overviewDayHead > b { color: var(--tc-red); font-size: var(--tc-size-h2); line-height: 1; font-variant-numeric: tabular-nums; }
 .overviewDayHead time { font-size: var(--tc-size-caption); line-height: var(--tc-leading-standard); }
@@ -306,7 +311,7 @@
   .itinerary { width: 100%; padding: 0; }
   .cover { display: block; color: var(--tc-ink); background: transparent; }
   .coverCopy { padding: 0; }
-  .calendar, .coverPhoto { display: none; }
+  .calendar, .coverPhoto, .dayPhotoPlaceholder { display: none; }
   .coverFacts, .chapterHead, .about, .day, .general { margin: 0; padding-block: 10pt; }
   .chapterBody { display: block; }
   .dayPhoto { max-width: 45%; margin-bottom: 12pt; }

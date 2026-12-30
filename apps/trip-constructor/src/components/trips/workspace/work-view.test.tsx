@@ -65,7 +65,7 @@ test("records can be edited, checked, deleted and restored without reverting oth
   const { changes } = setup();
   const newNote = screen.getByLabelText("Новая заметка");
   expect(newNote.tagName).toBe("TEXTAREA");
-  expect(newNote).toHaveAttribute("rows", "3");
+  expect(newNote).toHaveAttribute("rows", "1");
   expect(newNote).toHaveAttribute("maxLength", "8000");
   fireEvent.change(newNote, { target: { value: "Помнить\nвзять билеты" } });
   fireEvent.click(screen.getByRole("button", { name: "Добавить заметку" }));

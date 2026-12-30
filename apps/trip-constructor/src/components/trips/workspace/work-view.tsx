@@ -7,7 +7,7 @@ import styles from "./work-view.module.css";
 
 type Removed = { kind: "notes"; value: TripNote; index: number } | { kind: "tasks"; value: TripTask; index: number } | { kind: "contacts"; value: TripContact; index: number };
 
-function NoteField(props: ComponentProps<"textarea">) {
+function NoteField({ rows = 3, ...props }: ComponentProps<"textarea">) {
   const ref = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
     const field = ref.current;
@@ -20,7 +20,7 @@ function NoteField(props: ComponentProps<"textarea">) {
     observer.observe(field);
     return () => observer.disconnect();
   }, [props.value]);
-  return <textarea {...props} ref={ref} rows={3} />;
+  return <textarea {...props} ref={ref} rows={rows} />;
 }
 
 function RequiredText({ value, onChange, onInvalid, label, maxLength, multiline = false }: {
@@ -95,7 +95,7 @@ export function WorkView({ trip, onChange, onTrip, onDay, onItem, onInvalidChang
     <div className={styles.columns}>
       <section className={styles.panel} aria-labelledby="work-notes-heading">
         <h3 id="work-notes-heading"><BookOpen size={18} aria-hidden />Отдельные заметки</h3>
-        <form className={styles.row} onSubmit={e => { e.preventDefault(); if (!noteText.trim() || notes.length >= 60) return; onChange({ ...trip, notes: [...notes, { id: crypto.randomUUID(), text: noteText.trim() }] }); setNoteText(""); }}><NoteField aria-label="Новая заметка" placeholder="Новая заметка" maxLength={8000} value={noteText} onChange={e => setNoteText(e.target.value)} /><button disabled={!noteText.trim() || notes.length >= 60}><Plus size={16} aria-hidden />Добавить заметку</button></form>
+        <form className={styles.row} onSubmit={e => { e.preventDefault(); if (!noteText.trim() || notes.length >= 60) return; onChange({ ...trip, notes: [...notes, { id: crypto.randomUUID(), text: noteText.trim() }] }); setNoteText(""); }}><NoteField rows={1} className={styles.noteComposer} aria-label="Новая заметка" placeholder="Новая заметка" maxLength={8000} value={noteText} onChange={e => setNoteText(e.target.value)} /><button disabled={!noteText.trim() || notes.length >= 60}><Plus size={16} aria-hidden />Добавить заметку</button></form>
         {notes.map((note, index) => <div className={styles.card} key={note.id}>
           <label>Отдельная заметка<RequiredText multiline label={`Отдельная заметка ${index + 1}`} value={note.text} maxLength={8000} onInvalid={invalid => setInvalid(`notes:${note.id}`, invalid)} onChange={value => onChange({ ...trip, notes: notes.map(row => row.id === note.id ? { ...row, text: value } : row) })} /></label>
           <button type="button" aria-label="Удалить заметку" onClick={() => remove({ kind: "notes", value: note, index })}><Trash2 size={16} aria-hidden /></button></div>)}

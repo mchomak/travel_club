@@ -41,7 +41,7 @@ import { flightEditorConfig } from "./flight-editor";
 
 const workspaceSections = [
   ["calendar", "Календарь", CalendarDays], ["day", "День", List], ["review", "Проверка", ClipboardCheck],
-  ["map", "Карта", MapIcon], ["notes", "Заметки", NotebookPen], ["client", "Клиентская редакция", Eye], ["budget", "Бюджет", Wallet],
+  ["map", "Карта", MapIcon], ["notes", "Заметки", NotebookPen], ["budget", "Бюджет", Wallet], ["client", "Клиентская редакция", Eye],
 ] as const;
 type WorkspaceSection = typeof workspaceSections[number][0];
 function isWorkspaceSection(value: string | null): value is WorkspaceSection {

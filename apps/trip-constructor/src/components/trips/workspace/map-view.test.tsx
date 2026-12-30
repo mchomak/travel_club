@@ -1,13 +1,14 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { emptyDay, newItem, newTrip } from "@/lib/trip-ui";
+import { mapsClient } from "@/lib/maps-client";
 import { MapView } from "./map-view";
 
-vi.mock("../map-canvas", () => ({ MapCanvas: ({ geometries }: { geometries: unknown[] }) => <div data-testid="canvas">{geometries.length}</div> }));
+vi.mock("../map-canvas", () => ({ MapCanvas: ({ geometries, nodes }: { geometries: unknown[]; nodes: { label: string }[] }) => <div data-testid="canvas" data-markers={nodes.map(node => node.label).join("|")}>{geometries.length}</div> }));
 vi.mock("../day-route-map", () => ({ DayRouteMap: () => <div>Старый маршрут</div>, DayRouteBoundaries: () => <div>Настройки границ</div> }));
 vi.mock("@/lib/use-maps-config", () => ({ useMapsConfig: () => ({ config: { maps_key: "test", routing_enabled: true }, error: null, retry: vi.fn() }) }));
 vi.mock("./map-transfer-panel", () => ({ MapTransferPanel: ({ onGeometryChange }: { onGeometryChange: (geometry: { type: "LineString"; coordinates: number[][] } | null) => void }) => <button onClick={() => onGeometryChange({ type: "LineString", coordinates: [[1, 2], [3, 4]] })}>Выбрать линию</button> }));
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 test("uses compact day navigation and selectable rows with an editing path", () => {
   const first = emptyDay("2028-02-01"), second = emptyDay("2028-02-02");
@@ -63,4 +64,36 @@ test("offers new transfers only between events but retains saved boundary transf
   rerender(<MapView {...props} trip={{ ...trip, items: [a, b, saved] }} />);
   fireEvent.click(screen.getByRole("button", { name: /Переезд.*Отель.*Музей/ }));
   expect(screen.getByText("Выбрать линию")).toBeVisible();
+});
+
+test("replaces nearby transfer markers with real walking and driving summaries and keeps distinct stops", async () => {
+  const place = (name: string, latitude: number) => ({ name, latitude, longitude: 37, address: "", provider: "manual" as const });
+  const day = emptyDay("2028-02-01");
+  const museum = { ...newItem("activity", day, "RUB", day.date), title: "Музей", start_time: "10:00", map_place: place("Музей", 55) };
+  const park = { ...newItem("activity", day, "RUB", day.date), title: "Парк", start_time: "12:00", map_place: place("Парк", 55.01) };
+  const transfer = { ...newItem("transfer", day, "RUB", day.date), title: "Такси", start_time: "11:00", end_time: "11:10", map_place: place("Посадка", 55.0005), map_end_place: place("Высадка", 55.0105) };
+  const noPlace = { ...newItem("activity", day, "RUB", day.date), title: "Обед", start_time: "14:00" };
+  const trip = { ...newTrip(), start_date: day.date, end_date: day.date, days: [day], items: [museum, park, transfer, noPlace], rates: [] };
+  const request = vi.spyOn(mapsClient, "route").mockImplementation(async (_from, _to, mode) => ({
+    status: "ok", distance_m: mode === "walk" ? 1400 : 2100, duration_s: mode === "walk" ? 1080 : 360,
+    geometry: null, approximate: false, message: null,
+  }));
+  const onOpenItem = vi.fn();
+  const props = { dayId: day.id, onChange: vi.fn(), onDayChange: vi.fn(), onOpenItem };
+  const { rerender } = render(<MapView {...props} trip={trip} />);
+  expect(screen.getByTestId("canvas")).toHaveAttribute("data-markers", "Музей|Парк");
+  expect(await screen.findByText("1,4 км · 18 мин")).toBeVisible();
+  expect(screen.getByText("2,1 км · 6 мин")).toBeVisible();
+  expect(request).toHaveBeenCalledWith(museum.map_place, park.map_place, "walk");
+  fireEvent.click(screen.getByRole("button", { name: "Открыть трансфер" }));
+  expect(onOpenItem).toHaveBeenCalledWith(transfer.id);
+  const legend = within(screen.getByRole("list", { name: "Основные события на карте" }));
+  expect(legend.getAllByRole("listitem")).toHaveLength(2);
+  expect(legend.getByRole("link", { name: "Открыть в Google Maps: Парк" })).toHaveAttribute("href", "https://www.google.com/maps/search/?api=1&query=55.01%2C37");
+
+  rerender(<MapView {...props} trip={{ ...trip, items: [museum, park, { ...transfer, map_end_place: place("Другая остановка", 55.1) }, noPlace] }} />);
+  expect(screen.getByTestId("canvas")).toHaveAttribute("data-markers", "Музей|Такси|Такси|Парк");
+  expect(screen.queryByText("1,4 км · 18 мин")).not.toBeInTheDocument();
+  expect(legend.getAllByRole("listitem")).toHaveLength(2);
+  expect(legend.getAllByRole("listitem")[1]).toHaveTextContent("4Парк");
 });

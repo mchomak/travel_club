@@ -170,8 +170,10 @@ function DayChapter({ day, number, photoBase, mediaRevision }: { day: PublicDay;
   const photo = photoFor(day.photo_id, photoBase, mediaRevision);
   const title = day.title == null ? day.city?.trim() || day.place?.trim() || "Программа дня" : day.title.trim();
   return <section id={`overview-day-${day.date}`} className={s.day} aria-label={`День ${number}`}>
-    <div className={s.chapterBody} data-photo={Boolean(photo)}>
-      {photo ? <TripPhoto photo={photo} editorId={day.editor_id} /> : day.editor_id && <button type="button" data-editor-field="photo" data-editor-id={day.editor_id}>Добавить фото дня</button>}
+    <div className={s.chapterBody}>
+      {photo ? <TripPhoto photo={photo} editorId={day.editor_id} /> : day.editor_id
+        ? <button type="button" className={`${s.dayPhoto} ${s.dayPhotoPlaceholder}`} data-editor-field="photo" data-editor-id={day.editor_id} aria-label={`Выбрать фото дня ${number}`} />
+        : <div className={`${s.dayPhoto} ${s.dayPhotoPlaceholder}`} aria-hidden="true" />}
       <div className={s.chapterIntro}>
         <div className={s.overviewDayHead}>
           <b>День {String(number).padStart(2, "0")}</b>

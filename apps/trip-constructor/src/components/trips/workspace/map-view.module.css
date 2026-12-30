@@ -10,6 +10,13 @@
 .layout { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(260px, 1fr); gap: 14px; align-items: start; }
 .map { min-width: 0; position: sticky; top: var(--workspace-sticky-top, 76px); }
 .map [aria-label="Карта выбранного дня"] { height: clamp(300px, 55svh, 620px); min-height: 300px; }
+.legend { list-style: none; margin: 10px 0 0; padding: 4px 12px; max-height: 21svh; overflow-y: auto; border: 1px solid var(--color-line); border-radius: 12px; background: var(--color-paper); }
+.legend li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 4px 0; overflow-wrap: anywhere; }
+.legend li + li { border-top: 1px solid var(--color-line); }
+.legend small { display: block; color: var(--color-muted); }
+.legend a { display: grid; width: 44px; height: 44px; place-items: center; color: var(--color-accent); border-radius: 6px; }
+.legend a:hover { background: var(--constructor-surface-10); }
+.legendNumber { display: grid; width: 30px; height: 30px; place-items: center; border: 1px solid var(--color-line); border-radius: 50%; }
 .places { min-width: 0; padding: 14px; border: 1px solid var(--color-line); border-radius: 12px; background: var(--color-paper); }
 .places h3 { margin: 0 0 10px; font-size: 16px; }
 .list { list-style: none; padding: 0; margin: 0; }
@@ -24,6 +31,11 @@ button.point:hover { background: var(--constructor-surface-10); }
 .pointText small, .pointText time, .orphan small { color: var(--color-muted, #666); font-size: 12px; }
 .edit { margin: 0 0 8px 53px; padding: 0; border: 0; background: none; color: var(--color-accent); cursor: pointer; text-decoration: underline; }
 .connection { margin: 0 0 0 25px; padding: 3px 0 3px 27px; border-left: 1px dashed var(--color-line); }
+.travelSummary { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 7px 9px; border-radius: 6px; background: var(--constructor-surface-13); color: var(--color-muted); font-size: .8125rem; }
+.travelSummary span { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+.travelSummary svg { color: var(--color-accent); }
+.travelSummary strong { color: var(--color-ink, inherit); }
+.editTransfer { min-height: 32px; padding: 0; border: 0; background: none; color: var(--color-accent); cursor: pointer; font-size: .8125rem; text-decoration: underline; }
 .transfer { min-height: 32px; padding: 4px 8px; border: 0; border-radius: 6px; background: var(--constructor-surface-05); color: inherit; text-align: left; cursor: pointer; }
 .orphan { display: grid; gap: 4px; margin-top: 10px; padding: 10px; border: 1px solid var(--color-line); border-radius: 8px; }
 .hint { color: var(--color-muted, #666); font-size: 13px; }
@@ -33,4 +45,4 @@ button.point:hover { background: var(--constructor-surface-10); }
   .boundaries summary, .hint { font-size:12.35px; }
   .pointText small, .pointText time, .orphan small { font-size:11.4px; }
 }
-@media (max-width: 700px) { .layout { grid-template-columns: 1fr; } .map { position: static; } .map [aria-label="Карта выбранного дня"] { height: 320px; } }
+@media (max-width: 700px) { .layout { grid-template-columns: 1fr; } .map { position: static; } .map [aria-label="Карта выбранного дня"] { height: 320px; } .legend { max-height: none; } }
