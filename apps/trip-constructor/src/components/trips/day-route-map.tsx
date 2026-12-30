@@ -138,7 +138,7 @@ function Boundary({side,resolution,value,options,onChange}:{side:'start'|'end';r
  </div>;
 }
 
-function TransferAction({trip,leg,result,routingEnabled,onApply,onOpenItem}:{trip:TripInput;leg:RouteLeg;result:Result|undefined;routingEnabled:boolean;onApply:(item:ItemInput)=>void;onOpenItem?:DayRouteMapProps['onOpenItem']}){
+export function TransferAction({trip,leg,result,routingEnabled,onApply,onOpenItem,compact=false}:{trip:TripInput;leg:RouteLeg;result:Result|undefined;routingEnabled:boolean;onApply:(item:ItemInput)=>void;onOpenItem?:DayRouteMapProps['onOpenItem'];compact?:boolean}){
  const latest=useRef(trip),active=useRef(true),submitting=useRef(false);
  useLayoutEffect(()=>{latest.current=trip;},[trip]);
  useEffect(()=>{active.current=true;return()=>{active.current=false;};},[]);
@@ -175,7 +175,7 @@ function TransferAction({trip,leg,result,routingEnabled,onApply,onOpenItem}:{tri
   {needsArrival&&<div className={styles.arrivalInputs}><label>Прибыть к — дата<BrandDate value={arrivalDate} min={trip.start_date} max={trip.end_date} onChange={event=>{setArrivalDate(event.target.value);setFailure(null);}}/></label><label>Прибыть к — местное время<input type="time" value={arrivalTime} onChange={event=>{setArrivalTime(event.target.value);setFailure(null);}}/></label></div>}
   {saved?<><p><strong>{saved.title}</strong> · {saved.start_time?.slice(0,5)}–{saved.end_time?.slice(0,5)}{saved.price_pending?' · Стоимость не указана':''}</p>{onOpenItem&&<button type="button" className="text-link" onClick={()=>onOpenItem(saved.id)}>Открыть трансфер</button>}{status?.stale&&status.leg&&<button type="button" className="secondary-button" disabled={busy||!routingEnabled} onClick={()=>void submit()}>Обновить трансфер по исходным событиям</button>}</>:<>
    {preview?.ok&&<p>{preview.item.start_time}–{preview.item.end_time} · {leg.mode==='drive'?'Такси · стоимость нужно указать отдельно':'Пеший переход · бесплатно'}</p>}
-   <button type="button" className="secondary-button" disabled={!measurement||measurement.status!=='ok'||busy} onClick={()=>void submit()}>Добавить трансфер в маршрут</button>
+   {!(compact&&failure?.reason==='conflict')&&<button type="button" className="secondary-button" disabled={!measurement||measurement.status!=='ok'||busy} onClick={()=>void submit()}>{compact?'Добавить в маршрут':'Добавить трансфер в маршрут'}</button>}
   </>}
   {failure&&<div className={styles.warning} role="alert"><p>{failure.message}</p>{failure.conflicts.length>0&&<ul>{failure.conflicts.map(conflict=><li key={conflict.itemId}>{conflict.title}: {conflict.message}</li>)}</ul>}{failure.reason==='conflict'&&<button type="button" className="secondary-button" disabled={busy} onClick={()=>void submit(true)}>Подтверждаю добавление с конфликтом</button>}{failure.existingItemId&&onOpenItem&&<button type="button" className="text-link" onClick={()=>onOpenItem(failure.existingItemId!)}>Открыть существующий трансфер</button>}</div>}
   {notice&&<p role="alert" className={styles.warning}>{notice}</p>}{busy&&<p role="status">Обновляем маршрут…</p>}
