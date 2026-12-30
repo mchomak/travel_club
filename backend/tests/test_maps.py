@@ -22,6 +22,7 @@ PLACE = {
 def empty_provider_settings(monkeypatch):
     monkeypatch.setenv("GEOAPIFY_API_KEY", "")
     monkeypatch.setenv("GEOAPIFY_MAPS_API_KEY", "")
+    monkeypatch.setenv("GEOAPIFY_ROUTING_API_KEY", "")
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()
@@ -509,3 +510,53 @@ def test_provider_parser_recursion_is_controlled(client, admin, monkeypatch):
     assert response.status_code == 502
     assert response.json()["code"] == "provider_unavailable"
     assert "TEST-ONLY-SERVER-KEY" not in response.text
+
+
+@pytest.mark.parametrize("server_key,routing_key,expected_key", [
+    ("server-secret", "routing-secret", "routing-secret"),
+    ("", "routing-secret", "routing-secret"),
+    ("server-secret", "", "server-secret"),
+    ("server-secret", "  ", "server-secret"),
+])
+def test_routing_key_selection_and_redaction(
+    monkeypatch, caplog, server_key, routing_key, expected_key
+):
+    from fastapi import FastAPI
+
+    from app.auth import require_admin
+    from app.maps import router
+
+    monkeypatch.setenv("GEOAPIFY_API_KEY", server_key)
+    monkeypatch.setenv("GEOAPIFY_ROUTING_API_KEY", routing_key)
+    monkeypatch.setenv("GEOAPIFY_MAPS_API_KEY", "browser-key")
+    get_settings.cache_clear()
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[require_admin] = lambda: object()
+    calls = []
+
+    def respond(self, request):
+        calls.append((request.url.path, request.url.params["apiKey"]))
+        if request.url.path == "/v1/routing":
+            return httpx.Response(401, json={"secret": expected_key})
+        return httpx.Response(200, json={"results": []})
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", respond)
+    with TestClient(app) as browser, caplog.at_level("DEBUG"):
+        config = browser.get("/api/maps/config")
+        route = browser.post("/api/maps/route", json={
+            "from": PLACE, "to": PLACE, "mode": "drive",
+        })
+        search = browser.get("/api/maps/search?q=Paris")
+    assert config.json() == {
+        "maps_key": "browser-key",
+        "search_enabled": bool(server_key),
+        "routing_enabled": True,
+    }
+    assert route.json()["status"] == "unavailable"
+    assert search.status_code == (200 if server_key else 503)
+    assert calls == [("/v1/routing", expected_key)] + (
+        [("/v1/geocode/search", server_key)] if server_key else []
+    )
+    for secret in ("server-secret", "routing-secret"):
+        assert secret not in config.text + route.text + search.text + caplog.text

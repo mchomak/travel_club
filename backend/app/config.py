@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     login_window_minutes: int = 15
     trusted_gateway_ip: str = ""
     geoapify_api_key: SecretStr = SecretStr("")
+    geoapify_routing_api_key: SecretStr = SecretStr("")
     geoapify_maps_api_key: SecretStr = SecretStr("")
 
     @model_validator(mode="after")

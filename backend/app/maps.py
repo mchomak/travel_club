@@ -82,12 +82,21 @@ def map_config(admin: Admin):
     return {
         "maps_key": settings.geoapify_maps_api_key.get_secret_value().strip() or None,
         "search_enabled": enabled,
-        "routing_enabled": enabled,
+        "routing_enabled": bool(provider_key("routing")),
     }
 
 
-def require_provider():
-    if not get_settings().geoapify_api_key.get_secret_value().strip():
+def provider_key(path: str) -> str:
+    settings = get_settings()
+    if path == "routing":
+        routing_key = settings.geoapify_routing_api_key.get_secret_value().strip()
+        if routing_key:
+            return routing_key
+    return settings.geoapify_api_key.get_secret_value().strip()
+
+
+def require_provider(path: str = ""):
+    if not provider_key(path):
         raise HTTPException(
             503,
             {
@@ -108,8 +117,8 @@ def provider_error(status=502, code="provider_unavailable"):
 
 
 def provider_json(path: str, params: dict):
-    require_provider()
-    params = {**params, "apiKey": get_settings().geoapify_api_key.get_secret_value().strip()}
+    require_provider(path)
+    params = {**params, "apiKey": provider_key(path)}
     # Do not log URLs/exceptions: the provider requires the secret in its query string.
     try:
         with httpx.Client(
@@ -288,7 +297,7 @@ def route_result(result: dict, mode: TravelMode) -> RouteResult:
 
 @router.post("/route", response_model=RouteResult)
 def route(data: RouteInput, admin: Admin):
-    require_provider()
+    require_provider("routing")
     try:
         params = {
             "waypoints": f"{data.from_place.latitude},{data.from_place.longitude}|"

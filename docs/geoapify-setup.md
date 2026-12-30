@@ -36,14 +36,17 @@
 
 ## 4. Локальный .env и запуск
 
-В корне репозитория откройте существующий `.env` локальным редактором. Если файла ещё нет, сначала выполните `python scripts/init_env.py`. Добавьте две строки и вставьте соответствующие значения непосредственно в файл:
+В корне репозитория откройте существующий `.env` локальным редактором. Если файла ещё нет, сначала выполните `python scripts/init_env.py`. Добавьте строки и вставьте соответствующие значения непосредственно в файл:
 
 ```dotenv
 GEOAPIFY_API_KEY=
+GEOAPIFY_ROUTING_API_KEY=
 GEOAPIFY_MAPS_API_KEY=
 ```
 
-Первое значение — **Travel Club Backend**, второе — **Travel Club Web**. Пустые строки допустимы. `.env` не коммитится; `.env.example` содержит только пустые новые поля. Переменных `NEXT_PUBLIC_*` для ключей нет: browser key приходит после входа через `GET /api/maps/config`, серверный ключ не возвращается.
+`GEOAPIFY_ROUTING_API_KEY` is optional and is used only by server-side routing. When blank, routing uses `GEOAPIFY_API_KEY`. Search and static maps retain their existing keys; the browser key is never selected automatically for routing.
+
+Первое значение — **Travel Club Backend**, последнее — **Travel Club Web**. Пустые строки допустимы. `.env` не коммитится; `.env.example` содержит только пустые новые поля. Переменных `NEXT_PUBLIC_*` для ключей нет: browser key приходит после входа через `GET /api/maps/config`, серверный ключ не возвращается.
 
 При первом обновлении кода из корня PowerShell:
 
