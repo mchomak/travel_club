@@ -519,6 +519,10 @@ def test_admin_can_preview_public_itinerary_without_issuing_link(authenticated):
             "internal_note": "PRIVATE ITEM",
             "location": "Main square",
         },
+        {"type": "activity", "calculation_mode": "fixed", "title": "Late",
+         "currency": "RUB", "day_id": edit["days"][0]["id"], "start_time": "16:00"},
+        {"type": "activity", "calculation_mode": "fixed", "title": "Early",
+         "currency": "RUB", "day_id": edit["days"][0]["id"], "start_time": "09:00"},
     ]
     saved = client.put(path, headers=HEADERS, json=edit)
     assert saved.status_code == 200, saved.text
@@ -527,12 +531,26 @@ def test_admin_can_preview_public_itinerary_without_issuing_link(authenticated):
     assert preview.json()["client_title"] == "Weekend"
     assert [item["title"] for item in preview.json()["general_items"]] == ["Walk"]
     assert "PRIVATE" not in preview.text
+    editor = client.get(path + "/public-preview", params={"editor": "true"})
+    assert editor.status_code == 200
+    assert editor.json()["trip"] == preview.json()
+    assert editor.json()["editor_ids"]["general_items"] == [saved.json()["items"][0]["id"]]
+    assert editor.json()["editor_ids"]["days"][0]["id"] == saved.json()["days"][0]["id"]
+    saved_items = {item["title"]: item["id"] for item in saved.json()["items"]}
+    assert [item["title"] for item in editor.json()["trip"]["days"][0]["items"]] == [
+        "Early", "Late",
+    ]
+    assert editor.json()["editor_ids"]["days"][0]["items"] == [
+        saved_items["Early"], saved_items["Late"],
+    ]
+    assert "PRIVATE" not in editor.text
     assert client.get(path + "/public-link").json()["active"] is False
     assert client.get(f"/api/trips/{uuid4()}/public-preview").status_code == 404
 
     token = publish(client, path).json()["token"]
     client.cookies.clear()
     assert client.get(path + "/public-preview").status_code == 401
+    assert client.get(path + "/public-preview", params={"editor": "true"}).status_code == 401
     assert same_document(client.get("/api/public/trips/" + token).json(), preview.json())
 
 

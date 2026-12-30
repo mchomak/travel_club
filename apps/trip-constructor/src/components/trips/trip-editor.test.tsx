@@ -117,7 +117,7 @@ test("v2 map day selection stays in sync with the day view", async () => {
   const user = userEvent.setup();
   render(<TripProvider><TripEditor id={document.id} /></TripProvider>);
   const map = await screen.findByRole("region", { name: "Карта дня" });
-  await user.selectOptions(within(map).getByRole("combobox", { name: "Дата маршрута" }), days[1].id);
+  await user.click(within(within(map).getByRole("navigation", { name: "Дни поездки" })).getAllByRole("button")[1]);
   expect(new URLSearchParams(location.search).get("day")).toBe(days[1].id);
   await user.click(within(screen.getByRole("navigation", { name: "Разделы поездки" })).getByRole("button", { name: "День" }));
   expect(screen.getByRole("navigation", { name: "Дни поездки" }).querySelector('[aria-pressed="true"]')).toHaveTextContent("2");
@@ -427,10 +427,10 @@ test('day map changes date with its selection',async()=>{
  history.replaceState(null, "", "/admin/trips/map-trip?section=map");
  render(<TripProvider><TripEditor id="map-trip"/></TripProvider>);
  const map=await screen.findByRole('region',{name:'\u041a\u0430\u0440\u0442\u0430 \u0434\u043d\u044f'});
- const selector=within(map).getByRole('combobox', { name: '\u0414\u0430\u0442\u0430 \u043c\u0430\u0440\u0448\u0440\u0443\u0442\u0430' });
- expect(selector).toHaveValue(input.days[0].id);
- await userEvent.selectOptions(selector, input.days[1].id);
- expect(selector).toHaveValue(input.days[1].id);
+ const buttons=within(within(map).getByRole('navigation', { name: 'Дни поездки' })).getAllByRole('button');
+ expect(buttons[0]).toHaveAttribute('aria-pressed', 'true');
+ await userEvent.click(buttons[1]);
+ expect(within(screen.getByRole('navigation', { name: 'Дни поездки' })).getAllByRole('button')[1]).toHaveAttribute('aria-pressed', 'true');
  expect(new URLSearchParams(location.search).get('day')).toBe(input.days[1].id);
 });
 

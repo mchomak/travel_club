@@ -13,3 +13,4 @@
 | 2026-12-25 | 2026-12-25-constructor-v2-02 | сдан | 79dbe6c |
 | 2026-12-30 | 2026-12-30-constructor-ux | приёмка | docs/constructor-v2/reports/2026-12-30-constructor-ux.md |
 | 2026-12-30 | 2026-12-30-day-map-transfers | сдан | Карта дня и создание трансферов |
+| 2026-12-30 | 2026-12-30-constructor-desktop-ipad--wip | в работе | Конструктор и клиентская редакция для ПК и iPad |

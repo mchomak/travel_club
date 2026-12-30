@@ -10,6 +10,7 @@ import { firstMapDay, PracticalPlan, TripOverviewMap, TripResources } from "./pr
 
 export interface PublicPlace { name: string; latitude: number; longitude: number }
 export interface PublicItem {
+  editor_id?: string;
   type: string;
   subtype?: string | null;
   title: string;
@@ -43,6 +44,7 @@ export interface PublicItem {
 }
 
 export interface PublicDay {
+  editor_id?: string;
   photo_id?: string | null;
   date: string;
   title: string;
@@ -86,8 +88,8 @@ function photoFor(id?: string | null, photoBase?: string, mediaRevision?: string
   return null;
 }
 
-function TripPhoto({ photo, cover = false, onError }: { photo: NonNullable<ReturnType<typeof photoFor>>; cover?: boolean; onError?: () => void }) {
-  return <figure className={cover ? s.coverPhoto : s.dayPhoto}>
+function TripPhoto({ photo, cover = false, onError, editorId }: { photo: NonNullable<ReturnType<typeof photoFor>>; cover?: boolean; onError?: () => void; editorId?: string }) {
+  return <figure className={cover ? s.coverPhoto : s.dayPhoto} data-editor-field={editorId ? "photo" : undefined} data-editor-id={editorId} tabIndex={editorId ? 0 : undefined} role={editorId ? "button" : undefined} aria-label={editorId ? "Изменить фото дня" : undefined}>
     <div className={s.imageFrame}>
       <Image src={photo.src} alt={photo.alt} fill preload={cover}
         unoptimized={photo.uploaded} onError={onError} sizes={cover ? "(max-width: 720px) 100vw, 52vw" : "(max-width: 720px) 100vw, 44vw"} />
@@ -169,14 +171,14 @@ function DayChapter({ day, number, photoBase, mediaRevision }: { day: PublicDay;
   const title = day.title == null ? day.city?.trim() || day.place?.trim() || "Программа дня" : day.title.trim();
   return <section id={`overview-day-${day.date}`} className={s.day} aria-label={`День ${number}`}>
     <div className={s.chapterBody} data-photo={Boolean(photo)}>
-      {photo && <TripPhoto photo={photo} />}
+      {photo ? <TripPhoto photo={photo} editorId={day.editor_id} /> : day.editor_id && <button type="button" data-editor-field="photo" data-editor-id={day.editor_id}>Добавить фото дня</button>}
       <div className={s.chapterIntro}>
         <div className={s.overviewDayHead}>
           <b>День {String(number).padStart(2, "0")}</b>
           <time dateTime={day.date}>{date(day.date)}</time>
         </div>
-        {title && <h3>{title}</h3>}
-        {day.client_note?.trim() && <p className={s.dayNote}>{day.client_note}</p>}
+        {(title || day.editor_id) && <h3>{day.editor_id ? <button type="button" className={s.editorText} data-editor-field="day-title" data-editor-id={day.editor_id}>{title || "Добавить название"}</button> : title}</h3>}
+        {(day.client_note?.trim() || day.editor_id) && <p tabIndex={day.editor_id ? 0 : undefined} role={day.editor_id ? "button" : undefined} className={s.dayNote} data-editor-field={day.editor_id ? "day-note" : undefined} data-editor-id={day.editor_id}>{day.client_note || "Добавить описание дня"}</p>}
       </div>
     </div>
   </section>;
@@ -191,14 +193,14 @@ function OverviewMap({ map, src, onError }: { map: NonNullable<PublicItinerary["
   </figure>;
 }
 
-export function TripItinerary({ trip, photoBase, overviewMapSrc }: { trip: PublicItinerary; photoBase?: string; overviewMapSrc?: string }) {
+export function TripItinerary({ trip, photoBase, overviewMapSrc, editing = false }: { trip: PublicItinerary; photoBase?: string; overviewMapSrc?: string; editing?: boolean }) {
   const [mode, setMode] = useState<"overview" | "practical">("overview");
   const [activeDay, setActiveDay] = useState<string | null>(null);
   const [compact, setCompact] = useState(false);
   const modesRef = useRef<HTMLDivElement>(null);
   const modeTarget = useRef<string | null>(null);
   const [mapFailed, setMapFailed] = useState(false);
-  const [coverFailed, setCoverFailed] = useState(false);
+  const [failedCoverId, setFailedCoverId] = useState<string | null>(null);
   const mapRequested = useRef(false);
   const overviewTarget = useRef<string | null>(null);
   const mapDay = firstMapDay(trip);
@@ -250,7 +252,7 @@ export function TripItinerary({ trip, photoBase, overviewMapSrc }: { trip: Publi
   const countries = hasPlaces ? [...new Set(trip.days.map(day => day.country?.trim()).filter(Boolean))] : [];
   const overviewMap = !mapFailed && overviewMapSrc && trip.overview_map;
   const hasGeography = Boolean(places.length || countries.length || overviewMap || mapDay !== null);
-  const photo = !coverFailed && photoFor(trip.cover_photo_id, photoBase, trip.media_revision);
+  const photo = trip.cover_photo_id !== failedCoverId && photoFor(trip.cover_photo_id, photoBase, trip.media_revision);
   const note = trip.client_note?.trim() || "";
   const [firstParagraph, ...rest] = note.split(/\r?\n\s*\r?\n/);
   const shorten = firstParagraph.length > 240;
@@ -267,8 +269,8 @@ export function TripItinerary({ trip, photoBase, overviewMapSrc }: { trip: Publi
     <div className={s.tripBrand}><span className={s.brandImage} aria-label="Travel Club" /><span>Маршрут путешествия</span></div>
     <header className={s.cover} data-photo={Boolean(photo)}>
       <div className={s.coverCopy}>
-        <h1>{trip.client_title?.trim() || "Ваше путешествие"}</h1>
-        {intro && <p className={s.intro} style={introColor ? { color: introColor.ink, backgroundColor: introColor.paper } : undefined}>{intro}</p>}
+        <h1>{editing ? <button type="button" className={s.editorText} data-editor-field="trip-title">{trip.client_title?.trim() || "Ваше путешествие"}</button> : trip.client_title?.trim() || "Ваше путешествие"}</h1>
+        {(intro || editing) && <p tabIndex={editing ? 0 : undefined} role={editing ? "button" : undefined} data-editor-field={editing ? "trip-note" : undefined} className={s.intro} style={introColor ? { color: introColor.ink, backgroundColor: introColor.paper } : undefined}>{intro || "Добавить вступление"}</p>}
         <div className={s.coverFacts}>
           <p className={s.range}><CalendarDays aria-hidden="true" />{stableSpaces(dateFormat.formatRange(start, end))}</p>
           <div className={s.numbers}>
@@ -281,7 +283,8 @@ export function TripItinerary({ trip, photoBase, overviewMapSrc }: { trip: Publi
           <a className={s.coverAction} href="#programme" onClick={event => { if (mode === "practical") { event.preventDefault(); overviewTarget.current = event.currentTarget.hash.slice(1); setMode("overview"); } }}>Программа по дням <ArrowDown aria-hidden="true" /></a>
         </nav>
       </div>
-      {photo ? <TripPhoto photo={photo} cover onError={() => setCoverFailed(true)} /> : <div className={s.calendar} aria-hidden="true">
+      {editing && <button type="button" className={s.editorCover} data-editor-field="cover">Изменить обложку</button>}
+      {photo ? <TripPhoto photo={photo} cover onError={() => setFailedCoverId(trip.cover_photo_id ?? null)} /> : <div className={s.calendar} aria-hidden="true">
         <span className={s.calendarYear}>{start.getUTCFullYear()}</span>
         <span className={s.calendarDate}>{String(start.getUTCDate()).padStart(2, "0")}</span>
         <span className={s.calendarMonth}>{dateFormat.formatToParts(start).find(part => part.type === "month")?.value}</span>

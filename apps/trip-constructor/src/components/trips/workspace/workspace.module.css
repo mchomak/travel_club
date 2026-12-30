@@ -1,4 +1,4 @@
-.top { width:100%; background:var(--color-paper); border-bottom:1px solid var(--color-line); color:var(--color-ink); }
+.top { position:sticky; top:0; z-index:20; width:100%; background:var(--color-paper); border-bottom:1px solid var(--color-line); color:var(--color-ink); }
 .topInner { display:flex; align-items:center; gap:12px; min-height:60px; padding-block:6px; }
 .logo { flex:none; width:68px; height:auto; }
 .title { min-width:0; flex:1; }
@@ -18,6 +18,8 @@
 .nav button, .days button { flex:none; display:flex; align-items:center; justify-content:center; gap:8px; min-height:44px; padding:0 13px; border-radius:9px; font-size:0.875rem; color:var(--color-muted); }
 .nav button[aria-pressed="true"], .days button[aria-pressed="true"] { background:var(--color-paper); color:var(--color-accent); font-weight:700; box-shadow:0 1px 3px var(--constructor-shadow-02); }
 .content { min-width:0; }
+:global(.admin-shell):has(.top) { --workspace-sticky-top: 76px; }
+@media (max-width: 1100px) { :global(.admin-shell):has(.top) { --workspace-sticky-top: 130px; } }
 .calendarWorkspace { --calendar-chrome:max(220px, 12rem); }
 @media (max-width:1100px) { .calendarWorkspace { --calendar-chrome:270px; } }
 .calendarWorkspace :global(.trip-calendar) {
@@ -81,7 +83,7 @@ body:has(.top) :global(.modal-panel:has(.trip-form[data-editor-item]) .modal-hea
 body:has(.top) :global(.modal-panel:has(.trip-form[data-editor-item]) .modal-header h2) { font-size:1.3125rem; line-height:1.2; }
 body:has(.top) :global(.modal-panel > div:has(> .trip-form[data-editor-item])) { flex:1; min-height:0; display:flex; flex-direction:column; }
 body:has(.top) :global(.modal-panel .trip-form[data-editor-item]) { flex:1; min-height:0; padding:0; display:flex; flex-direction:column; overflow:hidden; }
-body:has(.top) :global(.modal-panel .trip-form[data-editor-item] > [data-event-scrollport]) { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; }
+body:has(.top) :global(.modal-panel .trip-form[data-editor-item] > [data-event-scrollport]) { flex:1; min-height:0; overflow-y:auto; scrollbar-gutter:stable; overscroll-behavior:contain; }
 body:has(.top) :global(.modal-panel .trip-form[data-editor-item] .form-actions) { flex:none; position:static; margin:0; padding:16px 24px max(16px, env(safe-area-inset-bottom)); }
 @media (max-width:640px) { body:has(.top) :global(.modal-panel:has(.trip-form[data-editor-item])) { border-radius:0; } }
 
@@ -103,6 +105,11 @@ body:has(.top) :global(.modal-panel .trip-form[data-editor-item] .form-actions) 
 .topInner, .workspaceBody { width:100%; margin-inline:auto; padding-inline:24px; }
 .topInner { max-width:1700px; }
 .workspaceBody { max-width:clamp(1560px, 70vw, 1800px); padding-bottom:24px; }
+@media (min-width:1200px) and (hover:hover) and (pointer:fine) {
+  .top:not([data-trip-workspace="client"]), .top:not([data-trip-workspace="client"]) + .workspaceBody { font-size:95%; }
+  .nav button, .days button { font-size:.83125rem; }
+  .title button { font-size:1.06875rem; }
+}
 .top[data-trip-workspace="client"] + .workspaceBody { padding-top:8px; }
 .content :global(.unscheduled-section), .content :global(.add-item-section) { width:100%; }
 @media (max-width:640px) {

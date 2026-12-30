@@ -156,6 +156,21 @@ class PublicItinerary(DTO):
     media_revision: UUID | None = None
 
 
+class EditorDayIds(DTO):
+    id: UUID
+    items: list[UUID]
+
+
+class EditorIds(DTO):
+    days: list[EditorDayIds]
+    general_items: list[UUID]
+
+
+class EditorPreview(DTO):
+    trip: PublicItinerary
+    editor_ids: EditorIds
+
+
 @router.get(ADMIN_PATH)
 def link_status(trip_id: UUID, user: Admin, db: Database) -> PublicLinkStatus:
     trip = db.scalar(select(Trip).where(Trip.id == trip_id).with_for_update(read=True))
@@ -671,7 +686,7 @@ def current_movement(row, day, rows, trip, days=None) -> PublicMovement | None:
         return None
 
 
-def public_itinerary(db: Database, trip) -> PublicItinerary:
+def public_itinerary(db: Database, trip, editor_ids: dict | None = None) -> PublicItinerary:
     day_rows = db.execute(
         select(
             TripDay.id,
@@ -692,6 +707,7 @@ def public_itinerary(db: Database, trip) -> PublicItinerary:
     ).all()
     dates = {day.id: day.date for day in day_rows}
     by_day: dict[UUID | None, list[PublicItem]] = defaultdict(list)
+    item_ids: dict[int, UUID] = {}
     item_fields = [
         getattr(TripItem, key)
         for key in PublicItem.model_fields
@@ -725,6 +741,19 @@ def public_itinerary(db: Database, trip) -> PublicItinerary:
             if item.movement is None:
                 continue
         by_day[row.day_id].append(item)
+        item_ids[id(item)] = row.id
+    sorted_items = {
+        day.id: sorted(by_day[day.id], key=lambda item: day_item_minute(item, day.date))
+        for day in day_rows
+    }
+    if editor_ids is not None:
+        editor_ids.update({
+            "days": [
+                {"id": day.id, "items": [item_ids[id(item)] for item in sorted_items[day.id]]}
+                for day in day_rows
+            ],
+            "general_items": [item_ids[id(item)] for item in by_day[None]],
+        })
     return PublicItinerary(
         client_title=trip.client_title,
         start_date=trip.start_date,
@@ -741,7 +770,7 @@ def public_itinerary(db: Database, trip) -> PublicItinerary:
                 title=day.client_title if day.client_title is not None else day.title,
                 client_note=day.client_note,
                 photo_id=day.photo_id,
-                items=sorted(by_day[day.id], key=lambda item: day_item_minute(item, day.date)),
+                items=sorted_items[day.id],
             )
             for day in day_rows
         ],
@@ -755,12 +784,17 @@ def public_itinerary(db: Database, trip) -> PublicItinerary:
 @router.get("/api/trips/{trip_id}/public-preview")
 def preview_public_trip(
     trip_id: UUID, user: Admin, db: Database, expected_version: int | None = None,
-) -> PublicItinerary:
+    editor: bool = False,
+) -> PublicItinerary | EditorPreview:
     query = ITINERARY_TRIP.add_columns(Trip.version).where(Trip.id == trip_id)
     trip = db.execute(query).one_or_none()
     if trip is None:
         raise HTTPException(404, "Поездка не найдена")
     require_version(trip.version, expected_version)
+    if editor:
+        editor_ids: dict = {}
+        itinerary = public_itinerary(db, trip, editor_ids)
+        return EditorPreview(trip=itinerary, editor_ids=EditorIds.model_validate(editor_ids))
     return public_itinerary(db, trip)
 
 

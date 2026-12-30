@@ -25,6 +25,15 @@
   background: var(--tc-blue);
   color: var(--tc-paper);
 }
+.cover:has(.editorCover) { position: relative; }
+.editorCover { position:absolute; z-index:2; top:16px; right:16px; padding:8px 12px; border-radius:8px; background:var(--tc-paper); color:var(--tc-blue); }
+.editorText { padding:0; border:0; background:transparent; color:inherit; font:inherit; letter-spacing:inherit; text-align:inherit; }
+.editorAction { display:inline-grid; place-items:center; flex:none; min-width:44px; min-height:44px; color:inherit; background:transparent; }
+.editorEmpty { display:inline-block; margin:2px 8px 2px 0; padding:2px 0; color:inherit; background:transparent; font-size:12px; text-decoration:underline; text-underline-offset:3px; }
+:global(html.travel-club-editor-preview) { scrollbar-gutter:stable; scrollbar-width:thin; scrollbar-color:#839a92 transparent; }
+:global(html.travel-club-editor-preview) * { scrollbar-width:thin; scrollbar-color:#839a92 transparent; }
+.itinerary [data-editor-field] { cursor:pointer; }
+.itinerary [data-editor-field]:focus-visible { outline:3px solid currentColor; outline-offset:4px; }
 .coverCopy {
   align-self: center;
   padding: clamp(28px, 4.25vw, 72px);

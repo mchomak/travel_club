@@ -9,6 +9,6 @@
 .change p { margin: .5rem 0; }
 .values { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: .75rem; }
 .values > div { min-width: 0; }
-.change pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 18rem; overflow: auto; }
+.change pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 18rem; overflow: auto; scrollbar-gutter: stable; }
 .actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }
 .panel { padding: 1rem 1.5rem 1.5rem; }

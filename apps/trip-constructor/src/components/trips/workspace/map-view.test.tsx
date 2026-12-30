@@ -15,7 +15,7 @@ test("uses compact day navigation and selectable rows with an editing path", () 
   const trip = { ...newTrip(), start_date: first.date, end_date: second.date, days: [first, second], items: [item], rates: [] };
   const onDayChange = vi.fn(), onOpenItem = vi.fn(), onSelectItem = vi.fn();
   render(<MapView trip={trip} dayId={first.id} onChange={vi.fn()} onDayChange={onDayChange} onOpenItem={onOpenItem} onSelectItem={onSelectItem} selectedItemId={item.id} />);
-  fireEvent.click(screen.getByRole("button", { name: "Следующий день" }));
+  fireEvent.click(within(screen.getByRole("navigation", { name: "Дни поездки" })).getAllByRole("button")[1]);
   expect(onDayChange).toHaveBeenCalledWith(second.id);
   const row = within(screen.getByRole("list", { name: "Места дня" })).getByText("Прогулка").closest("li")!;
   const select = within(row).getByRole("button", { name: /Прогулка/ });

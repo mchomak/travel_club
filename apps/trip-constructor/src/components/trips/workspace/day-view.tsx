@@ -50,7 +50,7 @@ export function DayView({ trip, dayId, calculation, selectedItemId, onOpen, onDe
   }
   return <section className={styles.view} aria-label="Программа дня">
     <header className={styles.heading}>
-      <div><span>{formatDate(day.date, true)}</span><h2>{day.title || city || "Программа дня"}</h2>{day.title && city && <p>{city}</p>}</div>
+      <div><h2>{day.title || city || "Программа дня"}</h2>{day.title && city && <p>{city}</p>}</div>
       <div className={styles.actions}>{total && <strong>{formatMoney(total, trip.base_currency)}</strong>}<button type="button" className="secondary-button" onClick={onDetails}>Детали дня</button>{onAddEvent && <button type="button" className={styles.add} onClick={onAddEvent}><Plus size={18} aria-hidden />Добавить событие</button>}</div>
     </header>
     {(day.client_note || day.internal_note) && <div className={styles.notes}>{day.client_note && <p>{day.client_note}</p>}{day.internal_note && <p><strong>Внутренняя заметка · </strong>{day.internal_note}</p>}</div>}

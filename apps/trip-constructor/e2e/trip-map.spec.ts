@@ -90,7 +90,7 @@ test('keyboard selection on a map marker keeps the marker focused and its popup 
 test('Space activates a map marker without scrolling the document', async ({ page }) => {
   await provider(page);
   const trip = await fixture(page, input => {
-    input.items = [event(input, 0, 'Музей на карте', a)];
+    input.items = [event(input, 0, 'Музей на карте', a), ...Array.from({ length: 12 }, (_, index) => event(input, 0, `Следующая точка ${index + 1}`, null, index + 1))];
   });
   await page.setViewportSize({ width: 1440, height: 400 });
   await page.goto(`/admin/trips/${trip.id}?section=map&day=${trip.days[0].id}`);
@@ -115,7 +115,78 @@ async function setSchedule(dialog: Locator, start = '09:00', end = '10:00') {
 }
 const section = (page: Page) => page.getByRole('region', { name: 'Карта дня', exact: true });
 const map = (page: Page) => section(page).getByLabel('Карта выбранного дня', { exact: true });
-async function chooseDay(page: Page, day: number) { await section(page).getByLabel('Дата маршрута', { exact: true }).selectOption({ index: day - 1 }); }
+async function chooseDay(page: Page, day: number) { await section(page).getByRole('navigation', { name: 'Дни поездки' }).getByRole('button').nth(day - 1).click(); }
+
+test('map, review and budget remain visible alongside long lists on iPad sizes', async ({ page }) => {
+  test.setTimeout(120000);
+  await provider(page);
+  const trip = await fixture(page, input => {
+    input.items = Array.from({ length: 24 }, (_, index) => ({ ...event(input, 0, `Точка ${index + 1}`, a, index), price_pending: true, included: false }));
+  });
+  const cases = [{ width: 768, height: 1024 }, { width: 820, height: 1180 }, { width: 1024, height: 768 }, { width: 1180, height: 820 }];
+  async function checkSticky(target: Locator) {
+    const geometry = await target.evaluate(element => {
+      const rect = element.getBoundingClientRect(), header = document.querySelector('[data-trip-workspace]')!.getBoundingClientRect();
+      return { top: rect.top, bottom: rect.bottom, header: header.bottom, viewport: innerHeight };
+    });
+    expect(geometry.top).toBeGreaterThanOrEqual(geometry.header - 1);
+    expect(geometry.bottom).toBeLessThanOrEqual(geometry.viewport + 1);
+  }
+  for (const viewport of cases) {
+    await page.setViewportSize(viewport);
+    await page.goto(`/admin/trips/${trip.id}?section=map&day=${trip.days[0].id}`);
+    await expect(map(page)).toBeVisible();
+    await section(page).getByText('Точка 24', { exact: true }).scrollIntoViewIfNeeded();
+    await checkSticky(map(page));
+    if (qa) await page.screenshot({ path: path.join(qa, `sticky-map-${viewport.width}.png`), animations: 'disabled' });
+
+    await page.goto(`/admin/trips/${trip.id}?section=budget`);
+    const pending = page.getByRole('region', { name: 'Цены уточняются' });
+    await pending.getByText('Точка 24', { exact: true }).scrollIntoViewIfNeeded();
+    await checkSticky(page.getByRole('region', { name: 'Структура расходов' }));
+    if (qa) await page.screenshot({ path: path.join(qa, `sticky-budget-${viewport.width}.png`), animations: 'disabled' });
+
+    await page.goto(`/admin/trips/${trip.id}?section=review`);
+    const validate = page.getByRole('button', { name: 'Проверить маршрут', exact: true });
+    if (await validate.isVisible()) await validate.click();
+    const issues = page.getByRole('navigation', { name: 'Список замечаний' });
+    await expect(issues.getByRole('button').last()).toBeVisible();
+    await issues.getByRole('button').last().click();
+    const details = page.getByRole('region', { name: 'Проверка маршрута' }).locator('nav[aria-label="Список замечаний"] + ul');
+    await checkSticky(details);
+    if (qa) await page.screenshot({ path: path.join(qa, `sticky-review-${viewport.width}.png`), animations: 'disabled' });
+  }
+});
+test('desktop document scrollbar overlays the viewport and controls native scrolling', async ({ page }) => {
+  const trip = await fixture(page, input => {
+    input.items = Array.from({ length: 24 }, (_, index) => event(input, 0, `Точка ${index + 1}`, a, index));
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/admin/trips/${trip.id}?section=day`);
+  const bar = page.getByRole('scrollbar', { name: 'Прокрутка страницы' });
+  await expect(bar).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.clientWidth)).toBe(1440);
+  await bar.focus();
+  await bar.press('End');
+  await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBeGreaterThan(0);
+  await expect.poll(async () => Number(await bar.getAttribute('aria-valuenow'))).toBeGreaterThan(0);
+  await bar.press('Home');
+  await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBe(0);
+});
+test('note width remains stable when its vertical scrollbar appears and disappears', async ({ page }) => {
+  const trip = await fixture(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/admin/trips/${trip.id}?section=notes`);
+  const note = page.getByRole('textbox', { name: 'Внутренняя заметка поездки' });
+  await expect(note).toBeVisible();
+  const initialWidth = await note.evaluate(element => element.clientWidth);
+  await note.fill(Array.from({ length: 30 }, (_, index) => `Строка ${index + 1}`).join('\n'));
+  await expect.poll(() => note.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true);
+  expect(await note.evaluate(element => element.clientWidth)).toBe(initialWidth);
+  await note.fill('Короткая заметка');
+  await expect.poll(() => note.evaluate(element => element.scrollHeight <= element.clientHeight)).toBe(true);
+  expect(await note.evaluate(element => element.clientWidth)).toBe(initialWidth);
+});
 async function openLeg(page: Page, from: string, to: string) {
   await section(page).getByRole('button', { name: `Переезд: ${from} — ${to}`, exact: true }).click();
   return section(page).getByRole('region', { name: 'Расчёт трансфера', exact: true });
@@ -165,11 +236,11 @@ test('map previews a selected route, keeps boundaries and markers after reload, 
   await map(page).locator('.leaflet-marker-icon').first().click();
   await expect(map(page).locator('.leaflet-popup')).toContainText('Отель');
   await expect(map(page).getByText('Geoapify', { exact: true })).toBeVisible();
-  await section(page).getByRole('button', { name: 'Следующий день' }).click();
+  await chooseDay(page, 2);
   await expect(map(page).locator('.leaflet-marker-icon')).toHaveCount(2);
   await expect(section(page)).toContainText('Нет координат');
   await expect(section(page).getByRole('button', { name: 'Переезд: До пробела — После пробела' })).toHaveCount(0);
-  await section(page).getByRole('button', { name: 'Предыдущий день' }).click();
+  await chooseDay(page, 1);
   await expect(map(page).locator('.leaflet-marker-icon')).toHaveCount(4);
   for (const width of [1440, 390, 320]) {
     await page.setViewportSize({ width, height: 1000 });

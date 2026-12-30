@@ -122,4 +122,5 @@
 .clarify { margin: 0; min-height: 44px; color: var(--color-accent); text-decoration: underline; }
 
 .price { white-space: nowrap; }
+@media (min-width:1200px) and (hover:hover) and (pointer:fine) { .heading h2 { font-size:clamp(1.33rem, 3.8vw, 1.9rem); } }
 @media (max-width: 580px) { .entryRow { grid-template-columns: minmax(0, 1fr) auto; } .entryActions > svg { display: none; } .entryRow .event { grid-template-columns: 38px minmax(0, 1fr); } .clarify { max-width: 120px; } }

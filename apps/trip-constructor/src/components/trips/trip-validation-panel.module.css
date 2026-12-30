@@ -44,8 +44,10 @@
 .issueNavigation button { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 54px; line-height: 1.35; }
 .issueNavigation button span:nth-child(2) { display: grid; gap: 3px; }
 .issueNavigation button:hover { background: #f2f5ee; }
-.issueNavigation button strong { font-size: 14px; }
-.issueNavigation button small { font-size: 12px; }
+.issueNavigation button strong { font-size: 14.7px; }
+.issueNavigation button small { font-size: 12.6px; }
+.reviewGrid > .list { position: sticky; top: var(--workspace-sticky-top, 76px); max-height: calc(100dvh - var(--workspace-sticky-top, 76px) - 12px); overflow-y: auto; scrollbar-gutter: stable; }
+@media (max-width: 700px) { .reviewGrid > .list { position: static; } }
 .dot { width: 9px; height: 9px; border-radius: 50%; background: #54826b; }
 .dot[data-severity="critical"], .dot[data-severity="error"] { background: #a3352e; }
 .dot[data-severity="warning"] { background: #a37524; }
@@ -66,3 +68,6 @@
 .filterDetails[open] .filters { margin: 0; }
 
 .filters label { gap: 7px; }
+@media (min-width:1200px) and (hover:hover) and (pointer:fine) {
+  .header h2 { font-size:clamp(19.95px, 2.185vw, 27.55px); }
+}

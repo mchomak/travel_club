@@ -8,7 +8,7 @@
 .panel button, .undo button { min-height: 44px; padding-inline: .65rem; border: 1px solid var(--color-line); border-radius: 8px; cursor: pointer; }
 .panel button:disabled { opacity: .55; cursor: default; }
 .panel input:not([type="checkbox"]), .panel textarea { width: 100%; min-width: 0; padding: .55rem; border: 1px solid var(--constructor-line-01); border-radius: 6px; font: inherit; }
-.panel textarea { min-height: 5rem; resize: vertical; }
+.panel textarea { box-sizing: border-box; line-height: 1.5; min-height: calc(3 * 1.5em + 1.1rem + 2px); max-height: calc(10 * 1.5em + 1.1rem + 2px); overflow-y: auto; resize: none; }
 .card { display: grid; gap: .45rem; padding: .75rem; background: var(--constructor-surface-14); border-radius: 8px; }
 .card label, .contact label { display: grid; gap: .3rem; }
 .owner, .row { display: flex; align-items: center; gap: .5rem; }
@@ -36,3 +36,9 @@
 .card:has(> label) > button, .contact > button { min-width: 44px; }
 .contact { grid-template-columns: 1fr 1fr 1.5fr auto; }
 @media (max-width: 700px) { .contact { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width:1200px) and (hover:hover) and (pointer:fine) {
+  .view h2 { font-size:clamp(1.246875rem, 2.185vw, 1.721875rem); }
+  .panel h3 { font-size:.95rem; }
+  .panel h3 small { font-size:.771875rem; }
+  .panel button { font-size:.83125rem; }
+}

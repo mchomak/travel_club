@@ -22,6 +22,22 @@ function setup(initial = fixture()) {
   return { changes, onDay, onItem, onInvalidChange };
 }
 
+test("note fields resize with their rendered content and shrink after editing", () => {
+  const height = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (this: HTMLElement) {
+    return (this as HTMLTextAreaElement).value?.length > 20 ? 180 : 60;
+  });
+  try {
+    setup();
+    const note = screen.getByLabelText("Внутренняя заметка поездки");
+    expect(note).toHaveAttribute("rows", "3");
+    expect(note).toHaveStyle({ height: "62px" });
+    fireEvent.change(note, { target: { value: "Длинная заметка с переносами текста" } });
+    expect(note).toHaveStyle({ height: "182px" });
+    fireEvent.change(note, { target: { value: "Коротко" } });
+    expect(note).toHaveStyle({ height: "62px" });
+  } finally { height.mockRestore(); }
+});
+
 test("independent records come before the list of notes attached to the itinerary", () => {
   setup();
   const owner = screen.getByLabelText("Внутренняя заметка поездки");

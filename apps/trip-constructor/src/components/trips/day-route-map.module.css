@@ -59,7 +59,7 @@
 .comboInput {position:relative;min-width:0}
 .comboInput input {width:100%;min-width:0;padding-right:32px;font-size:.875rem;min-height:44px}
 .comboInput>span {position:absolute;right:12px;top:50%;transform:translateY(-50%);pointer-events:none;color:var(--color-muted)}
-.comboMenu {position:absolute;top:calc(100% + 5px);left:0;right:0;z-index:40;border:1px solid var(--color-line);border-radius:10px;background:var(--color-paper);box-shadow:0 12px 30px #172b2020;max-height:300px;overflow:auto;overscroll-behavior:contain}
+.comboMenu {position:absolute;top:calc(100% + 5px);left:0;right:0;z-index:40;border:1px solid var(--color-line);border-radius:10px;background:var(--color-paper);box-shadow:0 12px 30px #172b2020;max-height:300px;overflow:auto;scrollbar-gutter:stable;overscroll-behavior:contain}
 .comboMenu ul {list-style:none;margin:0;padding:5px}
 .comboMenu li {display:block;padding:9px 10px;border-radius:6px;cursor:pointer;min-height:44px;overflow-wrap:anywhere;font-size:.875rem}
 .comboMenu li[aria-disabled=true] {opacity:.45;cursor:default}

@@ -24,6 +24,7 @@
 .summary strong { color: var(--color-accent); font-size: clamp(24px, 2.5vw, 34px); line-height: 1.15; }
 .overview { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .overviewPanel { min-width: 0; display: grid; align-content: start; gap: 10px; }
+.overviewPanel:first-child { align-self: start; position: sticky; top: var(--workspace-sticky-top, 76px); max-height: calc(100dvh - var(--workspace-sticky-top, 76px) - 12px); overflow-y: auto; scrollbar-gutter: stable; }
 .overviewPanel h2 { font-size: 16px; font-weight: 680; }
 .overviewPanel h2 small { font-weight: 500; color: var(--color-muted); }
 .overviewPanel p, .pending small { color: var(--color-muted); font-size: 14px; }
@@ -33,10 +34,16 @@
 .pending { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 54px; padding: 8px; text-align: left; border-radius: 8px; }
 .pending:hover { background: var(--constructor-surface-10); }
 .pending span, .pending small { display: block; }
-@media (max-width: 700px) { .overview { grid-template-columns: 1fr; } }
+@media (max-width: 700px) { .overview { grid-template-columns: 1fr; } .overviewPanel:first-child { position: static; } }
 
 .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .saleRows { display: grid; gap: 8px; }
 .saleRows p { display: flex; justify-content: space-between; gap: 12px; }
 .sale summary { min-height: 32px; }
 @media (max-width: 560px) { .summary { grid-template-columns: 1fr; } }
+@media (min-width:1200px) and (hover:hover) and (pointer:fine) {
+  .budget h1 { font-size:clamp(19.95px, 2.185vw, 27.55px); }
+  .summary strong { font-size:clamp(22.8px, 2.375vw, 32.3px); }
+  .overviewPanel h2 { font-size:15.2px; }
+  .overviewPanel p, .pending small, .groupRow { font-size:13.3px; }
+}

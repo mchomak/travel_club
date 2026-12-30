@@ -1,4 +1,3 @@
-import { selectBrand } from "./brand-select";
 import { recordSynthetic } from "./synthetic-fixture";
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import { randomBytes } from "node:crypto";
@@ -67,7 +66,7 @@ test("v2 map and work records survive offline synchronization and stay private",
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({ path: join(qa, "06-map-selected.png"), animations: "disabled" });
   }
-  await selectBrand(map.getByRole("combobox", { name: "День" }), trip.days[1].id);
+  await map.getByRole("navigation", { name: "Дни поездки" }).getByRole("button").nth(1).click();
   await expect(page).toHaveURL(new RegExp(`day=${trip.days[1].id}`));
   await expect(places).not.toContainText("Музей v2");
 

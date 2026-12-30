@@ -1,16 +1,16 @@
 "use client";
 
 import { Fragment, useEffect, useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, Map as MapIcon } from "lucide-react";
+import { Map as MapIcon } from "lucide-react";
 import { autoTransferStatus } from "@/lib/auto-transfers";
 import { buildDayRoute, type RouteLeg } from "@/lib/day-route";
 import { localRouteLegs, validRoutePlace } from "@/lib/local-route";
 import { mapsErrorMessage, type MapRouteResult } from "@/lib/maps-client";
-import { formatDate } from "@/lib/trip-ui";
 import { useMapsConfig } from "@/lib/use-maps-config";
 import { DayRouteBoundaries, type DayRouteMapProps } from "../day-route-map";
 import { MapCanvas } from "../map-canvas";
 import { MapTransferPanel } from "./map-transfer-panel";
+import { DayNavigation } from "./day-navigation";
 import styles from "./map-view.module.css";
 
 export type MapViewProps = DayRouteMapProps & { onDayChange: (dayId: string) => void };
@@ -25,7 +25,6 @@ function MapViewDay({ onDayChange, trip, dayId, selectedItemId, onSelectItem, on
   const plan = useMemo(() => buildDayRoute(trip, dayId), [trip, dayId]);
   const day = trip.days.find(value => value.id === dayId);
   const days = trip.days.filter(value => value.date >= trip.start_date && value.date <= trip.end_date).slice().sort((a, b) => a.date.localeCompare(b.date));
-  const index = days.findIndex(value => value.id === dayId);
   const legs = localRouteLegs(plan, day?.map_leg_modes ?? []);
   const saved = trip.items.filter(item => item.day_id === dayId && item.auto_transfer);
   const [active, setActive] = useState<ActiveRoute | null>(null);
@@ -46,12 +45,8 @@ function MapViewDay({ onDayChange, trip, dayId, selectedItemId, onSelectItem, on
   return <section className={styles.view} aria-label="Карта дня" onFocus={() => setOnline(navigator.onLine)}>
     <header className={styles.header}>
       <h2><MapIcon size={21} aria-hidden />Карта дня</h2>
-      <nav className={styles.dayNav} aria-label="Выбор даты">
-        <button type="button" aria-label="Предыдущий день" disabled={index <= 0} onClick={() => onDayChange(days[index - 1].id)}><ChevronLeft size={19} aria-hidden /></button>
-        <select aria-label="Дата маршрута" value={dayId} onChange={event => onDayChange(event.target.value)}>{days.map(value => <option key={value.id} value={value.id}>{formatDate(value.date, true)}</option>)}</select>
-        <button type="button" aria-label="Следующий день" disabled={index < 0 || index === days.length - 1} onClick={() => onDayChange(days[index + 1].id)}><ChevronRight size={19} aria-hidden /></button>
-      </nav>
     </header>
+    <DayNavigation days={days} dayId={dayId} onDayChange={onDayChange} />
     {!hideBoundaries && <details className={styles.boundaries}><summary>Настроить границы дня</summary><DayRouteBoundaries trip={trip} dayId={dayId} onChange={onChange} /></details>}
     <div className={styles.layout}>
       <div className={styles.map}>

@@ -23,6 +23,7 @@ import { CommandMenu } from "./workspace/command-menu";
 import { FormDraftContext, type FormDraft } from "./workspace/form-drafts";
 import { DatePanel } from "./workspace/date-panel";
 import { DayView } from "./workspace/day-view";
+import { DayNavigation } from "./workspace/day-navigation";
 import { MapView } from "./workspace/map-view";
 import { WorkView } from "./workspace/work-view";
 import { ClientView } from "./workspace/client-view";
@@ -118,6 +119,16 @@ function Editor({ session }: { session: DraftSession }) {
     if (isWorkspaceSection(explicit)) return explicit;
     const saved = workspacePreferences(workspaceKey); return isWorkspaceSection(saved.section ?? null) ? saved.section as WorkspaceSection : "calendar";
   });
+  const headerRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const header = headerRef.current, shell = header?.closest<HTMLElement>(".admin-shell");
+    if (!header || !shell) return;
+    const update = () => shell.style.setProperty("--workspace-sticky-top", `${header.getBoundingClientRect().height + 12}px`);
+    update();
+    if (typeof ResizeObserver === "undefined") { window.addEventListener("resize", update); return () => { window.removeEventListener("resize", update); shell.style.removeProperty("--workspace-sticky-top"); }; }
+    const observer = new ResizeObserver(update); observer.observe(header);
+    return () => { observer.disconnect(); shell.style.removeProperty("--workspace-sticky-top"); };
+  }, [section]);
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [dialog, setDialog] = useState<"settings" | "day" | "rates" | "dates" | null>(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("panel") === "settings" ? "settings" : null), [editing, setEditing] = useState<ItemInput | null>(null), [deleting, setDeleting] = useState<ItemInput | null>(null);
   const [quickCost, setQuickCost] = useState<ItemInput | null>(null);
@@ -128,6 +139,7 @@ function Editor({ session }: { session: DraftSession }) {
   const rangeImpact = useRef<ReturnType<typeof programRangeImpact> | null>(null);
   const [formDirty, setFormDirty] = useState(false);
   const [workInvalid, setWorkInvalid] = useState(false);
+  const [clientPanelOpen, setClientPanelOpen] = useState(false);
   const [mapDirty, setMapDirty] = useState(false);
   const [discardEditor, setDiscardEditor] = useState<"inline" | "panel" | null>(null);
   const [validationOpen, setValidationOpen] = useState(false), [validation, setValidation] = useState<TripValidation | null>(null);
@@ -186,16 +198,16 @@ function Editor({ session }: { session: DraftSession }) {
   useEffect(() => {
     const unload = (event: BeforeUnloadEvent) => {
       const current = session.getSnapshot();
-      if (formDirty || mapDirty || workInvalid || (current.localStatus !== "saved" && current.dirty)) {
+      if (formDirty || mapDirty || workInvalid || clientPanelOpen || (current.localStatus !== "saved" && current.dirty)) {
         event.preventDefault(); event.returnValue = "";
       }
     };
     const navigation = (event: MouseEvent) => {
       const target = (event.target as Element).closest<HTMLElement>("a[href], [data-leave-editor]");
       if (!target || (target as HTMLAnchorElement).target === "_blank" || event.ctrlKey || event.metaKey || event.shiftKey || event.button !== 0) return;
-      if (!mapDirty && !formDirty && !workInvalid) return;
+      if (!mapDirty && !formDirty && !workInvalid && !clientPanelOpen) return;
       event.preventDefault(); event.stopPropagation();
-      setNavigationNotice(workInvalid ? "Заполните обязательные поля или удалите запись перед переходом." : mapDirty ? "Сначала сохраните или отмените выбор остановок карты." : "Сначала примените или отмените изменения в открытой форме.");
+      setNavigationNotice(clientPanelOpen ? "Сначала сохраните или отмените изменение поля." : workInvalid ? "Заполните обязательные поля или удалите запись перед переходом." : mapDirty ? "Сначала сохраните или отмените выбор остановок карты." : "Сначала примените или отмените изменения в открытой форме.");
     };
     window.addEventListener("beforeunload", unload);
     window.document.addEventListener("click", navigation, true);
@@ -203,15 +215,15 @@ function Editor({ session }: { session: DraftSession }) {
       window.removeEventListener("beforeunload", unload);
       window.document.removeEventListener("click", navigation, true);
     };
-  }, [session, formDirty, mapDirty, workInvalid]);
+  }, [session, formDirty, mapDirty, workInvalid, clientPanelOpen]);
   useEffect(() => {
     const back = async () => {
       const sequence = ++historyChange.current;
       const url = new URL(window.location.href);
       const path = `/admin/trips/${document.id}`;
-      if (workInvalid) {
+      if (workInvalid || clientPanelOpen) {
         window.history.replaceState(window.history.state, "", workspaceUrl.current);
-        setNavigationNotice("Заполните обязательные поля или удалите запись перед переходом.");
+        setNavigationNotice(clientPanelOpen ? "Сначала сохраните или отмените изменение поля." : "Заполните обязательные поля или удалите запись перед переходом.");
         return;
       }
       if (url.pathname !== path) return;
@@ -256,7 +268,7 @@ function Editor({ session }: { session: DraftSession }) {
     };
     window.addEventListener("popstate", back);
     return () => window.removeEventListener("popstate", back);
-  }, [document.id, session, workspaceKey, mapDirty, workInvalid, formDirty, formSlot.id, dialog, itemPanelOpen, airportPanelOpen, quickCost, updateFormDirty]);
+  }, [document.id, session, workspaceKey, mapDirty, workInvalid, clientPanelOpen, formDirty, formSlot.id, dialog, itemPanelOpen, airportPanelOpen, quickCost, updateFormDirty]);
   const change = (patch: Partial<TripInput>) => session.change({ ...session.draft, ...patch },
     Object.keys(patch).length === 1 && "pricing_percent" in patch ? "pricing_percent" : undefined);
   const days = trip.days.filter(d => d.date >= trip.start_date && d.date <= trip.end_date).sort((a, b) => a.date.localeCompare(b.date));
@@ -290,6 +302,7 @@ function Editor({ session }: { session: DraftSession }) {
   }
   async function save(confirm = false) { try { await session.save(confirm); } catch { /* Error is presented alongside the retained draft. */ } }
   function canOpenForm() {
+    if (clientPanelOpen) { setNavigationNotice("Сначала сохраните или отмените изменение поля."); return false; }
     if (workInvalid) { setNavigationNotice("Заполните обязательные поля или удалите запись перед переходом."); return false; }
     if (!dialog && !editing && !airportEditing && !quickCost && !formDirtyRef.current) return true;
     setNavigationNotice("Сначала сохраните или отмените открытую форму.");
@@ -480,7 +493,7 @@ function Editor({ session }: { session: DraftSession }) {
     } else setValidationError("Указанные данные маршрута недоступны. Проверьте маршрут снова.");
   }
   function openReimport() {
-    if (session.getSnapshot().dirty || session.getSnapshot().status === "saving" || formDirtyRef.current || dialog || itemPanelOpen || airportPanelOpen) {
+    if (session.getSnapshot().dirty || session.getSnapshot().status === "saving" || formDirtyRef.current || dialog || itemPanelOpen || airportPanelOpen || clientPanelOpen) {
       setValidationError("Сначала сохраните изменения и закройте открытые формы.");
       return;
     }
@@ -576,16 +589,16 @@ function Editor({ session }: { session: DraftSession }) {
   const editingFlight = editingType === "flight";
   const formActive = !!(dialog || itemPanelOpen || airportPanelOpen || quickCost);
   return <FormDraftContext.Provider value={formActive ? { draft: trip, recovered: formSlot.recovered, write: remember } : null}>
-    <header data-trip-workspace={section} className={styles.top}>
+    <header ref={headerRef} data-trip-workspace={section} className={styles.top}>
       <div className={styles.topInner}>
         <Image className={styles.logo} src="/admin/travel-club.svg" width={68} height={32} alt="Travel Club" />
         <div className={styles.title}><button type="button" title={trip.internal_title} onClick={() => openDialog("settings")}>{trip.internal_title}</button></div>
-        <div ref={setToolbarTarget} className={styles.toolbar} /><div className={styles.actions}><CommandMenu><button type="button" onClick={openReimport} disabled={state.access !== "verified" || formActive || state.dirty || state.status === "saving"}><FileJson size={17} aria-hidden />Импорт</button><button type="button" onClick={() => void exportValidationTrip()} disabled={validationBusy || formActive}><FileJson size={17} aria-hidden />Экспорт</button><button type="button" onClick={() => openDialog("settings")}><Settings2 size={17} aria-hidden />Настройки</button><button type="button" disabled={formActive || mapDirty || workInvalid || state.access !== "verified" || state.status !== "saved"} onClick={() => setHistoryOpen(true)}>История версий</button><button type="button" disabled={formActive} onClick={() => openDialog("dates")}>Даты поездки</button></CommandMenu></div>
+        <div ref={setToolbarTarget} className={styles.toolbar} /><div className={styles.actions}><CommandMenu><button type="button" onClick={openReimport} disabled={state.access !== "verified" || formActive || clientPanelOpen || state.dirty || state.status === "saving"}><FileJson size={17} aria-hidden />Импорт</button><button type="button" onClick={() => void exportValidationTrip()} disabled={validationBusy || formActive}><FileJson size={17} aria-hidden />Экспорт</button><button type="button" onClick={() => openDialog("settings")}><Settings2 size={17} aria-hidden />Настройки</button><button type="button" disabled={formActive || mapDirty || workInvalid || clientPanelOpen || state.access !== "verified" || state.status !== "saved"} onClick={() => setHistoryOpen(true)}>История версий</button><button type="button" disabled={formActive} onClick={() => openDialog("dates")}>Даты поездки</button></CommandMenu></div>
       </div>
     </header>
     <div className={styles.workspaceBody}>
     {section !== "client" && <nav className={styles.nav} aria-label="Разделы поездки">{workspaceSections.map(([id, label, Icon]) => <button key={id} type="button" aria-pressed={section === id} onClick={() => navigateWorkspace(id)}><Icon size={18} aria-hidden />{label}</button>)}</nav>}
-    <DraftControls session={session} state={state} active={formSlot.id} blocked={formActive || mapDirty || workInvalid}
+    <DraftControls session={session} state={state} active={formSlot.id} blocked={formActive || mapDirty || workInvalid || clientPanelOpen}
       recover={recoverForm} apply={reimportApplied} historyOpen={historyOpen} onHistoryClose={() => setHistoryOpen(false)} saveLabel={saveLabel} compactStatus={section === "client"} toolbarTarget={section === "client" ? clientToolbar : toolbarTarget}>
       {section !== "client" && trip.items.some(item => item.price_pending) && <button type="button" className={styles.financeNotice} title="Стоимость некоторых переездов не указана. Добавьте цены в бюджете." onClick={() => navigateWorkspace("budget")}>Смета неполная</button>}
       {section !== "client" && <button className="secondary-button" type="button" aria-expanded={validationOpen} onClick={() => setValidationOpen(!validationOpen)}>Проверка маршрута{validationStale ? " · устарела" : validation ? ` · ${validation.issues.filter(issue => !issue.ignored).length}` : ""}</button>}
@@ -625,7 +638,7 @@ function Editor({ session }: { session: DraftSession }) {
     {datesChanged && error instanceof ApiError && error.status === 422 && <div className="mt-3 mb-6" role="status"><p className="text-muted mb-3">Новые даты ещё не сохранены. Исправьте условия элементов или верните диапазон {formatDate(state.document.start_date)} — {formatDate(state.document.end_date)}. Остальные изменения останутся в черновике.</p><button className="secondary-button" onClick={restoreDates}>Вернуть прежние даты</button></div>}
     <div className={styles.content}>
       <div className={styles.calendarWorkspace} hidden={section !== "calendar"}>{renderCalendar()}</div>
-      {section === "day" && <nav className={styles.days} aria-label="Дни поездки">{days.map(value => <button key={value.id} type="button" aria-pressed={dayId === value.id} onClick={() => selectDay(value.id)}>{formatDate(value.date, true)}</button>)}</nav>}
+      {section === "day" && <DayNavigation days={days} dayId={dayId ?? ""} onDayChange={selectDay} />}
       {section === "day" && <>{dayId && <DayView trip={trip} dayId={dayId} selectedItemId={selectedItemId} calculation={calculation}
         onOpen={openItem} onClarify={(id, field) => { const item = trip.items.find(value => value.id === id); if (item) openEditor(item, false, field); }} onDetails={() => openDialog("day")} onFreeTime={createFreeTime} onReorder={reorderDay} onAddEvent={() => add("other")} />}
         <section className="add-item-section" aria-label="Добавить в маршрут"><h2>Добавить в маршрут</h2><div className="item-type-buttons">{eventCategories.map(({ type, label }) => <button key={type} onClick={() => add(type)}><Plus size={15} aria-hidden />{label}</button>)}</div></section></>}
@@ -633,7 +646,7 @@ function Editor({ session }: { session: DraftSession }) {
       {section === "notes" && <WorkView trip={trip} onChange={next => session.change(next)} onInvalidChange={setWorkInvalid} onTrip={() => openDialog("settings")}
         onDay={id => { if (!days.some(day => day.id === id) || !canOpenForm()) return; setSelected(id); navigateWorkspace("day", id); }}
         onItem={id => { const item = trip.items.find(value => value.id === id); if (!item || !canOpenForm()) return; const targetDay = item.day_id && days.some(day => day.id === item.day_id) ? item.day_id : dayId; if (targetDay) setSelected(targetDay); navigateWorkspace("day", targetDay); openItem(id); }} />}
-      {section === "client" && <><ClientView onShare={() => setShareOpen(true)} toolbarRef={setClientToolbar} trip={trip} tripId={document.id} onChange={next => session.change(next)} onBack={() => navigateWorkspace(previousClientSection.current)} onSave={() => void save()} saveLabel={saveLabel} version={state.document.version} dirty={state.dirty} saving={state.status === "saving"} onInvalidChange={setWorkInvalid} onPhotoBusy={(key, busy) => setPhotoBusy(previous => { const next = new Set(previous); if (busy) next.add(key); else next.delete(key); return next; })} onPhotoChange={(key, value) => { const current = session.draft; session.change(key === "cover" ? { ...current, cover_photo_id: value } : { ...current, days: current.days.map(day => day.id === key ? { ...day, photo_id: value } : day) }); }} /></>}
+      {section === "client" && <><ClientView onShare={() => setShareOpen(true)} toolbarRef={setClientToolbar} trip={trip} tripId={document.id} onChange={next => session.change(next)} onBack={() => navigateWorkspace(previousClientSection.current)} onSave={() => void save()} saveLabel={saveLabel} version={state.document.version} dirty={state.dirty} saving={state.status === "saving"} onInvalidChange={setWorkInvalid} onPanelOpenChange={setClientPanelOpen} onPhotoBusy={(key, busy) => setPhotoBusy(previous => { const next = new Set(previous); if (busy) next.add(key); else next.delete(key); return next; })} onPhotoChange={(key, value) => { const current = session.draft; session.change(key === "cover" ? { ...current, cover_photo_id: value } : { ...current, days: current.days.map(day => day.id === key ? { ...day, photo_id: value } : day) }); }} /></>}
       <details hidden={section !== "client"} className="my-4"><summary>Обзорная карта путешествия</summary><TravelMaps id={document.id} dirty={state.dirty || formDirty || state.status === "saving"} version={state.document.version} onDirtyChange={setMapDirty} /></details>
       {section === "budget" && <><Budget trip={trip} calculation={calculation} version={document.version} provisional={state.dirty || state.status === "saving"} onChange={change} onRates={() => openDialog("rates")} onOpenItem={openItem} onEditCost={item => { if (canOpenForm()) setQuickCost(item); }} />{estimate.error && state.dirty && <p role="alert" className="finance-warning">{estimate.error}</p>}{expensePanel}</>}
     </div>

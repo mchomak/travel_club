@@ -1,11 +1,27 @@
 "use client";
 
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type ComponentProps, type FormEvent } from "react";
 import { BookOpen, CheckSquare, ContactRound, NotebookPen, Plus, Trash2 } from "lucide-react";
 import type { TripContact, TripInput, TripNote, TripTask } from "@/lib/contracts";
 import styles from "./work-view.module.css";
 
 type Removed = { kind: "notes"; value: TripNote; index: number } | { kind: "tasks"; value: TripTask; index: number } | { kind: "contacts"; value: TripContact; index: number };
+
+function NoteField(props: ComponentProps<"textarea">) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const field = ref.current;
+    if (!field) return;
+    const resize = () => { field.style.height = "auto"; field.style.height = `${field.scrollHeight + 2}px`; };
+    resize();
+    if (typeof ResizeObserver === "undefined") { window.addEventListener("resize", resize); return () => window.removeEventListener("resize", resize); }
+    let width = field.clientWidth;
+    const observer = new ResizeObserver(() => { if (field.clientWidth !== width) { width = field.clientWidth; resize(); } });
+    observer.observe(field);
+    return () => observer.disconnect();
+  }, [props.value]);
+  return <textarea {...props} ref={ref} rows={3} />;
+}
 
 function RequiredText({ value, onChange, onInvalid, label, maxLength, multiline = false }: {
   value: string; onChange: (value: string) => void; onInvalid: (invalid: boolean) => void; label: string; maxLength: number; multiline?: boolean;
@@ -19,7 +35,7 @@ function RequiredText({ value, onChange, onInvalid, label, maxLength, multiline 
       else { setEmptyDraft(null); onInvalid(false); onChange(next); }
     },
   };
-  return <>{multiline ? <textarea rows={10} {...props} /> : <input {...props} />}{emptyDraft !== null && <small role="alert">Поле обязательно. Введите текст или удалите запись; последнее сохранённое значение сохранено в черновике.</small>}</>;
+  return <>{multiline ? <NoteField {...props} /> : <input {...props} />}{emptyDraft !== null && <small role="alert">Поле обязательно. Введите текст или удалите запись; последнее сохранённое значение сохранено в черновике.</small>}</>;
 }
 
 export function WorkView({ trip, onChange, onTrip, onDay, onItem, onInvalidChange }: {
@@ -104,13 +120,13 @@ export function WorkView({ trip, onChange, onTrip, onDay, onItem, onInvalidChang
     <section className={styles.panel} aria-labelledby="work-owner-notes-heading">
       <h3 id="work-owner-notes-heading">Внутренние заметки поездки, дней и событий</h3>
       <div className={styles.card}><div className={styles.owner}><button type="button" onClick={onTrip}><strong>Поездка</strong></button></div>
-        <textarea rows={10} aria-label="Внутренняя заметка поездки" value={trip.internal_note} maxLength={8000} onChange={e => onChange({ ...trip, internal_note: e.target.value })} /></div>
+        <NoteField aria-label="Внутренняя заметка поездки" value={trip.internal_note} maxLength={8000} onChange={e => onChange({ ...trip, internal_note: e.target.value })} /></div>
       {trip.days.filter(day => day.internal_note || focusedOwner === `day:${day.id}`).map(day => <div className={styles.card} key={day.id}>
         <div className={styles.owner}><button type="button" onClick={() => onDay(day.id)}><strong>День · {day.title || day.date}</strong></button></div>
-        <textarea rows={10} aria-label={`Внутренняя заметка дня ${day.title || day.date}`} value={day.internal_note} onFocus={() => setFocusedOwner(`day:${day.id}`)} onBlur={() => setFocusedOwner(null)} maxLength={8000} onChange={e => onChange({ ...trip, days: trip.days.map(row => row.id === day.id ? { ...row, internal_note: e.target.value } : row) })} /></div>)}
+        <NoteField aria-label={`Внутренняя заметка дня ${day.title || day.date}`} value={day.internal_note} onFocus={() => setFocusedOwner(`day:${day.id}`)} onBlur={() => setFocusedOwner(null)} maxLength={8000} onChange={e => onChange({ ...trip, days: trip.days.map(row => row.id === day.id ? { ...row, internal_note: e.target.value } : row) })} /></div>)}
       {trip.items.filter(item => item.internal_note || focusedOwner === `item:${item.id}`).map(item => <div className={styles.card} key={item.id}>
         <div className={styles.owner}><button type="button" onClick={() => onItem(item.id)}><strong>Событие · {item.title}</strong></button></div>
-        <textarea rows={10} aria-label={`Внутренняя заметка события ${item.title}`} value={item.internal_note} onFocus={() => setFocusedOwner(`item:${item.id}`)} onBlur={() => setFocusedOwner(null)} maxLength={8000} onChange={e => onChange({ ...trip, items: trip.items.map(row => row.id === item.id ? { ...row, internal_note: e.target.value } : row) })} /></div>)}
+        <NoteField aria-label={`Внутренняя заметка события ${item.title}`} value={item.internal_note} onFocus={() => setFocusedOwner(`item:${item.id}`)} onBlur={() => setFocusedOwner(null)} maxLength={8000} onChange={e => onChange({ ...trip, items: trip.items.map(row => row.id === item.id ? { ...row, internal_note: e.target.value } : row) })} /></div>)}
     </section>
   </section>;
 }

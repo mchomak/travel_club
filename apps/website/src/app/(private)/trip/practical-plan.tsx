@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { BedDouble, Bus, Camera, Car, ChevronDown, CircleHelp, ExternalLink, FileText, Footprints, Hotel, Info, Landmark, List, MapPin, Plane, RotateCcw, Shield, Ship, Sparkles, Sun, TrainFront, Trees, Utensils, type LucideIcon } from "lucide-react";
+import { BedDouble, Bus, Camera, Car, ChevronDown, CircleHelp, ExternalLink, FileText, Footprints, Hotel, Info, Landmark, List, MapPin, Pencil, Plane, RotateCcw, Shield, Ship, Sparkles, Sun, TrainFront, Trees, Utensils, type LucideIcon } from "lucide-react";
 import { changesUtcOffset, date, localTime, schedule, type PublicDay, type PublicItem, type PublicItinerary, type PublicPlace } from "./trip-itinerary";
 import { clientColor } from "./client-style";
 import s from "./trip.module.css";
@@ -41,7 +41,7 @@ function EventIcon({ item }: { item: PublicItem }) {
   }
   if (item.client_icon && Object.hasOwn(clientIcons, item.client_icon)) Icon = clientIcons[item.client_icon];
   const color = clientColor(item.client_icon_color);
-  return <span className={s.eventIcon} data-category={category} style={color ? { backgroundColor: color.paper, color: color.ink } : undefined}><Icon aria-hidden="true" /></span>;
+  return <span className={s.eventIcon} tabIndex={item.editor_id ? 0 : undefined} role={item.editor_id ? "button" : undefined} aria-label={item.editor_id ? `Изменить иконку: ${item.title}` : undefined} data-editor-field={item.editor_id ? "item-icon" : undefined} data-editor-id={item.editor_id} data-category={category} style={color ? { backgroundColor: color.paper, color: color.ink } : undefined}><Icon aria-hidden="true" /></span>;
 }
 
 const normalized = (value: string) => value.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
@@ -425,13 +425,14 @@ function Event({ item, day, numbers, places, selected = false, select }: { item:
     <div className={s.eventContent}>
       {compact && <div className={s.eventHeading}>
         <button type="button" className={s.compactTransfer} aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
-          <span className={s.compactLabel}><EventIcon item={item} /><span className={s.compactTitle}>{/^групповой трансфер(?=\s|$)/iu.test(item.title) && !expanded ? "Групповой трансфер" : item.title}</span></span>
+          <span className={s.compactLabel}><EventIcon item={item.editor_id ? { ...item, editor_id: undefined } : item} /><span className={s.compactTitle}>{/^групповой трансфер(?=\s|$)/iu.test(item.title) && !expanded ? "Групповой трансфер" : item.title}</span></span>
           <ChevronDown aria-hidden="true" />
         </button>
+        {item.editor_id && <><button type="button" className={s.editorAction} data-editor-field="item-title" data-editor-id={item.editor_id} aria-label={`Изменить название: ${item.title}`}><Pencil aria-hidden="true" /></button><button type="button" className={s.editorAction} data-editor-field="item-icon" data-editor-id={item.editor_id} aria-label={`Изменить иконку: ${item.title}`}><Camera aria-hidden="true" /></button></>}
         {mapLink}
       </div>}
       <div hidden={compact && !expanded} className={compact ? s.compactDetails : undefined}>
-      {!compact && <div className={s.eventHeading}><EventIcon item={item} /><h4>{select ? <button type="button" className={s.eventSelect} aria-label={`Выбрать событие: ${item.title}`} aria-pressed={selected} onClick={select}>{item.title}</button> : item.title}</h4>
+      {!compact && <div className={s.eventHeading}><EventIcon item={item} /><h4>{select ? <button type="button" className={s.eventSelect} aria-label={`Выбрать событие: ${item.title}`} aria-pressed={selected} onClick={select}>{item.title}</button> : item.title}</h4>{item.editor_id && <button type="button" className={s.editorAction} data-editor-field="item-title" data-editor-id={item.editor_id} aria-label={`Изменить название: ${item.title}`}><Pencil aria-hidden="true" /></button>}
       {movementInfo}<div className={s.eventNumbers}>{numbers.map(number => <span key={number}>{number}</span>)}</div>{mapLink}</div>}
       {compact && movementInfo}
       {item.type === "hotel" && (item.check_in || item.check_out) && <p>{schedule(item, day)}</p>}
@@ -440,9 +441,9 @@ function Event({ item, day, numbers, places, selected = false, select }: { item:
         <span className={s.flightArc} aria-hidden="true"><svg viewBox="0 0 160 36" fill="none" preserveAspectRatio="none"><path d="M3 31 Q80 -8 157 31" stroke="currentColor" strokeWidth="1.5" strokeDasharray="4 4" vectorEffect="non-scaling-stroke" /></svg><Plane /></span>
         <div><b>{item.arrival_city || "Прибытие"}</b>{item.end_date && reliableEndDate(item) && <span>{date(item.end_date)}</span>}{item.end_time && <span>{compactTime(item.end_time, showOffsets ? item.arrival_utc_offset_minutes : null)}</span>}</div>
       </div> : null}
-      {item.description?.trim() && <Description text={item.description} color={item.client_text_color} />}
-      {item.client_note?.trim() && <div className={s.important}><Info aria-hidden="true" /><div><strong>Важная информация</strong><p>{item.client_note}</p></div></div>}
-      {item.client_meeting_instructions?.trim() && <div className={s.important}><MapPin aria-hidden="true" /><div><strong>Инструкция встречи</strong><p>{item.client_meeting_instructions}</p></div></div>}
+      {item.editor_id ? <div role="button" tabIndex={0} className={!item.description?.trim() ? s.editorEmpty : undefined} data-editor-field="item-description" data-editor-id={item.editor_id}>{item.description?.trim() ? <Description text={item.description} color={item.client_text_color} /> : "+ Описание"}</div> : item.description?.trim() && <Description text={item.description} color={item.client_text_color} />}
+      {item.client_note?.trim() ? <div className={s.important} role={item.editor_id ? "button" : undefined} tabIndex={item.editor_id ? 0 : undefined} data-editor-field={item.editor_id ? "item-note" : undefined} data-editor-id={item.editor_id}><Info aria-hidden="true" /><div><strong>Важная информация</strong><p>{item.client_note}</p></div></div> : item.editor_id && <button type="button" className={s.editorEmpty} data-editor-field="item-note" data-editor-id={item.editor_id}>+ Важная информация</button>}
+      {item.client_meeting_instructions?.trim() ? <div className={s.important} role={item.editor_id ? "button" : undefined} tabIndex={item.editor_id ? 0 : undefined} data-editor-field={item.editor_id ? "item-meeting" : undefined} data-editor-id={item.editor_id}><MapPin aria-hidden="true" /><div><strong>Инструкция встречи</strong><p>{item.client_meeting_instructions}</p></div></div> : item.editor_id && <button type="button" className={s.editorEmpty} data-editor-field="item-meeting" data-editor-id={item.editor_id}>+ Инструкция встречи</button>}
       {item.stages && stageCount > 0 && <details className={s.stageDetails}><summary><List aria-hidden="true" /><span>Программа {item.type === "excursion" ? "экскурсии" : "события"} · {stageCount} {stageForm === "one" ? "этап" : stageForm === "few" ? "этапа" : "этапов"}</span><ChevronDown aria-hidden="true" /></summary><ol className={s.stages}>{item.stages.map((stage, index) => <li key={index}>
         {(stage.start_time || stage.end_time) && <p className={s.stageTime}>{[localTime(stage.start_time, null), localTime(stage.end_time, null)].filter(Boolean).join(" — ")}</p>}
         {stage.notes ? <details className={s.stageNote}><summary><strong>{stage.title}</strong><ChevronDown aria-hidden="true" /></summary><p>{stage.notes}</p></details> : <strong>{stage.title}</strong>}

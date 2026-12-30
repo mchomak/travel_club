@@ -26,12 +26,20 @@ button, a { transition: background-color 150ms ease-out, color 150ms ease-out, b
 button:disabled { cursor: not-allowed; }
 button svg, a svg { flex-shrink: 0; }
 select, textarea { width: 100%; border: 1px solid #aeb9af; border-radius: 8px; background: var(--color-paper); color: inherit; padding: 10px 13px; font: inherit; min-height: 48px; }
-textarea { resize: vertical; }
+textarea { resize: vertical; scrollbar-gutter: stable; }
 input, select, textarea { min-width: 0; }
 input::placeholder, textarea::placeholder { color: #667168; opacity: 1; }
 input[type=checkbox] { width: 18px; height: 18px; min-height: 18px; padding: 0; flex-shrink: 0; accent-color: var(--color-accent); }
 input[aria-invalid=true] { border-color: var(--danger); }
 .admin-main { padding: 32px; max-width: 1800px; margin-inline: auto; }
+html { scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: var(--constructor-accent-11) transparent; }
+* { scrollbar-width: thin; scrollbar-color: var(--constructor-accent-11) transparent; }
+*::-webkit-scrollbar { width: 8px; height: 8px; }
+*::-webkit-scrollbar-thumb { background: var(--constructor-accent-11); border-radius: 999px; }
+@media (min-width: 1200px) and (hover: hover) and (pointer: fine) and (forced-colors: none) {
+  html.constructor-overlay-scrollbar { scrollbar-width: none; scrollbar-gutter: auto; }
+  html.constructor-overlay-scrollbar::-webkit-scrollbar { display: none; }
+}
 .page-heading, .editor-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; margin-block: 10px 32px; }
 .page-heading h1, .editor-heading h1 { font-size: 2rem; line-height: 1.2; font-weight: 650; letter-spacing: -.02em; overflow-wrap: anywhere; }
 .page-heading p, .editor-heading p { color: var(--color-muted); margin-top: 10px; max-width: 65ch; }
@@ -64,7 +72,7 @@ input[aria-invalid=true] { border-color: var(--danger); }
 .item-estimate { display: flex; justify-content: space-between; gap: 12px; padding: 16px; margin-top: 16px; background: var(--soft-green); border-radius: 8px; font-size: .875rem; }
 .item-estimate strong { text-align: right; font-variant-numeric: tabular-nums; }
 .modal-overlay { position: fixed; inset: 0; z-index: var(--z-overlay); background: rgb(22 37 29 / .44); }
-.modal-content { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: var(--z-modal); width: min(720px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); overflow-y: auto; border-radius: 14px; background: var(--color-paper); box-shadow: 0 20px 70px rgb(10 25 16 / .2); }
+.modal-content { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: var(--z-modal); width: min(720px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); overflow-y: auto; scrollbar-gutter: stable; border-radius: 14px; background: var(--color-paper); box-shadow: 0 20px 70px rgb(10 25 16 / .2); }
 .modal-header { padding: 24px; display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; border-bottom: 1px solid var(--color-line); }
 .error-notice { display: flex; align-items: flex-start; gap: 12px; color: #812b25; background: #fff0ec; border: 1px solid #e9bbb1; border-radius: 8px; padding: 16px; margin-block: 16px; overflow-wrap: anywhere; }
 .error-notice > svg { flex-shrink: 0; margin-top: 2px; }
@@ -150,7 +158,7 @@ input[aria-invalid=true] { border-color: var(--danger); }
 .trip-calendar-navigation button { min-height: 44px; min-width: 96px; padding: 8px 12px; border-radius: 9px; border: 1px solid #547089; background: #24394d; color: #edf4f8; font-weight: 600; }
 .trip-calendar-navigation button:hover:not(:disabled) { background: #35536d; border-color: #91aec5; }
 .trip-calendar-navigation button:disabled { opacity: .45; }
-.trip-calendar-scroll { border: 1px solid #395064; border-radius: 10px; scrollbar-color: #65849c #142333; }
+.trip-calendar-scroll { border: 1px solid #395064; border-radius: 10px; scrollbar-color: #65849c #142333; scrollbar-gutter: stable; }
 .trip-calendar-header { position: sticky; top: 0; z-index: 5; }
 .trip-calendar-dates { background: #1c3144; }
 .trip-calendar-day-heading-row { display: flex; align-items: center; gap: 2px; padding: 2px; }
