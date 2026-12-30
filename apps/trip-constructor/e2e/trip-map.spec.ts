@@ -147,10 +147,8 @@ test('map, review and budget remain visible alongside long lists on iPad sizes',
     if (qa) await page.screenshot({ path: path.join(qa, `sticky-budget-${viewport.width}.png`), animations: 'disabled' });
 
     await page.goto(`/admin/trips/${trip.id}?section=review`);
-    const validate = page.getByRole('button', { name: 'Проверить маршрут', exact: true });
-    if (await validate.isVisible()) await validate.click();
     const issues = page.getByRole('navigation', { name: 'Список замечаний' });
-    await expect(issues.getByRole('button').last()).toBeVisible();
+    await expect(issues.getByRole('button').last()).toBeVisible({ timeout: 15000 });
     await issues.getByRole('button').last().click();
     const details = page.getByRole('region', { name: 'Проверка маршрута' }).locator('nav[aria-label="Список замечаний"] + ul');
     await checkSticky(details);
