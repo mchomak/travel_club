@@ -83,6 +83,7 @@ test("client editor previews draft changes and keeps publication separate", asyn
   await photoPanel.getByRole("button", { name: "Сохранить поле" }).click();
   await expect(frame.locator("#overview-day-2028-05-01").getByRole("button", { name: "Изменить фото дня" })).toBeVisible();
   await day.getByRole("button", { name: "Сохранить поле" }).click();
+  await expect(day).toBeHidden();
 
   await frame.getByRole("button", { name: "Изменить обложку" }).click();
   const cover = page.getByRole("group", { name: "Редактирование: Обложка" });

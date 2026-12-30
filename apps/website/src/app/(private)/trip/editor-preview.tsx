@@ -1,12 +1,16 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { TripItinerary, type PublicItinerary, type PublicItem } from "./trip-itinerary";
 
 export interface EditorIds { days: { id: string; items: string[] }[]; general_items: string[] }
 interface DraftItem { id: string; title: string; description: string; client_note: string; client_meeting_instructions: string | null; client_icon: string | null; client_icon_color: string | null; client_text_color: string | null }
 interface DraftDay { id: string; title: string; client_note: string; photo_id: string | null }
 export interface PreviewDraft { client_title: string; client_note: string; cover_photo_id: string | null; client_background: string | null; client_intro_color: string | null; days: DraftDay[]; items: DraftItem[] }
+
+const subscribe = () => () => {};
+const clientSnapshot = () => true;
+const serverSnapshot = () => false;
 
 function anchorRect(target: HTMLElement) {
   const trigger = target.getBoundingClientRect();
@@ -15,6 +19,7 @@ function anchorRect(target: HTMLElement) {
 }
 
 export function EditorPreview({ initial, ids: initialIds, tripId, photoBase, overviewMapSrc }: { initial: PublicItinerary; ids: EditorIds; tripId: string; photoBase: string; overviewMapSrc: string }) {
+  const ready = useSyncExternalStore(subscribe, clientSnapshot, serverSnapshot);
   const [projection, setProjection] = useState({ trip: initial, ids: initialIds });
   const [refreshError, setRefreshError] = useState(false);
   const [draft, setDraft] = useState<PreviewDraft | null>(null);
@@ -80,5 +85,5 @@ export function EditorPreview({ initial, ids: initialIds, tripId, photoBase, ove
     activeTarget.current = target;
     const rect = anchorRect(target);
     window.parent.postMessage({ type: "travel-club:edit-field", field: target.dataset.editorField, id: target.dataset.editorId, rect }, window.location.origin);
-  }}>{refreshError && <p role="status">Не удалось обновить предпросмотр. Сохраните изменения и повторите попытку.</p>}<TripItinerary trip={trip} photoBase={photoBase} overviewMapSrc={overviewMapSrc} editing /></div>;
+  }}>{refreshError && <p role="status">Не удалось обновить предпросмотр. Сохраните изменения и повторите попытку.</p>}<TripItinerary trip={trip} photoBase={photoBase} overviewMapSrc={overviewMapSrc} editing photoEditorReady={ready} /></div>;
 }

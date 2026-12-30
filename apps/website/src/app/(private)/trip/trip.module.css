@@ -184,6 +184,7 @@
   border-radius: 16px; background: transparent;
 }
 button.dayPhotoPlaceholder { cursor: pointer; border-style: dashed; }
+button.dayPhotoPlaceholder:disabled { cursor: wait; }
 button.dayPhotoPlaceholder:hover, button.dayPhotoPlaceholder:focus-visible { background: color-mix(in srgb, currentColor 5%, transparent); }
 .overviewDayHead { display: grid; gap: var(--tc-space-2); margin-bottom: var(--tc-space-5); }
 .overviewDayHead > b { color: var(--tc-red); font-size: var(--tc-size-h2); line-height: 1; font-variant-numeric: tabular-nums; }

@@ -166,13 +166,13 @@ export function ItineraryUnavailable() {
   </section>;
 }
 
-function DayChapter({ day, number, photoBase, mediaRevision }: { day: PublicDay; number: number; photoBase?: string; mediaRevision?: string | null }) {
+function DayChapter({ day, number, photoBase, mediaRevision, photoEditorReady }: { day: PublicDay; number: number; photoBase?: string; mediaRevision?: string | null; photoEditorReady: boolean }) {
   const photo = photoFor(day.photo_id, photoBase, mediaRevision);
   const title = day.title == null ? day.city?.trim() || day.place?.trim() || "Программа дня" : day.title.trim();
   return <section id={`overview-day-${day.date}`} className={s.day} aria-label={`День ${number}`}>
     <div className={s.chapterBody}>
       {photo ? <TripPhoto photo={photo} editorId={day.editor_id} /> : day.editor_id
-        ? <button type="button" className={`${s.dayPhoto} ${s.dayPhotoPlaceholder}`} data-editor-field="photo" data-editor-id={day.editor_id} aria-label={`Выбрать фото дня ${number}`} />
+        ? <button type="button" disabled={!photoEditorReady} className={`${s.dayPhoto} ${s.dayPhotoPlaceholder}`} data-editor-field="photo" data-editor-id={day.editor_id} aria-label={`Выбрать фото дня ${number}`} />
         : <div className={`${s.dayPhoto} ${s.dayPhotoPlaceholder}`} aria-hidden="true" />}
       <div className={s.chapterIntro}>
         <div className={s.overviewDayHead}>
@@ -195,7 +195,7 @@ function OverviewMap({ map, src, onError }: { map: NonNullable<PublicItinerary["
   </figure>;
 }
 
-export function TripItinerary({ trip, photoBase, overviewMapSrc, editing = false }: { trip: PublicItinerary; photoBase?: string; overviewMapSrc?: string; editing?: boolean }) {
+export function TripItinerary({ trip, photoBase, overviewMapSrc, editing = false, photoEditorReady = false }: { trip: PublicItinerary; photoBase?: string; overviewMapSrc?: string; editing?: boolean; photoEditorReady?: boolean }) {
   const [mode, setMode] = useState<"overview" | "practical">("overview");
   const [activeDay, setActiveDay] = useState<string | null>(null);
   const [compact, setCompact] = useState(false);
@@ -320,7 +320,7 @@ export function TripItinerary({ trip, photoBase, overviewMapSrc, editing = false
     </section>
     <section id="programme" className={s.programme}>
       <h2>Программа по дням</h2>
-      {trip.days.map((day, index) => <DayChapter key={day.date} day={day} number={index + 1} photoBase={photoBase} mediaRevision={trip.media_revision} />)}
+      {trip.days.map((day, index) => <DayChapter key={day.date} day={day} number={index + 1} photoBase={photoBase} mediaRevision={trip.media_revision} photoEditorReady={photoEditorReady} />)}
       {!trip.days.length && <p className={s.empty}>Программа по дням пока не заполнена.</p>}
       {trip.general_items.length > 0 && <section className={s.general}><h3>В течение поездки</h3><Items items={trip.general_items} /></section>}
     </section>
