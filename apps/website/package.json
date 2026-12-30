@@ -17,14 +17,14 @@
     "@emnapi/runtime": "1.11.3",
     "@emnapi/wasi-threads": "1.2.3",
     "lucide-react": "1.48.0",
-    "next": "16.3.6",
+    "next": "16.5.3",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-easy-crop": "6.2.4"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
-    "@next/eslint-plugin-next": "16.3.6",
+    "@next/eslint-plugin-next": "16.5.3",
     "@playwright/test": "1.63.0",
     "@tailwindcss/postcss": "4.3.3",
     "@testing-library/jest-dom": "7.0.1",
