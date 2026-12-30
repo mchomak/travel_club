@@ -13,11 +13,11 @@ test('linked item selection highlights numbered markers, calls back and keeps th
  await waitFor(()=>expect(container.querySelector('[title="Second"]')).toHaveAttribute('aria-pressed','true'));
  expect(container.querySelector('[title="First"]')).toHaveAttribute('aria-pressed','false');expect(fit).not.toHaveBeenCalled();
 });
-test('real map tiles carry origin/referrer attributes and labels never become HTML',async()=>{
+test('real map tiles send a referrer without opting into CORS and labels never become HTML',async()=>{
  const {container}=render(<MapCanvas mapsKey="browser-test" nodes={[{key:'a',label:'<img src=x onerror=alert(1)>',place:{name:'A',address:'',latitude:1,longitude:2,provider:'manual'}}]}/>);
  await waitFor(()=>expect(container.querySelector('img.leaflet-tile')).not.toBeNull());
  const tile=container.querySelector('img.leaflet-tile')!;
- expect(tile).toHaveAttribute('crossorigin','anonymous');
+ expect(tile).not.toHaveAttribute('crossorigin');
  expect(tile).toHaveAttribute('referrerpolicy','strict-origin-when-cross-origin');
  fireEvent.click(container.querySelector('.leaflet-marker-icon')!);
  expect(container.querySelector('.leaflet-popup-content')).toHaveTextContent('<img src=x onerror=alert(1)>');

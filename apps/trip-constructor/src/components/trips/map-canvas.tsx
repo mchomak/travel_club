@@ -50,9 +50,9 @@ export function MapCanvas({ mapsKey, nodes, geometries = [], onPick, selectedIte
       setError(null);
       const map = L.map(host.current, { scrollWheelZoom: false, zoomAnimation: false, fadeAnimation: false, markerZoomAnimation: false }).setView([20, 0], 2);
       map.attributionControl.setPrefix(false);
+      // Geoapify authorizes these images by referrer. CORS would also send an Origin header.
       const tiles = L.tileLayer(`https://maps.geoapify.com/v1/tile/osm-carto/{z}/{x}/{y}.png?apiKey=${encodeURIComponent(mapsKey)}`, {
         maxZoom: 20,
-        crossOrigin: "anonymous",
         referrerPolicy: "strict-origin-when-cross-origin",
         attribution: '<a href="https://www.geoapify.com/">Geoapify</a> | © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors | <a href="https://openmaptiles.org/">OpenMapTiles</a>',
       });

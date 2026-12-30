@@ -117,13 +117,13 @@ test("v2 map day selection stays in sync with the day view", async () => {
   const user = userEvent.setup();
   render(<TripProvider><TripEditor id={document.id} /></TripProvider>);
   const map = await screen.findByRole("region", { name: "Карта дня" });
-  await selectBrandOption(user, within(map).getByRole("combobox", { name: "День" }), days[1].id);
+  await user.selectOptions(within(map).getByRole("combobox", { name: "Дата маршрута" }), days[1].id);
   expect(new URLSearchParams(location.search).get("day")).toBe(days[1].id);
   await user.click(within(screen.getByRole("navigation", { name: "Разделы поездки" })).getByRole("button", { name: "День" }));
   expect(screen.getByRole("navigation", { name: "Дни поездки" }).querySelector('[aria-pressed="true"]')).toHaveTextContent("2");
 });
 
-test("v2 map section exposes the trip overview map controls", async () => {
+test("v2 client edition contains the trip overview map controls", async () => {
   const input = structuredClone(vectors.cases[0].input) as TripInput;
   const day = emptyDay("2026-10-01");
   input.days = [day]; input.start_date = day.date; input.end_date = day.date; input.items = [];
@@ -131,7 +131,11 @@ test("v2 map section exposes the trip overview map controls", async () => {
   vi.spyOn(tripApi, "get").mockResolvedValue(document);
   history.replaceState(null, "", `/admin/trips/${document.id}?section=map`);
   render(<TripProvider><TripEditor id={document.id} /></TripProvider>);
-  expect(await screen.findByText("Карты путешествия")).toBeVisible();
+  await screen.findByRole("region", { name: "Карта дня" });
+  expect(screen.getByText("Карты путешествия")).not.toBeVisible();
+  fireEvent.click(within(screen.getByRole("navigation", { name: "Разделы поездки" })).getByRole("button", { name: "Клиентская редакция" }));
+  fireEvent.click(screen.getByText("Обзорная карта путешествия"));
+  expect(screen.getByText("Карты путешествия")).toBeVisible();
 });
 
 test("v2 work records update the draft and navigate to their owner", async () => {
@@ -250,18 +254,19 @@ test("back keeps the map URL while stop selection is unsaved", async () => {
   const document = { ...input, id: "dirty-map-history", version: 1, created_at: "", updated_at: "", created_by: "user", calculation: calculateTrip(input) } as TripDocument;
   vi.spyOn(tripApi, "get").mockResolvedValue(document);
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ status: "missing", message: null, candidates: [{ source_key: "city", source_hash: "hash", label: "Paris" }], stops: [], generated_at: null, size_bytes: null })));
-  const current = `/admin/trips/${document.id}?section=map`;
+  const current = `/admin/trips/${document.id}?section=client`;
   history.replaceState(null, "", current);
   const user = userEvent.setup();
   render(<TripProvider><TripEditor id={document.id} /></TripProvider>);
-  await user.click(await screen.findByText("\u041a\u0430\u0440\u0442\u044b \u043f\u0443\u0442\u0435\u0448\u0435\u0441\u0442\u0432\u0438\u044f"));
+  await user.click(await screen.findByText("Обзорная карта путешествия"));
+  await user.click(screen.getByText("\u041a\u0430\u0440\u0442\u044b \u043f\u0443\u0442\u0435\u0448\u0435\u0441\u0442\u0432\u0438\u044f"));
   await user.click(await screen.findByRole("button", { name: "\u0414\u043e\u0431\u0430\u0432\u0438\u0442\u044c Paris" }));
   act(() => {
     history.replaceState(null, "", `/admin/trips/${document.id}?section=calendar`);
     window.dispatchEvent(new PopStateEvent("popstate"));
   });
   expect(location.pathname + location.search).toBe(current);
-  expect(screen.getByRole("navigation", { name: "\u0420\u0430\u0437\u0434\u0435\u043b\u044b \u043f\u043e\u0435\u0437\u0434\u043a\u0438" })).toHaveTextContent("\u041a\u0430\u0440\u0442\u0430");
+  expect(screen.getByText("Обзорная карта путешествия")).toBeVisible();
   expect(screen.getByRole("button", { name: "\u0421\u043e\u0445\u0440\u0430\u043d\u0438\u0442\u044c \u043e\u0441\u0442\u0430\u043d\u043e\u0432\u043a\u0438" })).toBeEnabled();
 });
 
@@ -422,10 +427,10 @@ test('day map changes date with its selection',async()=>{
  history.replaceState(null, "", "/admin/trips/map-trip?section=map");
  render(<TripProvider><TripEditor id="map-trip"/></TripProvider>);
  const map=await screen.findByRole('region',{name:'\u041a\u0430\u0440\u0442\u0430 \u0434\u043d\u044f'});
- const selector=within(map).getByRole('combobox', { name: '\u0414\u0435\u043d\u044c' });
- expect(nativeSelect(selector)).toHaveValue(input.days[0].id);
- await selectBrandOption(userEvent, selector, input.days[1].id);
- expect(nativeSelect(selector)).toHaveValue(input.days[1].id);
+ const selector=within(map).getByRole('combobox', { name: '\u0414\u0430\u0442\u0430 \u043c\u0430\u0440\u0448\u0440\u0443\u0442\u0430' });
+ expect(selector).toHaveValue(input.days[0].id);
+ await userEvent.selectOptions(selector, input.days[1].id);
+ expect(selector).toHaveValue(input.days[1].id);
  expect(new URLSearchParams(location.search).get('day')).toBe(input.days[1].id);
 });
 
@@ -489,7 +494,8 @@ test('map creation persists a calendar taxi and its pending price opens the stan
  vi.spyOn(mapsClient,'route').mockResolvedValue({status:'ok',distance_m:900,duration_s:540,geometry:null,approximate:false,message:null});
  history.replaceState(null, "", `/admin/trips/${document.id}?section=map`);
  const user=userEvent.setup();render(<TripProvider userId="test-user"><TripEditor id="map-save-trip"/></TripProvider>);
- const button=await screen.findByRole('button',{name:'Добавить трансфер в маршрут'});
+ await user.click(await screen.findByRole('button',{name:/Переезд.*Парк.*Кафе/}));
+ const button=await screen.findByRole('button',{name:'Добавить в маршрут'});
  await waitFor(()=>expect(button).toBeEnabled());await user.click(button);
  await waitFor(()=>expect(save).toHaveBeenCalled(), {timeout: 5000});
  expect(save.mock.calls.at(-1)![1].items.find(item=>item.auto_transfer)).toMatchObject({subtype:'taxi',start_time:'14:51',end_time:'15:00',price_pending:true,included:false});

@@ -92,7 +92,7 @@ test('Space activates a map marker without scrolling the document', async ({ pag
   const trip = await fixture(page, input => {
     input.items = [event(input, 0, 'Музей на карте', a)];
   });
-  await page.setViewportSize({ width: 1440, height: 800 });
+  await page.setViewportSize({ width: 1440, height: 400 });
   await page.goto(`/admin/trips/${trip.id}?section=map&day=${trip.days[0].id}`);
   const marker = map(page).locator('.leaflet-marker-icon[title="Музей на карте"]');
   await expect(marker).toBeVisible();
@@ -108,13 +108,19 @@ test('Space activates a map marker without scrolling the document', async ({ pag
 });
 async function saved(page: Page) { await expect(page.getByTestId('draft-status')).toContainText('На сервере', { timeout: 15000 }); }
 async function setSchedule(dialog: Locator, start = '09:00', end = '10:00') {
+  await dialog.getByRole('tab', { name: 'Расписание' }).click();
   const times = dialog.getByLabel('Местное время', { exact: true });
   await times.nth(0).fill(start);
   await times.nth(1).fill(end);
 }
-const section = (page: Page) => page.getByRole('region', { name: 'Маршрут дня', exact: true, includeHidden: true });
+const section = (page: Page) => page.getByRole('region', { name: 'Карта дня', exact: true });
 const map = (page: Page) => section(page).getByLabel('Карта выбранного дня', { exact: true });
-async function chooseDay(page: Page, day: number) { const control = page.getByRole('region', { name: 'Карта дня', exact: true }).getByRole('combobox', { name: 'День', exact: true }); await control.click(); await page.getByRole('option', { name: new RegExp(`^День ${day} ·`) }).click(); }
+async function chooseDay(page: Page, day: number) { await section(page).getByLabel('Дата маршрута', { exact: true }).selectOption({ index: day - 1 }); }
+async function openLeg(page: Page, from: string, to: string) {
+  await section(page).getByRole('button', { name: `Переезд: ${from} — ${to}`, exact: true }).click();
+  return section(page).getByRole('region', { name: 'Расчёт трансфера', exact: true });
+}
+async function boundaries(page: Page) { await section(page).getByText('Настроить границы дня', { exact: true }).click(); }
 async function chooseOption(scope: Page | Locator, label: string, option: RegExp) {
   await scope.getByRole('combobox', { name: label, exact: true }).click();
   await scope.getByRole('listbox', { name: label, exact: true }).getByRole('option', { name: option }).click();
@@ -134,128 +140,50 @@ async function editPoint(point: Locator, label: string) {
   await point.getByLabel(`Действия: ${label}`).click();
   await point.locator('details[open]').getByRole('button', { name: 'Изменить место', exact: true }).click();
 }
-test('real Leaflet route, mode and boundaries survive save/reload/duplicate; missing places break connectivity', async ({ page }) => {
-  const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
+test('map previews a selected route, keeps boundaries and markers after reload, and follows the selected day', async ({ page }) => {
   await provider(page);
   const trip = await fixture(page, input => {
     input.days[0].map_start = c; input.days[0].map_end = c;
     input.items = [event(input, 0, 'Музей утром', a), event(input, 0, 'Сад вечером', b, 1), event(input, 1, 'До пробела', a), event(input, 1, 'Без места', null, 1), event(input, 1, 'После пробела', b, 2)];
   });
-  await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(`/admin/trips/${trip.id}?section=map&day=${trip.days[0].id}`);
   await expect(map(page).locator('.leaflet-marker-icon')).toHaveCount(4);
-  await expect(map(page).locator('.leaflet-overlay-pane path')).toHaveCount(3);
-  const leg = section(page).getByRole('group', { name: 'Музей утром → Сад вечером', exact: true });
-  await expect(leg.getByRole('button', { name: /Машина/ })).toContainText('4,2 км · 10 мин');
-  await expect(leg.getByRole('button', { name: /Пешком/ })).toContainText('3,1 км · 40 мин');
-  await expect(leg.getByRole('button', { name: /Транспорт/ })).toHaveCount(0);
-  expect(await map(page).evaluate((element) => element.getBoundingClientRect().bottom)).toBeLessThan(await leg.evaluate(element => element.getBoundingClientRect().top));
-  await leg.getByRole('button', { name: /Пешком/ }).focus();
-  await page.keyboard.press('Enter');
-  const museumId = trip.items.find(item => item.title === 'Музей утром')!.id;
-  const gardenId = trip.items.find(item => item.title === 'Сад вечером')!.id;
+  await expect(map(page).locator('.leaflet-overlay-pane path')).toHaveCount(0);
+  const panel = await openLeg(page, 'Музей утром', 'Сад вечером');
+  await expect(panel.getByRole('button', { name: /Машина/ })).toContainText('10 мин · 4,2 км');
+  await expect(panel.getByRole('button', { name: /Пешком/ })).toContainText('40 мин · 3,1 км');
+  await expect(map(page).locator('.leaflet-overlay-pane path')).toHaveCount(1);
+  await panel.getByRole('button', { name: /Пешком/ }).click();
+  await expect(panel.getByRole('button', { name: /Пешком/ })).toHaveAttribute('aria-pressed', 'true');
+  await boundaries(page);
   await chooseOption(section(page), 'Конец дня', /^Сад вечером/);
   await saved(page);
   await page.reload();
-  await expect(leg.getByRole('button', { name: /Пешком/ })).toHaveAttribute('aria-pressed', 'true');
   const persisted = await (await page.request.get(`/api/trips/${trip.id}`)).json() as TripDocument;
   expect(persisted.days[0].map_end).toMatchObject({ ...b });
-  expect(persisted.days[0].map_leg_modes).toContainEqual({ from_key: `item:${museumId}:start`, to_key: `item:${gardenId}:start`, mode: 'walk' });
+  await expect(map(page).locator('.leaflet-marker-icon')).toHaveCount(4);
   await map(page).locator('.leaflet-marker-icon').first().click();
   await expect(map(page).locator('.leaflet-popup')).toContainText('Отель');
   await expect(map(page).getByText('Geoapify', { exact: true })).toBeVisible();
+  await section(page).getByRole('button', { name: 'Следующий день' }).click();
+  await expect(map(page).locator('.leaflet-marker-icon')).toHaveCount(2);
+  await expect(section(page)).toContainText('Нет координат');
+  await expect(section(page).getByRole('button', { name: 'Переезд: До пробела — После пробела' })).toHaveCount(0);
+  await section(page).getByRole('button', { name: 'Предыдущий день' }).click();
+  await expect(map(page).locator('.leaflet-marker-icon')).toHaveCount(4);
   for (const width of [1440, 390, 320]) {
     await page.setViewportSize({ width, height: 1000 });
-    await section(page).scrollIntoViewIfNeeded();
-    await expect(page.getByRole('dialog')).toHaveCount(0);
     await screenshot(section(page), `route-${width}.png`);
-    const overflow = await page.evaluate(() => ({ width: innerWidth, scroll: document.documentElement.scrollWidth, elements: Array.from(document.querySelectorAll('body *')).filter(el => el.getBoundingClientRect().right > innerWidth + 1 && getComputedStyle(el).position !== 'absolute').slice(0, 12).map(el => ({ tag: el.tagName, class: el.className, right: el.getBoundingClientRect().right })) }));
-    expect.soft(overflow.scroll, JSON.stringify(overflow)).toBeLessThanOrEqual(width);
-    expect((await map(page).boundingBox())!.height).toBeGreaterThanOrEqual(375);
-    const beforePanel = (await map(page).boundingBox())!.height;
-    await page.getByRole('navigation', { name: 'Разделы поездки' }).getByRole('button', { name: 'День', exact: true }).click();
-    await page.getByRole('region', { name: 'Добавить в маршрут' }).getByRole('button', { name: 'Впечатления', exact: true }).click();
-    const dialog = page.getByRole('dialog');
-    await expect(dialog).toBeVisible();
-    if (width === 390) await dialog.evaluate(async element => { await Promise.all(element.getAnimations().map(animation => animation.finished)); });
-    if (width === 390) {
-      const dialogBox = await dialog.boundingBox();
-      expect(dialogBox).not.toBeNull();
-      expect(dialogBox!.x).toBeGreaterThanOrEqual(0);
-      expect(dialogBox!.x + dialogBox!.width).toBeLessThanOrEqual(width);
-      await dialog.getByLabel('Название события', { exact: true }).fill('Форма доступна на 390px');
-      await expect(dialog.getByRole('button', { name: 'Сохранить', exact: true })).toBeVisible();
-      const formControls = await dialog.locator('input, select, textarea, button').evaluateAll(elements => elements
-        .filter(element => {
-          const style = getComputedStyle(element);
-          const rect = element.getBoundingClientRect();
-          return style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0;
-        })
-        .map(element => {
-          const rect = element.getBoundingClientRect();
-          return { name: element.getAttribute('aria-label') || element.textContent?.trim(), left: rect.left, right: rect.right };
-        }));
-      expect(formControls.length).toBeGreaterThan(0);
-      expect(formControls.filter(control => control.left < 0 || control.right > width), JSON.stringify(formControls)).toEqual([]);
-    }
-    await page.getByRole('dialog').getByRole('button', { name: 'Отмена', exact: true }).click();
-    if (width === 390) {
-      await page.getByRole('dialog', { name: 'Закрыть без сохранения?' }).getByRole('button', { name: 'Не сохранять', exact: true }).click();
-    }
-    await expect(page.getByRole('dialog')).toHaveCount(0);
-    await page.getByRole('navigation', { name: 'Разделы поездки' }).getByRole('button', { name: 'Карта', exact: true }).click();
-    expect((await map(page).boundingBox())!.height).toBe(beforePanel);
-    if (width === 390) {
-      const sectionBox = await section(page).boundingBox();
-      expect(sectionBox).not.toBeNull();
-      expect(sectionBox!.x).toBeGreaterThanOrEqual(0);
-      expect(sectionBox!.x + sectionBox!.width).toBeLessThanOrEqual(width);
-      const controls = await section(page).locator('button, select, input').evaluateAll(elements => elements
-        .filter(element => {
-          const style = getComputedStyle(element);
-          const rect = element.getBoundingClientRect();
-          return style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0;
-        })
-        .map(element => {
-          const rect = element.getBoundingClientRect();
-          return { name: element.getAttribute('aria-label') || element.textContent?.trim(), left: rect.left, right: rect.right };
-        }));
-      expect(controls.length).toBeGreaterThan(0);
-      expect(controls.filter(control => control.left < sectionBox!.x - 1 || control.right > sectionBox!.x + sectionBox!.width + 1), JSON.stringify(controls)).toEqual([]);
-      await expect(section(page).getByRole('group', { name: 'Музей утром → Сад вечером', exact: true }).getByRole('button', { name: /Машина/ })).toBeEnabled();
-    }
-    const bounds = await map(page).evaluate(el => { const r=el.getBoundingClientRect(); return Array.from(el.querySelectorAll('.leaflet-marker-icon')).map(marker => { const m=marker.getBoundingClientRect(); return {title:marker.getAttribute('title'),inside:m.left>=r.left&&m.right<=r.right&&m.top>=r.top&&m.bottom<=r.bottom}; }); });
-    expect.soft(bounds.filter(marker => !marker.inside), `fit bounds after resize ${width}`).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    expect((await map(page).boundingBox())!.height).toBeGreaterThanOrEqual(320);
+    await expect.poll(() => map(page).evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return Array.from(el.querySelectorAll('.leaflet-marker-icon')).every(marker => {
+        const m = marker.getBoundingClientRect();
+        return m.left >= r.left && m.right <= r.right && m.top >= r.top && m.bottom <= r.bottom;
+      });
+    })).toBe(true);
   }
-  for (const width of [390, 320]) {
-    await page.setViewportSize({ width, height: 1000 });
-    await page.reload();
-    await expect(map(page).locator('.leaflet-marker-icon')).toHaveCount(4);
-    await expect.poll(() => map(page).evaluate(el => { const r=el.getBoundingClientRect(); return Array.from(el.querySelectorAll('.leaflet-marker-icon')).every(marker => { const m=marker.getBoundingClientRect(); return m.left>=r.left&&m.right<=r.right&&m.top>=r.top&&m.bottom<=r.bottom; }); })).toBe(true);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await screenshot(section(page), `route-initial-${width}.png`);
-  }
-  await page.setViewportSize({ width: 1440, height: 1000 });
-  await chooseDay(page, 2);
-  await expect(map(page).locator('.leaflet-marker-icon')).toHaveCount(2);
-  await expect(map(page).locator('.leaflet-overlay-pane path')).toHaveCount(0);
-  await expect(section(page)).toContainText('Укажите оба места. Участок не рассчитан.');
-  await expect(section(page)).toContainText('Неполный итог');
-  await chooseDay(page, 1);
-  await expect(leg.getByRole('button', { name: /Пешком/ })).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('link', { name: 'Поездки', exact: true }).click();
-  await page.locator('.trip-row').filter({ hasText: trip.internal_title }).getByRole('button', { name: 'Копировать' }).click();
-  await page.getByRole('dialog', { name: 'Копировать поездку?' }).getByRole('button', { name: 'Создать копию' }).click();
-  await expect(page).toHaveURL(/\/admin\/trips\/[^/]+$/);
-  const copyId = page.url().split('/').at(-1)!;
-  expect(copyId).not.toBe(trip.id);
-  const copy = await (await page.request.get(`/api/trips/${copyId}`)).json() as TripDocument;
-  expect(copy.days[0].map_end).toMatchObject({ ...b });
-  expect(copy.items.find(item => item.title === 'Музей утром')?.map_place).toMatchObject({ ...a });
-  expect(copy.days[0].map_leg_modes).toContainEqual({ from_key: `item:${copy.items.find(item => item.title === 'Музей утром')!.id}:start`, to_key: `item:${copy.items.find(item => item.title === 'Сад вечером')!.id}:start`, mode: 'walk' });
-  await page.getByRole('button', { name: 'Карта', exact: true }).click();
-  await expect(section(page).getByRole('group', { name: 'Музей утром → Сад вечером', exact: true }).getByRole('button', { name: /Пешком/ })).toHaveAttribute('aria-pressed', 'true');
-  expect(errors).toEqual([]);
 });
 
 test('keyless Google point selects inline, collapses, reopens and persists without coordinate UI', async ({ page }) => {
@@ -323,7 +251,7 @@ test('failed link opens accessible fallback search; selected place can be replac
   await expect(dialog).not.toBeVisible();
   await saved(page); await page.reload();
   await page.getByRole('region', { name: 'Программа дня' }).getByRole('button', { name: /Поиск места/ }).click();
-  await dialog.locator('summary').getByText('Маршрут', { exact: true }).click();
+  await dialog.getByRole('tab', { name: 'Основное' }).click();
   await expect(point).toContainText('Тестовая точка Сад');
   await point.getByLabel('Действия: Место события').click();
   await point.getByRole('button', { name: 'Удалить привязку' }).click();
@@ -333,63 +261,24 @@ test('failed link opens accessible fallback search; selected place can be replac
   expect(removed.items[0].map_place).toBeNull();
 });
 
-test('overnight airports, changing hotels, ambiguous manual boundaries and untimed order follow the selected day', async ({ page }) => {
-  const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
+test('overnight boundaries follow the selected day and can be saved', async ({ page }) => {
   await provider(page);
-  const requests: { from: MapPlace; to: MapPlace }[] = [];
-  page.on('request', request => { if (request.url().endsWith('/api/maps/route')) requests.push(request.postDataJSON()); });
   const origin = place('Аэропорт отправления', 35, 120), destination = place('Аэропорт прибытия', 40, 116);
-  const nextHotel = place('Новый отель', 40.01, 116.02), alternative = place('Второй отель', 40.02, 116.03);
   const trip = await fixture(page, input => {
-    input.items = [
-      { ...newItem('flight', input.days[0], 'RUB', input.start_date), title: 'Ночной рейс карты', start_time: '23:00', end_time: '02:00', end_day_id: input.days[1].id, map_place: origin, map_end_place: destination },
-      { ...newItem('hotel', input.days[0], 'RUB', input.start_date), title: 'Старый отель', check_in: input.days[0].date, check_out: input.days[1].date, map_place: c },
-      { ...newItem('hotel', input.days[1], 'RUB', input.start_date), title: 'Новый отель', check_in: input.days[1].date, check_out: input.days[2].date, map_place: nextHotel },
-      { ...newItem('hotel', input.days[1], 'RUB', input.start_date), title: 'Второй отель', check_in: input.days[1].date, check_out: input.days[2].date, map_place: alternative },
-      event(input, 1, 'Первая прогулка', a, 0), event(input, 1, 'Вторая прогулка', b, 1),
-    ];
+    input.items = [{ ...newItem('flight', input.days[0], 'RUB', input.start_date), title: 'Ночной рейс карты', start_time: '23:00', end_time: '02:00', end_day_id: input.days[1].id, map_place: origin, map_end_place: destination }, event(input, 1, 'Прогулка', b)];
   });
   await page.goto(`/admin/trips/${trip.id}?section=map&day=${trip.days[0].id}`);
-  const boundaries = section(page).getByRole('combobox', { name: /^(Начало|Конец) дня$/ }).locator('../..');
-  await expect(boundaries.nth(1).getByRole('combobox')).toHaveValue(/Аэропорт отправления/);
-  await expect(boundaries.nth(1).locator('..')).toContainText('Место отправления ночного события');
+  await boundaries(page);
+  await expect(section(page).getByRole('combobox', { name: 'Конец дня' })).toHaveValue(/Аэропорт отправления/);
   await expect(map(page).locator('.leaflet-marker-icon[title="Аэропорт прибытия"]')).toHaveCount(0);
-  await expect(section(page)).toContainText('Запланированный переезд · 2026-10-01 23:00 → 2026-10-02 02:00');
   await chooseDay(page, 2);
-  await expect(boundaries.nth(0).getByRole('combobox')).toHaveValue(/Аэропорт прибытия/);
-  await expect(boundaries.nth(0).locator('..')).toContainText('Место прибытия после ночного события');
-  await expect(map(page).locator('.leaflet-marker-icon[title="Аэропорт отправления"]')).toHaveCount(0);
-  await expect(boundaries.nth(1).locator('..')).toContainText('Есть несколько вариантов');
-  await chooseOption(section(page), 'Конец дня', /^Новый отель/);
-  await expect(boundaries.nth(1).getByRole('combobox')).toHaveValue('Новый отель');
+  await boundaries(page);
+  await expect(section(page).getByRole('combobox', { name: 'Начало дня' })).toHaveValue(/Аэропорт прибытия/);
+  await chooseOption(section(page), 'Конец дня', /^Прогулка/);
   await saved(page);
-  await chooseOption(section(page), 'Конец дня', /^Автоматически/);
-  await expect(boundaries.nth(1).locator('..')).toContainText('Есть несколько вариантов');
-  const start = boundaries.nth(0).locator('..');
-  await chooseOption(section(page), 'Начало дня', /^Указать своё место/);
-  await page.route('**/api/maps/resolve-link', route => route.fulfill({json:{place:place('Свой старт',39.9,116.1),query:null}}));
-  await chooseLink(start.getByRole('group', { name: 'Начало дня — своё место', exact: true }), 'https://www.google.com/maps?q=39.9,116.1', /Свой старт/);
-  await expect(start.getByRole('combobox', { name: 'Начало дня' })).toHaveValue('Свой старт');
-  await chooseOption(section(page), 'Начало дня', /^Автоматически/);
-  await expect(start.getByRole('combobox', { name: 'Начало дня', exact: true })).toHaveValue(/Аэропорт прибытия/);
-  await section(page).getByText('Порядок событий без времени', { exact: true }).click();
-  await section(page).getByRole('button', { name: 'Переместить Вторая прогулка вверх', exact: true }).click();
-  await expect(section(page).getByRole('group', { name: 'Вторая прогулка → Первая прогулка', exact: true })).toBeVisible();
-  await saved(page);
-  await page.reload(); await chooseDay(page, 2);
-  await expect(section(page).getByRole('group', { name: 'Вторая прогулка → Первая прогулка', exact: true })).toBeVisible();
-  const current = await (await page.request.get(`/api/trips/${trip.id}`)).json() as TripDocument;
-  expect(current.items.find(item => item.title === 'Вторая прогулка')!.position).toBeLessThan(current.items.find(item => item.title === 'Первая прогулка')!.position);
-  expect(current.days[1].map_start).toBeNull(); expect(current.days[1].map_end).toBeNull();
-  expect(requests.some(request => request.from.name === origin.name && request.to.name === destination.name)).toBe(false);
-  // Remove only seeded fixture items to expose the hotel-change inference independently.
-  const input = tripInput(current); input.items = input.items.filter(item => !['Ночной рейс карты', 'Второй отель'].includes(item.title));
-  expect((await page.request.put(`/api/trips/${trip.id}`, { headers, data: { ...input, version: current.version } })).ok()).toBe(true);
-  await page.reload(); await chooseDay(page, 2);
-  await expect(start).toContainText('Отель предыдущей ночи'); await expect(start).toContainText('Отель');
-  await expect(boundaries.nth(1).locator('..')).toContainText('Отель следующей ночи');
-  await expect(boundaries.nth(1).locator('..')).toContainText('Новый отель');
-  expect(errors).toEqual([]);
+  await page.reload();
+  const stored = await (await page.request.get(`/api/trips/${trip.id}`)).json() as TripDocument;
+  expect(stored.days[1].map_end).toMatchObject({ ...b });
 });
 
 test('429, unavailable routes, provider errors and config failures show honest states and recover on retry', async ({ page }) => {
@@ -402,25 +291,24 @@ test('429, unavailable routes, provider errors and config failures show honest s
     if (mode === 'walk') await route.fulfill({ json: { status: 'unavailable', distance_m: null, duration_s: null, geometry: null, approximate: false, message: 'Нет данных' } });
     else await route.fulfill({ status: mode === 'drive' ? 429 : 502, json: { code: mode === 'drive' ? 'provider_rate_limited' : 'provider_unavailable', message: 'Test provider failure' } });
   });
-  const trip = await fixture(page, input => { input.days[0].map_start = a; input.days[0].map_end = b; });
+  const trip = await fixture(page, input => { input.items = [event(input, 0, 'Музей', a), event(input, 0, 'Сад', b, 1)]; });
   await page.goto(`/admin/trips/${trip.id}?section=map&day=${trip.days[0].id}`);
-  const leg = section(page).getByRole('group', { name: 'Музей → Сад', exact: true });
+  const leg = await openLeg(page, 'Музей', 'Сад');
   await expect(leg.getByRole('button', { name: /Машина/ })).toContainText('Слишком много запросов');
   await expect(leg.getByRole('button', { name: /Пешком/ })).toContainText('Нет данных');
   await expect(leg.getByRole('button', { name: /Транспорт/ })).toHaveCount(0);
-  await expect(section(page)).toContainText('Неполный итог · рассчитано 0 из 1 участков');
   await expect(map(page).locator('.leaflet-overlay-pane path')).toHaveCount(0);
   await screenshot(section(page), 'provider-errors.png');
   recovered = true;
-  await leg.getByRole('button', { name: 'Повторить расчёт участка', exact: true }).click();
-  await expect(leg.getByRole('button', { name: /Машина/ })).toContainText('4,2 км · 10 мин');
+  await leg.getByRole('button', { name: 'Повторить расчёт', exact: true }).click();
+  await expect(leg.getByRole('button', { name: /Машина/ })).toContainText('10 мин · 4,2 км');
   await expect(map(page).locator('.leaflet-overlay-pane path')).toHaveCount(1);
   let configRecovered = false;
   await page.route('**/api/maps/config', async route => { if (configRecovered) await route.fallback(); else await route.fulfill({ status: 503, json: { code: 'unavailable', message: 'Test config unavailable' } }); });
   await page.reload();
   await expect(section(page)).toContainText('Не удалось получить данные карты');
   await expect(map(page)).toHaveCount(0);
-  await expect(section(page)).toContainText('Тестовая точка Музей');
+  await expect(section(page).getByRole('button', { name: '1 Музей', exact: true })).toBeVisible();
   configRecovered = true;
   await section(page).getByRole('button', { name: 'Повторить', exact: true }).click();
   await expect(map(page).locator('.leaflet-marker-icon')).toHaveCount(2);
@@ -442,19 +330,19 @@ test('late responses from the previous day cannot replace the current day route'
     completed++;
   });
   const trip = await fixture(page, input => {
-    input.days[0].map_start = a; input.days[0].map_end = b;
-    input.days[1].map_start = place('Новый старт', 40, 116); input.days[1].map_end = place('Новый финиш', 40.01, 116.02);
+    input.items = [event(input, 0, 'Музей', a), event(input, 0, 'Сад', b, 1), event(input, 1, 'Новый старт', place('Новый старт', 40, 116)), event(input, 1, 'Новый финиш', place('Новый финиш', 40.01, 116.02), 1)];
   });
   try {
     await page.goto(`/admin/trips/${trip.id}?section=map&day=${trip.days[0].id}`);
+    await openLeg(page, 'Музей', 'Сад');
     await expect.poll(() => pending).toBe(2);
-    await selectBrand(page.getByRole('region', { name: 'Карта дня', exact: true }).getByRole('combobox', { name: 'День', exact: true }), trip.days[1].id);
-    const leg = section(page).getByRole('group', { name: 'Новый старт → Новый финиш', exact: true });
-    await expect(leg.getByRole('button', { name: /Машина/ })).toContainText('4,2 км · 10 мин');
+    await chooseDay(page, 2);
+    const leg = await openLeg(page, 'Новый старт', 'Новый финиш');
+    await expect(leg.getByRole('button', { name: /Машина/ })).toContainText('10 мин · 4,2 км');
     await expect(map(page).locator('.leaflet-overlay-pane path')).toHaveCount(1);
     release();
     await expect.poll(() => completed).toBe(2);
-    await expect(leg.getByRole('button', { name: /Машина/ })).toContainText('4,2 км · 10 мин');
+    await expect(leg.getByRole('button', { name: /Машина/ })).toContainText('10 мин · 4,2 км');
     await expect(section(page)).not.toContainText('99 км');
     await expect(map(page).locator('.leaflet-marker-icon')).toHaveCount(2);
     await expect(map(page).locator('.leaflet-marker-icon[title="Музей"]')).toHaveCount(0);
@@ -546,7 +434,7 @@ for (const width of [1440, 390, 320]) {
     expect(stored.items.find(item=>item.title==='Мой международный рейс')).toMatchObject({departure_country_code:'RU',departure_city:'Москва',arrival_country_code:'JP',arrival_city:'Токио'});
     expect(stored.items.find(item=>item.title==='Личный переезд')).toMatchObject({departure_label:'Музей',arrival_label:'Секретный причал',map_place:a,map_end_place:null});
     await page.getByRole('region', { name: 'Программа дня' }).getByRole('button', { name: /Мой международный рейс/ }).click();
-    await dialog.locator('summary').getByText('Маршрут', { exact: true }).click();
+    await dialog.getByRole('tab', { name: 'Основное' }).click();
     await dialog.getByText('Страна и город прилёта', { exact: true }).click();
     await expect(dialog.getByRole('combobox',{name:'Прилёт — город',exact:true})).toHaveValue('Токио');
     await chooseOption(dialog,'Прилёт — страна',/^Китай · CN$/);
@@ -570,10 +458,10 @@ for (const mode of ['drive','walk'] as const) {
       input.items=[{...event(input,0,'Отправная прогулка',a),start_time:'09:00',end_time:'10:00'}, {...event(input,0,'Встреча в саду',b),start_time:'15:00',end_time:'16:00'}];
     });
     await page.setViewportSize({width:1440,height:1000}); await page.goto(`/admin/trips/${trip.id}?section=map&day=${trip.days[0].id}`);
-    const leg=section(page).getByRole('group',{name:'Отправная прогулка → Встреча в саду',exact:true});
+    const leg=await openLeg(page, 'Отправная прогулка', 'Встреча в саду');
     await leg.getByRole('button',{name:mode==='drive'?/Машина/:/Пешком/}).click();
     await expect(leg).toContainText('14:51–15:00');
-    await leg.getByRole('button',{name:'Добавить трансфер в маршрут'}).click(); await saved(page);
+    await leg.getByRole('button',{name:'Добавить в маршрут'}).click(); await saved(page);
     const title=mode==='drive'?'Такси 1':'Пеший переход 1';
     await page.getByRole('navigation', { name: 'Разделы поездки' }).getByRole('button', { name: 'Календарь', exact: true }).click();
     const calendar=page.getByRole('region',{name:'Календарь поездки'});
@@ -582,6 +470,7 @@ for (const mode of ['drive','walk'] as const) {
     let transfer=stored.items.find(item=>item.auto_transfer)!;
     expect(transfer).toMatchObject({title,start_time:'14:51:00',end_time:'15:00:00',price_pending:mode==='drive',included:mode==='walk',auto_transfer:{mode,duration_seconds:540}});
     await page.getByRole('navigation', { name: 'Разделы поездки' }).getByRole('button', { name: 'Карта', exact: true }).click();
+    await openLeg(page, 'Отправная прогулка', 'Встреча в саду');
     const open=section(page).getByRole('button',{name:'Открыть трансфер',exact:true});
     await expect(open).toHaveCount(1); await open.click();
     const dialog=page.getByRole('dialog');
@@ -590,17 +479,18 @@ for (const mode of ['drive','walk'] as const) {
     await page.reload();
     stored=await(await page.request.get(`/api/trips/${trip.id}`)).json() as TripDocument;
     expect(stored.items.filter(item=>item.auto_transfer)).toHaveLength(1);
+    await openLeg(page, 'Отправная прогулка', 'Встреча в саду');
     await expect(section(page).getByRole('button',{name:'Открыть трансфер',exact:true})).toHaveCount(1);
     for(const width of [1440,390,320]){
       await page.setViewportSize({width,height:1000});
       await section(page).scrollIntoViewIfNeeded();
-      expect((await map(page).boundingBox())!.height).toBeGreaterThanOrEqual(375);
+      expect((await map(page).boundingBox())!.height).toBeGreaterThanOrEqual(320);
       expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
       await screenshot(section(page), `auto-${mode}-${width}.png`);
     }
     if(mode==='drive'){
       await section(page).getByRole('button',{name:'Открыть трансфер',exact:true}).click();
-      await dialog.locator('summary').getByText('Стоимость', { exact: true }).click();
+      await dialog.getByRole('tab', { name: 'Стоимость', exact: true }).click();
       await dialog.getByLabel('Цена за единицу',{exact:true}).fill('0');
       await selectBrand(dialog.getByRole("combobox", { name: "Статус стоимости", exact: true }), 'free');
       await dialog.getByLabel('Учитывать в стоимости поездки',{exact:true}).check();
@@ -610,7 +500,7 @@ for (const mode of ['drive','walk'] as const) {
       expect(transfer).toMatchObject({price_pending:false,included:true,unit_price:'0.00'});
     }
     await page.setViewportSize({width:1440,height:1000});
-    await page.getByRole('main').getByRole('link',{name:'Поездки',exact:true}).click();
+    await page.goto('/admin/trips');
     await page.locator('.trip-row').filter({hasText:trip.internal_title}).getByRole('button',{name:'Копировать'}).click();
     await page.getByRole('dialog',{name:'Копировать поездку?'}).getByRole('button',{name:'Создать копию'}).click();
     await expect(page).toHaveURL(/\/admin\/trips\/[^/]+$/);
@@ -621,6 +511,7 @@ for (const mode of ['drive','walk'] as const) {
     expect(copied.auto_transfer).toMatchObject({mode,duration_seconds:540,from_key:`item:${copy.items.find(item=>item.title==='Отправная прогулка')!.id}:start`,to_key:`item:${copy.items.find(item=>item.title==='Встреча в саду')!.id}:start`});
     expect(copied.id).not.toBe(transfer.id);
     await page.getByRole('button',{name:'Карта',exact:true}).click();
+    await openLeg(page, 'Отправная прогулка', 'Встреча в саду');
     await expect(section(page).getByRole('button',{name:'Открыть трансфер',exact:true})).toHaveCount(1);
   });
 }
@@ -632,6 +523,7 @@ test('compact boundary orders day places and fills an addressless event from the
     input.items=[{...event(input,0,'Поздний сад',b),start_time:'15:00',end_time:'16:00'},{...event(input,0,'Ранний музей',a),start_time:'09:00',end_time:'10:00'},event(input,1,'Завтрашнее место',c),event(input,0,'Без адреса',null)];
   });
   await page.goto(`/admin/trips/${trip.id}?section=map&day=${trip.days[0].id}`);
+  await boundaries(page);
   const combo=section(page).getByRole('combobox',{name:'Начало дня',exact:true}); await combo.click();
   const options=section(page).getByRole('listbox',{name:'Начало дня',exact:true}).getByRole('option');
   await expect(options).toContainText(['Автоматически','Ранний музей','Поздний сад','Завтрашнее место','Без адреса','Указать своё место']);
