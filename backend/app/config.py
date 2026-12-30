@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     login_limit_per_login: int = 5
     login_limit_per_ip: int = 20
     login_window_minutes: int = 15
+    trusted_gateway_ip: str = ""
     geoapify_api_key: SecretStr = SecretStr("")
     geoapify_maps_api_key: SecretStr = SecretStr("")
 

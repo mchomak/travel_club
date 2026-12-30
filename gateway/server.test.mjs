@@ -196,6 +196,48 @@ test("leads API ignores forwarding headers from untrusted direct clients", async
   assert.equal(received[0].headers["x-real-ip"], undefined);
 });
 
+test("gateway replaces reserved client address for auth and removes it elsewhere", async () => {
+  const { gatewayUrl, received } = await fixture();
+  for (const path of ["/api/auth/me", "/api/trips", "/api/leads", "/home", "/"]) {
+    await request(gatewayUrl, path, { headers: { "x-travel-client-ip": "198.51.100.44" } });
+  }
+  assert.equal(received[0].headers["x-travel-client-ip"], "127.0.0.1");
+  for (const entry of received.slice(1)) assert.equal(entry.headers["x-travel-client-ip"], undefined);
+});
+
+test("auth receives distinct canonical addresses from a trusted proxy", async () => {
+  const received = [];
+  const backend = http.createServer((req, res) => { received.push(req.headers); res.end("ok"); });
+  upstreams.push(backend);
+  const gateway = createGateway({ upstreams: { backend: await listen(backend) }, trustedProxyCidrs: "127.0.0.1/32" });
+  gateways.push(gateway);
+  const gatewayUrl = await listen(gateway);
+  for (const address of ["198.51.100.1", "198.51.100.2"]) {
+    await request(gatewayUrl, "/api/auth/me", { headers: { "x-forwarded-for": address } });
+  }
+  assert.deepEqual(received.map(headers => headers["x-travel-client-ip"]), ["198.51.100.1", "198.51.100.2"]);
+});
+
+test("trusted proxy uses the nearest untrusted address even with an earlier malformed entry", async () => {
+  const received = [];
+  const upstream = http.createServer((req, res) => { received.push(req.headers); res.end("ok"); });
+  upstreams.push(upstream);
+  const url = await listen(upstream);
+  const gateway = createGateway({
+    upstreams: { backend: url, "website-leads-api": url },
+    trustedProxyCidrs: "127.0.0.1/32, 172.16.0.0/12",
+  });
+  gateways.push(gateway);
+  const gatewayUrl = await listen(gateway);
+  for (const path of ["/api/auth/me", "/api/leads"]) {
+    await request(gatewayUrl, path, { headers: { "x-forwarded-for": "invalid, 198.51.100.7, 172.16.0.4" } });
+  }
+  await request(gatewayUrl, "/api/auth/me", { headers: { "x-forwarded-for": "198.51.100.7, invalid" } });
+  assert.equal(received[0]["x-travel-client-ip"], "198.51.100.7");
+  assert.equal(received[1]["x-forwarded-for"], "198.51.100.7");
+  assert.equal(received[2]["x-travel-client-ip"], "127.0.0.1");
+});
+
 test("leads API accepts a forwarding chain only from a configured proxy", async () => {
   const received = [];
   const backend = http.createServer((req, res) => {

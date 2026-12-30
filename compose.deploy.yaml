@@ -68,6 +68,7 @@ services:
       ALLOWED_ORIGIN: ${ALLOWED_ORIGIN:?Set the verified HTTPS origin in the server .env}
       RESEARCH_ORIGIN: ${RESEARCH_ORIGIN:-}
       COOKIE_SECURE: "true"
+      TRUSTED_GATEWAY_IP: 172.19.0.4
       GEOAPIFY_API_KEY: ${GEOAPIFY_API_KEY:-}
       GEOAPIFY_MAPS_API_KEY: ${GEOAPIFY_MAPS_API_KEY:-}
       WEBSITE_DATABASE_URL: ""

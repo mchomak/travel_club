@@ -100,7 +100,7 @@ function isTrustedProxy(blockList, address) {
   return blockList.check(normalized, isIP(normalized) === 4 ? "ipv4" : "ipv6");
 }
 
-function clientAddressForLeads(request, trustedProxies) {
+function clientAddress(request, trustedProxies) {
   const peerAddress = normalizeIpAddress(request.socket.remoteAddress);
   if (!peerAddress || !isTrustedProxy(trustedProxies, peerAddress)) return peerAddress;
 
@@ -108,10 +108,9 @@ function clientAddressForLeads(request, trustedProxies) {
   const forwardedChain = (Array.isArray(forwardedHeader) ? forwardedHeader.join(",") : forwardedHeader ?? "")
     .split(",")
     .map(normalizeIpAddress);
-  if (!forwardedChain.length || forwardedChain.some(address => !address)) return peerAddress;
-
   for (let index = forwardedChain.length - 1; index >= 0; index -= 1) {
     const address = forwardedChain[index];
+    if (!address) return peerAddress;
     if (!isTrustedProxy(trustedProxies, address)) return address;
   }
   return peerAddress;
@@ -188,9 +187,14 @@ export function createGateway({ upstreams = {}, trustedProxyCidrs = process.env.
     const target = targets[app];
     const transport = target.protocol === "https:" ? https : http;
     const headers = requestHeaders(request.headers);
+    delete headers["x-travel-client-ip"];
+    if (app === "backend" && matchesPath(new URL(path, "http://gateway.invalid").pathname, "/api/auth")) {
+      const address = clientAddress(request, trustedProxies);
+      if (address) headers["x-travel-client-ip"] = address;
+    }
     if (app === "website-leads-api") {
-      const clientAddress = clientAddressForLeads(request, trustedProxies);
-      if (clientAddress) headers["x-forwarded-for"] = clientAddress;
+      const address = clientAddress(request, trustedProxies);
+      if (address) headers["x-forwarded-for"] = address;
       else delete headers["x-forwarded-for"];
       delete headers["x-real-ip"];
     }

@@ -1,4 +1,5 @@
 import hashlib
+import ipaddress
 import secrets
 import unicodedata
 from datetime import UTC, datetime, timedelta
@@ -22,6 +23,17 @@ password_hasher = PasswordHasher()
 dummy_hash = password_hasher.hash(secrets.token_urlsafe(32))
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 Database = Annotated[Session, Depends(get_db)]
+
+
+def login_client_ip(request: Request) -> str:
+    peer = request.client.host if request.client else "unknown"
+    trusted = get_settings().trusted_gateway_ip
+    if trusted and peer == trusted:
+        try:
+            return str(ipaddress.ip_address(request.headers.get("X-Travel-Client-IP", "")))
+        except ValueError:
+            pass
+    return peer
 
 
 def normalize_login(login: str) -> str:
@@ -94,8 +106,11 @@ def login(payload: LoginInput, response: Response, request: Request, db: Databas
     normalized = normalize_login(payload.login)
     if not normalized or len(normalized) > 120:
         raise HTTPException(422, "Логин должен содержать от 1 до 120 символов после нормализации")
-    record_login_attempt(db, normalized, request.client.host if request.client else "unknown")
-    user = db.scalar(select(User).where(User.login == normalized))
+    record_login_attempt(db, normalized, login_client_ip(request))
+    user = db.scalar(
+        select(User).where(User.login == normalized).with_for_update()
+        .execution_options(populate_existing=True)
+    )
     try:
         password_hasher.verify(user.password_hash if user else dummy_hash, payload.password)
         valid = user is not None
@@ -138,16 +153,25 @@ def me(response: Response, user: Admin):
 
 @router.post("/password", status_code=204)
 def change_password(payload: PasswordChangeInput, request: Request, user: Admin, db: Database):
+    user = db.scalar(
+        select(User).where(User.id == user.id).with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    current_token = request.cookies.get(COOKIE_NAME)
+    if not user or not current_token or not db.scalar(
+        select(AdminSession.id).where(
+            AdminSession.user_id == user.id,
+            AdminSession.token_digest == token_digest(current_token),
+            AdminSession.expires_at > datetime.now(UTC),
+        )
+    ):
+        raise HTTPException(401, "Войдите, чтобы продолжить")
     try:
         valid = password_hasher.verify(user.password_hash, payload.current_password)
     except (VerificationError, InvalidHashError):
         valid = False
     if not valid:
         raise HTTPException(400, "Текущий пароль неверен")
-
-    current_token = request.cookies.get(COOKIE_NAME)
-    if not current_token:
-        raise HTTPException(401, "Войдите, чтобы продолжить")
 
     user.password_hash = password_hasher.hash(payload.new_password)
     db.execute(
