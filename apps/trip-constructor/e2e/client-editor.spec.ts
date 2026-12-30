@@ -72,13 +72,27 @@ test("client editor previews draft changes and keeps publication separate", asyn
   await day.getByRole("button", { name: "Сохранить поле" }).click();
   await expect(day).toBeHidden();
   const dayPhoto = frame.getByRole("button", { name: "Выбрать фото дня 1", exact: true });
-  await expect(dayPhoto).toBeVisible();
+  await expect(dayPhoto).toBeEnabled();
   await expect(dayPhoto).toHaveText("");
+  const desktopViewport = page.viewportSize()!;
+  await page.setViewportSize({ width: 820, height: 1180 });
+  const evenPhoto = frame.getByRole("button", { name: "Выбрать фото дня 2", exact: true });
+  const introOnLeft = frame.locator("#overview-day-2028-05-01 h3");
+  const introOnRight = frame.locator("#overview-day-2028-05-02 h3");
+  await expect.poll(async () => [
+    (await dayPhoto.boundingBox())!.x > (await introOnLeft.boundingBox())!.x,
+    (await evenPhoto.boundingBox())!.x < (await introOnRight.boundingBox())!.x,
+  ]).toEqual([true, true]);
+  await page.setViewportSize(desktopViewport);
+
+  const slotBefore = (await dayPhoto.boundingBox())!;
   await dayPhoto.click();
   const photoPanel = page.getByRole("group", { name: "Редактирование: Фото дня 1" });
   await expect(photoPanel.getByText("Выбрать из галереи")).toBeVisible();
   await photoPanel.getByRole("button", { name: "Отменить изменение поля" }).click();
   await expect(photoPanel).toBeHidden();
+  const slotAfter = (await dayPhoto.boundingBox())!;
+  expect([slotAfter.width, slotAfter.height]).toEqual([slotBefore.width, slotBefore.height]);
   await dayPhoto.click();
   await photoPanel.getByText("Выбрать из галереи").click();
   await photoPanel.getByRole("button", { name: "Ночная панорама Шанхая с реки" }).click();

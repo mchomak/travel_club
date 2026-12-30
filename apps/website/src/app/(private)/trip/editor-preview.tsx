@@ -25,7 +25,6 @@ export function EditorPreview({ initial, ids: initialIds, tripId, photoBase, ove
   const [draft, setDraft] = useState<PreviewDraft | null>(null);
   const activeTarget = useRef<HTMLElement | null>(null);
   useEffect(() => {
-    document.documentElement.classList.add("travel-club-editor-preview");
     let version: number | null = null;
     let request: AbortController | null = null;
     const receive = (event: MessageEvent) => {
@@ -55,7 +54,7 @@ export function EditorPreview({ initial, ids: initialIds, tripId, photoBase, ove
     window.addEventListener("scroll", reposition, true);
     window.addEventListener("resize", reposition);
     window.parent.postMessage({ type: "travel-club:preview-ready" }, window.location.origin);
-    return () => { document.documentElement.classList.remove("travel-club-editor-preview"); request?.abort(); window.removeEventListener("message", receive); window.removeEventListener("scroll", reposition, true); window.removeEventListener("resize", reposition); };
+    return () => { request?.abort(); window.removeEventListener("message", receive); window.removeEventListener("scroll", reposition, true); window.removeEventListener("resize", reposition); };
   }, [tripId]);
   const trip = useMemo(() => {
     const { trip: initial, ids } = projection;
@@ -76,7 +75,7 @@ export function EditorPreview({ initial, ids: initialIds, tripId, photoBase, ove
       general_items: initial.general_items.map((item, index) => updateItem(item, ids.general_items[index])),
     };
   }, [projection, draft]);
-  return <div onKeyDownCapture={event => {
+  return <div data-client-editor-preview onKeyDownCapture={event => {
     if ((event.key === "Enter" || event.key === " ") && event.target instanceof HTMLElement && event.target.getAttribute("role") === "button" && event.target.dataset.editorField) { event.preventDefault(); event.target.click(); }
   }} onClickCapture={event => {
     const target = (event.target as Element).closest<HTMLElement>("[data-editor-field]");

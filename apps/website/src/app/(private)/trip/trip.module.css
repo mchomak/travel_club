@@ -30,8 +30,8 @@
 .editorText { padding:0; border:0; background:transparent; color:inherit; font:inherit; letter-spacing:inherit; text-align:inherit; }
 .editorAction { display:inline-grid; place-items:center; flex:none; min-width:44px; min-height:44px; color:inherit; background:transparent; }
 .editorEmpty { display:inline-block; margin:2px 8px 2px 0; padding:2px 0; color:inherit; background:transparent; font-size:12px; text-decoration:underline; text-underline-offset:3px; }
-:global(html.travel-club-editor-preview) { scrollbar-gutter:stable; scrollbar-width:thin; scrollbar-color:#839a92 transparent; }
-:global(html.travel-club-editor-preview) * { scrollbar-width:thin; scrollbar-color:#839a92 transparent; }
+:global(html:has([data-client-editor-preview])) { scrollbar-gutter:stable; scrollbar-width:thin; scrollbar-color:#839a92 transparent; }
+:global([data-client-editor-preview]) * { scrollbar-width:thin; scrollbar-color:#839a92 transparent; }
 .itinerary [data-editor-field] { cursor:pointer; }
 .itinerary [data-editor-field]:focus-visible { outline:3px solid currentColor; outline-offset:4px; }
 .coverCopy {
@@ -305,6 +305,13 @@ button.dayPhotoPlaceholder:hover, button.dayPhotoPlaceholder:focus-visible { bac
 }
 @media (prefers-reduced-motion: reduce) {
   .stickyLogo, .planLabel, .planLabel span { transition: none; }
+}
+@media (min-width: 600px) and (max-width: 720px) {
+  /* The editor frame is narrower than the iPad viewport that contains it. */
+  :global([data-client-editor-preview]) .chapterBody {
+    display: grid;
+    gap: clamp(24px, 4vw, 40px);
+  }
 }
 @media print {
   :global(body):has(.itinerary) :global(header[data-design-section]),
