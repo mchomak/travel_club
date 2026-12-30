@@ -346,6 +346,8 @@ Travel Club — monorepo с тремя самостоятельными Next.js-
 
 У приложений отдельные зависимости, настройки, маршруты, ресурсы, компоненты и CSS. Website использует утверждённые централизованные Lato-токены; Constructor и Interviews сохраняют свои стили. Не импортируй между приложениями UI, шрифты, токены или глобальный CSS. Текущая карта границ и URL находится в `docs/architecture/REPOSITORY_ARCHITECTURE.md`; исходная таблица до миграции — `docs/architecture/REPOSITORY_INVENTORY.md` и является исторической.
 
+В Constructor обзорная статическая карта редактируется в блоке «Карты путешествия» компонента `apps/trip-constructor/src/components/trips/travel-maps.tsx`; backend маршруты находятся в `backend/app/static_map_routes.py`. Выбери и подтверди точки, расставь их по порядку и создай карту; карта дня и редактирование переездов находятся в `apps/trip-constructor/src/components/trips/workspace/map-view.tsx` и `map-transfer-panel.tsx`. `GEOAPIFY_ROUTING_API_KEY` необязателен: он используется только для серверного расчёта маршрутов, а при пустом значении используется `GEOAPIFY_API_KEY`.
+
 ### Запуск и общие проверки (PowerShell)
 
 Первый локальный запуск:
