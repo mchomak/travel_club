@@ -86,10 +86,8 @@ test("calendar pages follow available width without losing selection or touch ed
     fireEvent.pointerUp(day, { pointerId: 1, pointerType: "touch" });
     expect(screen.getByText(/Дни 1–4 из 8/)).toBeVisible();
     expect(screen.getByRole("button", { name: /Прогулка/ })).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Выбирать и переносить касанием" }));
     fireEvent.click(screen.getByRole("button", { name: "Следующие дни" }));
     expect(screen.getByText(/Дни 5–8 из 8/)).toBeVisible();
-    expect(screen.getByRole("button", { name: "Редактирование касанием включено" })).toHaveAttribute("aria-pressed", "true");
     expect(select).not.toHaveBeenCalled();
     setWidth(420);
     expect(screen.getByText(/Дни 5–6 из 8/)).toBeVisible();
@@ -168,6 +166,7 @@ test("mouse drag selects a quarter-hour range and a touch tap creates an hour", 
 });
 
 test("touch drag selects time only in the explicit selection mode", () => {
+  vi.useFakeTimers();
   const day = { id: "day-0", date: "2026-10-01" } as DayInput;
   const create = vi.fn();
   render(<TripCalendar days={[day]} items={[]} onOpenItem={vi.fn()} onCreateRange={create} />);
@@ -177,11 +176,11 @@ test("touch drag selects time only in the explicit selection mode", () => {
   fireEvent.pointerMove(cell, { pointerId: 5, pointerType: "touch", clientX: 100, clientY: 100 + 10 * 96 });
   fireEvent.pointerUp(cell, { pointerId: 5, pointerType: "touch", clientX: 100, clientY: 100 + 10 * 96 });
   expect(create).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Выбирать и переносить касанием" }));
   fireEvent.pointerDown(cell, { pointerId: 6, pointerType: "touch", button: 0, clientX: 100, clientY: 100 + 9 * 96 });
+  act(() => vi.advanceTimersByTime(400));
   fireEvent.pointerMove(cell, { pointerId: 6, pointerType: "touch", clientX: 100, clientY: 100 + 10 * 96 });
   fireEvent.pointerUp(cell, { pointerId: 6, pointerType: "touch", clientX: 100, clientY: 100 + 10 * 96 });
-  expect(create).toHaveBeenCalledWith("day-0", "09:00", "10:15");
+  expect(create).toHaveBeenCalledWith("day-0", "09:00", "10:15");  vi.useRealTimers();
 });
 
 test("dragging a timed event moves it across days, while click still opens it", () => {
@@ -203,6 +202,7 @@ test("dragging a timed event moves it across days, while click still opens it", 
 });
 
 test("ordinary touch on an event keeps scrolling available and drag requires selection mode", () => {
+  vi.useFakeTimers();
   const day = { id: "day-0", date: "2026-10-01" } as DayInput;
   const item = { id: "event", day_id: "day-0", end_day_id: null, type: "activity", title: "Прогулка", start_time: "09:00", end_time: "10:00" } as ItemInput;
   const move = vi.fn(), open = vi.fn();
@@ -216,12 +216,11 @@ test("ordinary touch on an event keeps scrolling available and drag requires sel
   expect(move).not.toHaveBeenCalled();
   fireEvent.click(button);
   expect(open).toHaveBeenCalledWith("event");
-  fireEvent.click(screen.getByRole("button", { name: "Выбирать и переносить касанием" }));
-  expect(button.style.touchAction).toBe("none");
   fireEvent.pointerDown(button, { pointerId: 11, pointerType: "touch", button: 0, clientX: 100, clientY: 100 + 9 * 96 });
+  act(() => vi.advanceTimersByTime(400));
   fireEvent.pointerMove(button, { pointerId: 11, pointerType: "touch", clientX: 100, clientY: 100 + 10 * 96 });
   fireEvent.pointerUp(button, { pointerId: 11, pointerType: "touch", clientX: 100, clientY: 100 + 10 * 96 });
-  expect(move).toHaveBeenCalledWith("event", "day-0", "10:00", "11:00", null);
+  expect(move).toHaveBeenCalledWith("event", "day-0", "10:00", "11:00", null);  vi.useRealTimers();
 });
 
 test("touch hold activates a move preview while early movement cancels the gesture", () => {
@@ -289,6 +288,7 @@ test("overnight move preview covers both occupied dates", () => {
 });
 
 test("touch drag moves a hotel band in selection mode, while ordinary touch scrolls", () => {
+  vi.useFakeTimers();
   const days = ["2026-10-01", "2026-10-02", "2026-10-03"].map((date, index) => ({ id: `day-${index}`, date })) as DayInput[];
   const hotel = { id: "hotel", day_id: "day-0", type: "hotel", title: "Отель", check_in: days[0].date, check_out: days[1].date } as ItemInput;
   const open = vi.fn(), move = vi.fn();
@@ -300,14 +300,14 @@ test("touch drag moves a hotel band in selection mode, while ordinary touch scro
   fireEvent.pointerMove(button, { pointerId: 4, pointerType: "touch", clientX: 350, clientY: 80 });
   fireEvent.pointerUp(button, { pointerId: 4, pointerType: "touch", clientX: 350, clientY: 80 });
   expect(move).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Выбирать и переносить касанием" }));
   fireEvent.pointerDown(button, { pointerId: 9, pointerType: "touch", button: 0, clientX: 100, clientY: 80 });
+  act(() => vi.advanceTimersByTime(400));
   fireEvent.pointerMove(button, { pointerId: 9, pointerType: "touch", clientX: 350, clientY: 80 });
   expect(screen.getByLabelText(/Новое положение отеля/)).toBeVisible();
   fireEvent.pointerUp(button, { pointerId: 9, pointerType: "touch", clientX: 350, clientY: 80 });
   fireEvent.click(button);
   expect(move).toHaveBeenCalledWith("hotel", "2026-10-02", "2026-10-03", "day-1");
-  expect(open).toHaveBeenCalledTimes(1);
+  expect(open).toHaveBeenCalledTimes(1);  vi.useRealTimers();
 });
 
 test("day heading totals unique visible event prices, including excluded and overnight items", () => {
@@ -666,6 +666,7 @@ test("workspace uses compact hour rows without changing the shared calendar refe
 
 
 test("compact workspace positions and snaps mouse and touch gestures to their actual times", () => {
+  vi.useFakeTimers();
   const days = ["2026-10-01", "2026-10-02"].map((date, index) => ({ id: `day-${index}`, date })) as DayInput[];
   const item = { id: "event", day_id: "day-0", end_day_id: null, type: "activity", title: "Прогулка", start_time: "09:00", end_time: "10:00" } as ItemInput;
   const create = vi.fn(), move = vi.fn();
@@ -678,10 +679,33 @@ test("compact workspace positions and snaps mouse and touch gestures to their ac
   fireEvent.pointerUp(card, { pointerId: 3, pointerType: "mouse", clientX: 350, clientY: 100 + 11 * 54 + 5 });
   expect(move).toHaveBeenCalledWith("event", "day-1", "11:00", "12:00", null);
   fireEvent.click(screen.getByLabelText("Настройки календаря"));
-  fireEvent.click(screen.getByRole("button", { name: "Выбирать и переносить касанием" }));
   const cell = document.querySelector<HTMLElement>(".trip-calendar-day")!;
   fireEvent.pointerDown(cell, { pointerId: 6, pointerType: "touch", button: 0, clientX: 100, clientY: 100 + 12 * 54 });
+  act(() => vi.advanceTimersByTime(400));
   fireEvent.pointerMove(cell, { pointerId: 6, pointerType: "touch", clientX: 100, clientY: 100 + 13 * 54 });
   fireEvent.pointerUp(cell, { pointerId: 6, pointerType: "touch", clientX: 100, clientY: 100 + 13 * 54 });
-  expect(create).toHaveBeenCalledWith("day-0", "12:00", "13:15");
+  expect(create).toHaveBeenCalledWith("day-0", "12:00", "13:15");  vi.useRealTimers();
+});
+
+
+test("workspace packs non-overlapping hotels and keeps overlaps in separate rows", () => {
+  const days = ["2026-10-01", "2026-10-02", "2026-10-03", "2026-10-04"].map(emptyDay);
+  const hotel = (title: string, start: number, end: number) => ({ ...newItem("hotel", days[start], "RUB", days[start].date), id: title, title, check_in: days[start].date, check_out: days[end].date });
+  const { container } = render(<TripCalendar days={days} items={[hotel("A", 0, 1), hotel("B", 1, 3), hotel("C", 0, 2)]} onOpenItem={vi.fn()} preferenceKey="packing-test" />);
+  const bars = Array.from(container.querySelectorAll<HTMLElement>(".trip-calendar-hotel-bar"));
+  expect(bars.find(bar => bar.textContent?.startsWith("A"))?.style.gridRow).toBe(bars.find(bar => bar.textContent?.startsWith("B"))?.style.gridRow);
+  expect(bars.find(bar => bar.textContent?.startsWith("C"))?.style.gridRow).not.toBe(bars.find(bar => bar.textContent?.startsWith("A"))?.style.gridRow);
+});
+
+
+test("date jump stays separate from selecting a day heading", () => {
+  const days = [emptyDay("2026-10-01"), emptyDay("2026-10-02")];
+  const select = vi.fn(), jump = vi.fn();
+  const { container } = render(<TripCalendar days={days} items={[]} onOpenItem={vi.fn()} onSelectDate={select} onJumpToDate={jump} preferenceKey="date-jump-test" />);
+  fireEvent.click(screen.getByLabelText("\u041d\u0430\u0441\u0442\u0440\u043e\u0439\u043a\u0438 \u043a\u0430\u043b\u0435\u043d\u0434\u0430\u0440\u044f"));
+  fireEvent.change(screen.getByLabelText("\u041f\u0435\u0440\u0435\u0439\u0442\u0438 \u043a \u0434\u0430\u0442\u0435"), { target: { value: days[1].date } });
+  expect(jump).toHaveBeenCalledWith(days[1].id);
+  expect(select).not.toHaveBeenCalled();
+  fireEvent.click(container.querySelector<HTMLButtonElement>(".trip-calendar-day-heading")!);
+  expect(select).toHaveBeenCalledWith(days[1].id);
 });

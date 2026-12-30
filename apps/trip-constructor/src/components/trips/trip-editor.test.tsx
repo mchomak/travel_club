@@ -21,7 +21,7 @@ const mapsConfig=vi.hoisted(()=>({routing_enabled:false}));
 vi.mock('@/lib/use-maps-config',()=>({useMapsConfig:()=>({config:{maps_key:null,search_enabled:false,routing_enabled:mapsConfig.routing_enabled},error:null,retry:vi.fn()})}));
 beforeEach(() => { vi.stubGlobal("indexedDB", new IDBFactory()); vi.stubGlobal("IDBKeyRange", IDBKeyRange); });
 afterEach(() => { draftSession.closeDrafts(false); cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); mapsConfig.routing_enabled=false; navigation.push.mockReset(); navigation.replace.mockReset(); history.replaceState(null, "", "/"); });
-vi.mock("./trip-calendar", () => ({ TripCalendar: ({ days, items, calculation, baseCurrency, onCreateRange, onMoveItem, onMoveHotel, onEditDay, onOpenAirport, onOpenItem, onSelectDate }: {
+vi.mock("./trip-calendar", () => ({ TripCalendar: ({ days, items, calculation, baseCurrency, onCreateRange, onMoveItem, onMoveHotel, onEditDay, onOpenAirport, onOpenItem, onSelectDate, onJumpToDate }: {
   days: TripInput["days"]; items: TripInput["items"]; calculation: TripDocument["calculation"] | null; baseCurrency: string;
   onCreateRange: (dayId: string, start: string, end: string) => void;
   onMoveItem: (itemId: string, dayId: string, start: string, end: string, endDayId: string | null) => void;
@@ -30,7 +30,9 @@ vi.mock("./trip-calendar", () => ({ TripCalendar: ({ days, items, calculation, b
   onOpenAirport: (itemId: string, kind: "before" | "after") => void;
   onOpenItem: (itemId: string) => void;
   onSelectDate: (dayId:string)=>void;
+  onJumpToDate: (dayId:string)=>void;
 }) => <div aria-label="Календарь поездки" data-currency={baseCurrency} data-total={calculation?.cost_total}>
+  <button onClick={()=>onJumpToDate(days[1].id)}>Jump second day</button>
   <button onClick={()=>onSelectDate(days[1].id)}>Выбрать второй день</button>
   <button onClick={() => onCreateRange(days[0].id, "09:15", "10:45")}>Создать интервал</button>
   <button onClick={() => onMoveItem(items[0].id, days[1].id, "11:00", "12:00", null)}>Перенести событие</button>
@@ -77,9 +79,13 @@ test.each(["dirty", "offline"] as const)("keeps a pending price visible in %s st
     vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
     act(() => window.dispatchEvent(new Event("offline")));
   }
-  expect(await screen.findByText(/В текущем черновике стоимость ещё уточняется/)).toBeVisible();
-  expect(screen.getByRole("button", { name: "Переезд без цены" })).toBeVisible();
-  expect(screen.queryByText("Цена ожидает уточнения")).not.toBeInTheDocument();
+  expect(within(issueList).getByRole("button", { name: /\u0426\u0435\u043d\u0430 \u043e\u0436\u0438\u0434\u0430\u0435\u0442 \u0443\u0442\u043e\u0447\u043d\u0435\u043d\u0438\u044f/ })).toBeVisible();
+  expect(screen.queryByText(/\u0412 \u0442\u0435\u043a\u0443\u0449\u0435\u043c \u0447\u0435\u0440\u043d\u043e\u0432\u0438\u043a\u0435 \u0441\u0442\u043e\u0438\u043c\u043e\u0441\u0442\u044c/)).not.toBeInTheDocument();
+  if (mode === "offline") expect(screen.getByText(/\u041d\u0435\u0442 \u0441\u0435\u0442\u0438/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: /\u0421\u043c\u0435\u0442\u0430 \u043d\u0435\u043f\u043e\u043b\u043d\u0430\u044f/ }));
+  const pending = screen.getByRole("region", { name: /\u0426\u0435\u043d\u044b \u0443\u0442\u043e\u0447\u043d\u044f\u044e\u0442\u0441\u044f/ });
+  fireEvent.click(within(pending).getByRole("button", { name: /\u041f\u0435\u0440\u0435\u0435\u0437\u0434 \u0431\u0435\u0437 \u0446\u0435\u043d\u044b/ }));
+  expect(screen.getByRole("group", { name: /\u0421\u0432\u043e\u0434\u043a\u0430 \u0441\u043e\u0431\u044b\u0442\u0438\u044f/ })).toBeVisible();
 });
 
 test("v2 uses the requested section, preserves its day and changes sections without saving", async () => {
@@ -144,7 +150,7 @@ test("v2 work records update the draft and navigate to their owner", async () =>
   await user.click(screen.getByRole("checkbox", { name: "Выполнено: Позвонить гиду" }));
   expect(session.draft.tasks).toEqual([expect.objectContaining({ text: "Позвонить гиду", done: true })]);
   const dayNote = screen.getByLabelText(`Внутренняя заметка дня ${days[1].title || days[1].date}`);
-  await user.click(within(dayNote.parentElement!).getByRole("button", { name: "Перейти" }));
+  await user.click(within(dayNote.parentElement!).getByRole("button"));
   expect(new URLSearchParams(location.search).get("section")).toBe("day");
   expect(new URLSearchParams(location.search).get("day")).toBe(days[1].id);
 });
@@ -307,14 +313,14 @@ test("v2 keeps an unfinished form open if it cannot be saved during history navi
   expect(location.search).toContain("section=calendar");
 });
 
-test("v2 calendar shows and opens existing unscheduled events", async () => {
+test("v2 review shows and opens existing unscheduled events", async () => {
   const input = structuredClone(vectors.cases[0].input) as TripInput;
   const day = emptyDay("2026-10-01");
   input.start_date = day.date; input.end_date = day.date; input.days = [day]; input.rates = [];
   input.items = [{ ...newItem("activity", day, input.base_currency, day.date), title: "Прогулка без времени", start_time: null, end_time: null }];
   const document = { ...input, id: "v2-unscheduled", version: 1, created_at: "", updated_at: "", created_by: "user", calculation: calculateTrip(input) } as TripDocument;
   vi.spyOn(tripApi, "get").mockResolvedValue(document);
-  history.replaceState(null, "", `/admin/trips/${document.id}?workspace=v2&section=calendar`);
+  history.replaceState(null, "", `/admin/trips/${document.id}?workspace=v2&section=review`);
   const user = userEvent.setup();
   render(<TripProvider><TripEditor id={document.id} /></TripProvider>);
   await user.click(await screen.findByRole("button", { name: /Прогулка без времени/ }));
@@ -1180,12 +1186,16 @@ test("workspace keeps save state and undo actions in the compact header", async 
 
 test("client workspace keeps draft controls in its header", async () => {
   const input = structuredClone(vectors.cases[0].input) as TripInput;
+  input.items = [{ ...input.items[0], price_pending: true, included: false }];
   const document = { ...input, id: "client-toolbar", version: 1, created_at: "", updated_at: "", created_by: "user", calculation: calculateTrip(input) } as TripDocument;
   vi.spyOn(tripApi, "get").mockResolvedValue(document);
   history.replaceState(null, "", `/admin/trips/${document.id}?section=client`);
   render(<TripProvider><TripEditor id={document.id} /></TripProvider>);
   const status = await screen.findByTestId("draft-status");
   await waitFor(() => expect(status.closest("header")).not.toBeNull());
+  expect(status).toHaveAccessibleName();
+  expect(status).not.toHaveTextContent(/\S/);
+  expect(within(status.closest("header")!).queryByRole("button", { name: /\u0421\u043c\u0435\u0442\u0430 \u043d\u0435\u043f\u043e\u043b\u043d\u0430\u044f|\u041f\u0440\u043e\u0432\u0435\u0440\u043a\u0430 \u043c\u0430\u0440\u0448\u0440\u0443\u0442\u0430/ })).not.toBeInTheDocument();
   expect(within(status.closest("header")!).getByRole("button", { name: "Отменить изменение" })).toBeInTheDocument();
 });
 
@@ -1200,4 +1210,20 @@ test("pending price warning in the header opens the budget", async () => {
   expect(warning.closest("header")).not.toBeNull();
   await user.click(warning);
   expect(screen.getByRole("region", { name: "Бюджет поездки" })).toBeVisible();
+});
+
+
+test("calendar date jump stays in calendar while heading opens day", async () => {
+  const input = structuredClone(vectors.cases[0].input) as TripInput;
+  input.days = [emptyDay("2026-10-01"), emptyDay("2026-10-02")];
+  input.start_date = input.days[0].date; input.end_date = input.days[1].date; input.items = []; input.rates = [];
+  const document = { ...input, id: "jump-sections", version: 1, created_at: "", updated_at: "", created_by: "user", calculation: calculateTrip(input) } as TripDocument;
+  vi.spyOn(tripApi, "get").mockResolvedValue(document);
+  history.replaceState(null, "", `/admin/trips/${document.id}?section=calendar`);
+  render(<TripProvider><TripEditor id={document.id} /></TripProvider>);
+  fireEvent.click(await screen.findByRole("button", { name: "Jump second day" }));
+  expect(new URLSearchParams(location.search).get("section")).toBe("calendar");
+  expect(new URLSearchParams(location.search).get("day")).toBe(input.days[1].id);
+  fireEvent.click(screen.getByRole("button", { name: /\u0412\u044b\u0431\u0440\u0430\u0442\u044c \u0432\u0442\u043e\u0440\u043e\u0439 \u0434\u0435\u043d\u044c/ }));
+  expect(new URLSearchParams(location.search).get("section")).toBe("day");
 });

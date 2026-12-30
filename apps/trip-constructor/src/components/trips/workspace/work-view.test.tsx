@@ -40,8 +40,8 @@ test("owner notes edit source fields, retain focus when cleared, and navigate", 
   expect(changes.mock.lastCall?.[0].days[0].internal_note).toBe("Новая");
   fireEvent.change(screen.getByLabelText("Внутренняя заметка события Музей"), { target: { value: "Другая" } });
   expect(changes.mock.lastCall?.[0].items[0].internal_note).toBe("Другая");
-  fireEvent.click(screen.getAllByRole("button", { name: "Перейти" })[1]);
-  fireEvent.click(screen.getAllByRole("button", { name: "Перейти" })[2]);
+  fireEvent.click(screen.getByRole("button", { name: /\u0414\u0435\u043d\u044c/ }));
+  fireEvent.click(screen.getByRole("button", { name: /\u0421\u043e\u0431\u044b\u0442\u0438\u0435/ }));
   expect(onDay).toHaveBeenCalledWith(trip.days[0].id); expect(onItem).toHaveBeenCalledWith(trip.items[0].id);
 });
 

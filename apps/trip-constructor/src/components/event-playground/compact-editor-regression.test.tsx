@@ -76,7 +76,7 @@ test('hotel summaries and saved pricing warning reflect the stay', () => {
   expect(summary).toHaveTextContent('3 ноября, 15:00');
   expect(summary).toHaveTextContent('5 ноября, 11:00');
   const schedule = document.querySelector('[data-editor-section="schedule"]') as HTMLElement;
-  expect(within(schedule.querySelector('header')!).getByText(/5 ноября, 11:00/)).toBeInTheDocument();
+  expect(within(schedule.querySelector('summary')!).getByText(/5 ноября, 11:00/)).toBeInTheDocument();
   expect(screen.getByText(/В сохранённом расчёте указано 1 дней/)).toBeInTheDocument();
 });
 
@@ -99,7 +99,7 @@ test('validation navigation opens a nested compact stage and focuses its field',
   render(<ValidationIssueContext issue={issue} location={{ section: 'stages', stageId: stage.id, field: 'stages.0.title' }} stale={false}><ItemForm initial={item} trip={{ ...trip, items: [item] }} playgroundCompact onCancel={() => {}} onSubmit={() => {}} /></ValidationIssueContext>);
   const field = await screen.findByLabelText('Название этапа 1');
   await screen.findByText('Проверьте этап');
-  expect(field).toHaveFocus();
+  await vi.waitFor(() => expect(field).toHaveFocus());
   expect(field.closest('details')).toHaveAttribute('open');
   expect(field).toBeVisible();
 });
@@ -128,4 +128,58 @@ test('editing hotel dates and hours saves the stay and recalculates its nightly 
   await user.type(within(checkOut).getByLabelText('Местное время'), '10:30');
   await user.click(screen.getByRole('button', { name: 'Сохранить' }));
   expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ check_in: '2026-11-03', check_out: '2026-11-05', check_in_time: '16:30', check_out_time: '10:30', duration_days: 2 }), undefined);
+});
+
+test('summary stays editable when folded and route sections start collapsed after the first', async () => {
+  const user = userEvent.setup();
+  render(<ItemForm initial={base} trip={{ ...trip, items: [base] }} playgroundCompact onCancel={() => {}} onSubmit={() => {}} />);
+  const summary = screen.getByText('Сводка события', { selector: 'summary', exact: false }).closest('details')!;
+  expect(summary).toHaveAttribute('open');
+  expect(document.querySelector('[data-editor-section="route"]')).toHaveAttribute('open');
+  expect(document.querySelector('[data-editor-section="links"]')).not.toHaveAttribute('open');
+  await user.click(within(summary).getByText('Сводка события', { exact: false }));
+  expect(screen.getByLabelText('Название события')).toBeVisible();
+  expect(screen.queryByLabelText('Описание маршрута')).not.toBeInTheDocument();
+});
+
+test('initial issue focus reveals cost and focuses price', async () => {
+  render(<ItemForm initial={{ ...base, price_pending: true }} trip={trip} playgroundCompact initialFocusField="unit_price" onCancel={() => {}} onSubmit={() => {}} />);
+  const price = document.querySelector<HTMLInputElement>('[name="unit_price"]')!;
+  await vi.waitFor(() => expect(price).toHaveFocus());
+  expect(price).toBeVisible();
+});
+
+test('entering a pending price resolves the missing price on save', async () => {
+  const item = { ...base, price_pending: true, unit_price: '0', included: false };
+  const onSubmit = vi.fn();
+  render(<ItemForm initial={item} trip={{ ...trip, items: [item] }} playgroundCompact initialFocusField="unit_price" onCancel={() => {}} onSubmit={onSubmit} />);
+  const price = document.querySelector<HTMLInputElement>('[name="unit_price"]')!;
+  await vi.waitFor(() => expect(price).toHaveFocus());
+  await userEvent.type(price, '125');
+  await userEvent.click(screen.getByRole('button', { name: /Сохранить/ }));
+  expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ price_pending: false, unit_price: '125' }), undefined);
+});
+
+test('initial place issue opens the matching place editor and focuses its input', async () => {
+  const item = { ...base, map_place: null };
+  render(<ItemForm initial={item} trip={{ ...trip, items: [item] }} playgroundCompact initialFocusField="map_place" onCancel={() => {}} onSubmit={() => {}} />);
+  const point = document.querySelector('[data-point-side="start"]')!;
+  const input = point.querySelector<HTMLInputElement>('input[role="combobox"]')!;
+  await vi.waitFor(() => expect(input).toHaveFocus());
+  expect(input).toBeVisible();
+});
+
+test('requested title focus works outside editor sections', async () => {
+  render(<ItemForm initial={base} trip={{ ...trip, items: [base] }} playgroundCompact initialFocusField="title" onCancel={() => {}} onSubmit={() => {}} />);
+  const title = document.querySelector<HTMLInputElement>('[name="title"]')!;
+  await vi.waitFor(() => expect(title).toHaveFocus());
+});
+
+test('requested price focus survives panel autofocus', async () => {
+  const { Modal } = await import('@/components/trips/ui');
+  render(<Modal title="Editor" variant="panel" onClose={() => {}}><ItemForm initial={base} trip={{ ...trip, items: [base] }} playgroundCompact initialFocusField="unit_price" useDialogHeading onCancel={() => {}} onSubmit={() => {}} /></Modal>);
+  const price = document.querySelector<HTMLInputElement>('[name="unit_price"]')!;
+  await vi.waitFor(() => expect(price).toHaveFocus());
+  await new Promise(resolve => setTimeout(resolve, 250));
+  expect(price).toHaveFocus();
 });

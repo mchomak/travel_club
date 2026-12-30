@@ -94,15 +94,20 @@ test("client preview keeps the confirmed revision while a failed draft is retrie
   const document = fixture();
   history.replaceState(null, "", "/admin/trips/builder?section=budget");
   vi.spyOn(tripApi, "get").mockResolvedValue(document);
-  const save = vi.spyOn(tripApi, "save").mockRejectedValueOnce(new Error("save failed")).mockImplementation(async (_id, update) => ({ ...document, ...update, version: update.version + 1, calculation: calculateTrip(update) }) as TripDocument);
+  let rejectFirst!: (reason: Error) => void;
+  const save = vi.spyOn(tripApi, "save").mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectFirst = reject; })).mockImplementation(async (_id, update) => ({ ...document, ...update, version: update.version + 1, calculation: calculateTrip(update) }) as TripDocument);
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({}, { status: 404 })));
   const user = userEvent.setup();
   render(<TripProvider userId="preview-retry"><TripEditor id="builder" /></TripProvider>);
   fireEvent.change(await screen.findByLabelText("\u041d\u0430\u0446\u0435\u043d\u043a\u0430, %"), { target: { value: "17" } });
-  expect(await screen.findByText("save failed", {}, { timeout: 5000 })).toBeVisible();
+  await waitFor(() => expect(save).toHaveBeenCalledOnce(), { timeout: 5000 });
   await user.click(screen.getByRole("button", { name: "\u041a\u043b\u0438\u0435\u043d\u0442\u0441\u043a\u0430\u044f \u0440\u0435\u0434\u0430\u043a\u0446\u0438\u044f" }));
-  expect(screen.getByTitle("\u041f\u0440\u0435\u0434\u043f\u0440\u043e\u0441\u043c\u043e\u0442\u0440 \u043a\u043b\u0438\u0435\u043d\u0442\u0441\u043a\u043e\u0439 \u043f\u0440\u043e\u0433\u0440\u0430\u043c\u043c\u044b")).toHaveAttribute("src", expect.stringContaining("expected_version=1"));
-  expect(screen.getByText(/\u0414\u043e\u0436\u0434\u0438\u0442\u0435\u0441\u044c \u0441\u043e\u0445\u0440\u0430\u043d\u0435\u043d\u0438\u044f/)).toBeVisible();
+  rejectFirst(new Error("save failed"));
+  expect(await screen.findByText("save failed", {}, { timeout: 5000 })).toBeVisible();
+  const preview = screen.getByRole("link", { name: /Предпросмотр/ });
+  expect(preview).toHaveAttribute("href", expect.stringContaining("expected_version=1"));
+  expect(preview).toHaveAttribute("target", "_blank");
+  expect(preview).toHaveAttribute("title", "Откроется сохранённая версия");
   await user.click(within(screen.getByText("save failed").closest("[role=alert]")!).getByRole("button", { name: "\u041f\u043e\u0432\u0442\u043e\u0440\u0438\u0442\u044c" }));
   await waitFor(() => expect(save).toHaveBeenCalledTimes(2), { timeout: 5000 });
   expect(save.mock.calls[1][1]).toMatchObject({ pricing_percent: "17", version: 1 });
@@ -120,8 +125,10 @@ test("preview stays on the confirmed version until both edits are acknowledged",
   fireEvent.change(await screen.findByLabelText("\u041d\u0430\u0446\u0435\u043d\u043a\u0430, %"), { target: { value: "10" } });
   await waitFor(() => expect(save).toHaveBeenCalledOnce(), { timeout: 5000 });
   await user.click(screen.getByRole("button", { name: "\u041a\u043b\u0438\u0435\u043d\u0442\u0441\u043a\u0430\u044f \u0440\u0435\u0434\u0430\u043a\u0446\u0438\u044f" }));
-  expect(screen.getByTitle("\u041f\u0440\u0435\u0434\u043f\u0440\u043e\u0441\u043c\u043e\u0442\u0440 \u043a\u043b\u0438\u0435\u043d\u0442\u0441\u043a\u043e\u0439 \u043f\u0440\u043e\u0433\u0440\u0430\u043c\u043c\u044b")).toHaveAttribute("src", expect.stringContaining("expected_version=1"));
-  expect(screen.getByText(/\u0414\u043e\u0436\u0434\u0438\u0442\u0435\u0441\u044c \u0441\u043e\u0445\u0440\u0430\u043d\u0435\u043d\u0438\u044f/)).toBeVisible();
+  const preview = screen.getByRole("link", { name: /Предпросмотр/ });
+  expect(preview).toHaveAttribute("href", expect.stringContaining("expected_version=1"));
+  expect(preview).toHaveAttribute("target", "_blank");
+  expect(preview).toHaveAttribute("title", "Откроется сохранённая версия");
   await user.click(screen.getByRole("button", { name: /\u0412\u0435\u0440\u043d\u0443\u0442\u044c\u0441\u044f \u043a \u043c\u0430\u0440\u0448\u0440\u0443\u0442\u0443/ }));
   fireEvent.change(screen.getByLabelText("\u041d\u0430\u0446\u0435\u043d\u043a\u0430, %"), { target: { value: "20" } });
   const first = save.mock.calls[0][1];
@@ -132,6 +139,8 @@ test("preview stays on the confirmed version until both edits are acknowledged",
   const second = save.mock.calls[1][1];
   releases[1]({ ...document, ...second, version: 3, calculation: calculateTrip(second) } as TripDocument);
   await waitFor(() => expect(screen.getByTestId("draft-status")).toHaveTextContent("\u0421\u043e\u0445\u0440\u0430\u043d\u0435\u043d\u043e"));
+  await user.click(screen.getByRole("button", { name: "Клиентская редакция" }));
+  expect(screen.getByRole("link", { name: /Предпросмотр/ })).toHaveAttribute("href", expect.stringContaining("expected_version=3"));
 }, 15000);
 
 test("adding a trip expense retains the selected day when returning to the program", async () => {
@@ -153,8 +162,8 @@ test("lodging stays map-free, and day transport keeps local subtypes", async () 
   const user = userEvent.setup(); render(<TripProvider><TripEditor id="builder" /></TripProvider>);
   await user.click(await screen.findByRole("button", { name: "\u041f\u0440\u043e\u0436\u0438\u0432\u0430\u043d\u0438\u0435" }));
   const lodging = within(screen.getByRole("dialog"));
-  await user.click(lodging.getByText("Билеты и ссылки", { selector: "strong" }));
-  await user.click(lodging.getByText("Добавить ссылку", { selector: "summary" }));
+  const route = lodging.getByText("Маршрут", { selector: "strong" }).closest("[data-editor-section]")!;
+  await user.click(within(route as HTMLElement).getByText("Добавить ссылку", { selector: "summary" }));
   await user.click(lodging.getByRole("button", { name: "Добавить: Карта" }));
   expect(lodging.getByLabelText("Карта")).toBeVisible();
   expect(screen.queryByRole("region", { name: "Маршрут дня" })).not.toBeInTheDocument();

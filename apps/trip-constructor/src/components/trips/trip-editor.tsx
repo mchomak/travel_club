@@ -29,7 +29,7 @@ import { ClientView } from "./workspace/client-view";
 import { TripPreview } from "./preview";
 import { Budget, ConfirmedBudget, QuickCostForm } from "./workspace/budget";
 import { TripForm } from "./trip-form";
-import { ItemForm } from "./item-form";
+import { ItemForm, type EventFocusField } from "./item-form";
 import { DayForm, RatesForm } from "./editor-panels";
 import { TripCalendar } from "./trip-calendar";
 import { AirportBlockForm } from "./airport-block-form";
@@ -143,6 +143,8 @@ function Editor({ session }: { session: DraftSession }) {
     return () => { window.removeEventListener("online", update); window.removeEventListener("offline", update); };
   }, []);
   const [validationSelection, setValidationSelection] = useState<string[]>([]), [prompt, setPrompt] = useState(""), [promptNotice, setPromptNotice] = useState("");
+  const [shareOpen, setShareOpen] = useState(false);
+  const [focusField, setFocusField] = useState<EventFocusField | undefined>();
   const [activeIssue, setActiveIssue] = useState<ActiveIssue | null>(null);
   const formDirtyRef = useRef(false);
   const [formSlot, setFormSlot] = useState<{ id: string; recovered?: FormDraft }>(() => ({ id: crypto.randomUUID() }));
@@ -328,9 +330,9 @@ function Editor({ session }: { session: DraftSession }) {
     setDialog("day");
   }
   function nextPosition(targetDayId: string | null) { return Math.max(-1, ...trip.items.filter(item => item.day_id === targetDayId).map(item => item.position)) + 1; }
-  function openEditor(item: ItemInput, chooseType = false) {
+  function openEditor(item: ItemInput, chooseType = false, focus?: EventFocusField) {
     if (!canOpenForm()) return;
-    setSelectedItemId(item.id); setNavigationNotice(""); setRequireTypeChoice(chooseType); setEditing(item); setEditingType(item.type); setItemPanelOpen(true);
+    setFocusField(focus); setSelectedItemId(item.id); setNavigationNotice(""); setRequireTypeChoice(chooseType); setEditing(item); setEditingType(item.type); setItemPanelOpen(true);
   }
   function canCloseItemEditor(editor: "inline" | "panel") {
     if (!formDirtyRef.current) return true;
@@ -466,8 +468,10 @@ function Editor({ session }: { session: DraftSession }) {
       setSelected(targetDay);
     }
     if (item) {
-      setActiveIssue({ issue, surface: "item", location: itemIssueLocation(issue, item, scope === "items" ? fields : []) });
-      openEditor(item);
+      const location = itemIssueLocation(issue, item, scope === "items" ? fields : []);
+      setActiveIssue({ issue, surface: "item", location });
+      const focus = location.field === "exchange_rate" ? "currency" : !!location.field && location.field in item && location.field !== "stages" ? location.field as EventFocusField : undefined;
+      openEditor(item, false, focus);
     } else if (scope !== "items" && !issue.item_id && targetDayExists) {
       setActiveIssue({ issue, surface: "day", location: { field: scope === "days" ? fields[0] : undefined } });
       setDialog("day");
@@ -551,7 +555,8 @@ function Editor({ session }: { session: DraftSession }) {
           calculation={calculation}
           baseCurrency={trip.base_currency}
           selectedDayId={dayId}
-          onSelectDate={selectDay}
+          onSelectDate={editDay}
+          onJumpToDate={selectDay}
           onEditDay={editDay}
           onOpenItem={openItem}
           onOpenAirport={openAirport}
@@ -575,22 +580,23 @@ function Editor({ session }: { session: DraftSession }) {
     <header data-trip-workspace={section} className={styles.top}><Link href="/admin/trips" className={styles.back}><ArrowLeft size={18} aria-hidden /><Image src="/admin/travel-club.svg" width={68} height={32} alt="Travel Club" /><span>Поездки</span></Link><div className={styles.title}><button type="button" title={trip.internal_title} onClick={() => openDialog("settings")}>{trip.internal_title}</button><span title={direction || undefined}>{direction && `${direction} · `}{formatDate(trip.start_date)} — {formatDate(trip.end_date)} · {trip.participants} участников</span></div><div ref={setToolbarTarget} className={styles.toolbar} /><div className={styles.actions}><CommandMenu><button type="button" onClick={openReimport} disabled={state.access !== "verified" || formActive || state.dirty || state.status === "saving"}><FileJson size={17} aria-hidden />Импорт</button><button type="button" onClick={() => void exportValidationTrip()} disabled={validationBusy || formActive}><FileJson size={17} aria-hidden />Экспорт</button><button type="button" onClick={() => openDialog("settings")}><Settings2 size={17} aria-hidden />Настройки</button><button type="button" disabled={formActive || mapDirty || workInvalid || state.access !== "verified" || state.status !== "saved"} onClick={() => setHistoryOpen(true)}>История версий</button><button type="button" disabled={formActive} onClick={() => openDialog("dates")}>Даты поездки</button></CommandMenu></div></header>
     {section !== "client" && <nav className={styles.nav} aria-label="Разделы поездки">{workspaceSections.map(([id, label, Icon]) => <button key={id} type="button" aria-pressed={section === id} onClick={() => navigateWorkspace(id)}><Icon size={18} aria-hidden />{label}</button>)}</nav>}
     <DraftControls session={session} state={state} active={formSlot.id} blocked={formActive || mapDirty || workInvalid}
-      recover={recoverForm} apply={reimportApplied} historyOpen={historyOpen} onHistoryClose={() => setHistoryOpen(false)} saveLabel={saveLabel} toolbarTarget={section === "client" ? clientToolbar : toolbarTarget}>
-      {trip.items.some(item => item.price_pending) && <button type="button" className={styles.financeNotice} title="Стоимость некоторых переездов не указана. Добавьте цены в бюджете." onClick={() => navigateWorkspace("budget")}>Смета неполная</button>}
-      <button className="secondary-button" type="button" aria-expanded={validationOpen} onClick={() => setValidationOpen(!validationOpen)}>Проверка маршрута{validationStale ? " · устарела" : validation ? ` · ${validation.issues.filter(issue => !issue.ignored).length}` : ""}</button>
+      recover={recoverForm} apply={reimportApplied} historyOpen={historyOpen} onHistoryClose={() => setHistoryOpen(false)} saveLabel={saveLabel} compactStatus={section === "client"} toolbarTarget={section === "client" ? clientToolbar : toolbarTarget}>
+      {section !== "client" && trip.items.some(item => item.price_pending) && <button type="button" className={styles.financeNotice} title="Стоимость некоторых переездов не указана. Добавьте цены в бюджете." onClick={() => navigateWorkspace("budget")}>Смета неполная</button>}
+      {section !== "client" && <button className="secondary-button" type="button" aria-expanded={validationOpen} onClick={() => setValidationOpen(!validationOpen)}>Проверка маршрута{validationStale ? " · устарела" : validation ? ` · ${validation.issues.filter(issue => !issue.ignored).length}` : ""}</button>}
     </DraftControls>
     {state.document.unapplied_import_id && <p className="finance-warning" role="status">Часть исходных данных не применена. Смета неполная, публикация недоступна. <ImportSourceLink draftId={state.document.unapplied_import_id} /></p>}
     {navigationNotice && <p role="status" className="finance-warning">{navigationNotice}</p>}
     {section !== "review" && validationError && <p role="alert" className="finance-warning">{validationError}</p>}
-    {(validationOpen || section === "review") && <div className="my-4">
+    {section !== "client" && (validationOpen || section === "review") && <div className="my-4">
+      {section === "review" && eventsWithoutSchedule.length > 0 && unscheduledPanel}
       {section === "review" && !validation && !validationBusy && <button className="secondary-button" type="button" onClick={() => void checkValidation()}>Проверить маршрут</button>}
       {validationBusy && <p role="status">Проверяем сохранённый маршрут…</p>}
       {validationError && <p role="alert" className="finance-warning">{validationError}</p>}
       {validationStale && <p role="status" className="finance-warning">{validationNeedsRefresh ? "Результат устарел. Проверьте маршрут снова." : "Результат устарел: проверяется только сохранённая версия. Сохраните изменения и проверьте маршрут снова."}</p>}
       {!online && <p role="status">Нет сети. Маршрут не проверен сервером целиком.</p>}
       {(state.dirty || !online) && reviewTrip(trip).filter(issue => issue.code === "time_conflict").map(issue => <div key={`${issue.dayId}:${issue.itemIds.join(":")}`} role="status" className="finance-warning"><p>Локальная проверка: {issue.message}</p>{issue.itemIds.map(id => <button key={id} type="button" className="text-link" onClick={() => openItem(id)}>Открыть {trip.items.find(item => item.id === id)?.title || "событие"}</button>)}</div>)}
-      {(state.dirty || !online) && trip.items.some(item => item.price_pending) && <div role="status" className="finance-warning"><strong>В текущем черновике стоимость ещё уточняется:</strong><ul>{trip.items.filter(item => item.price_pending).map(item => <li key={item.id}><button type="button" className="text-link" onClick={() => openItem(item.id)}>{item.title || "Событие"}</button></li>)}</ul></div>}
-      {validation && <TripValidationPanel trip={trip} reviewLayout issues={(state.dirty || !online) ? validation.issues.filter(issue => issue.code !== "price_pending" || !trip.items.some(item => item.id === issue.item_id && item.price_pending)) : validation.issues} fixedIssues={validation.fixed_issues} checkedAt={validation.checked_at} checkedVersion={validation.version} selectedIds={validationSelection} stale={validationStale} importDraftId={state.document.unapplied_import_id}
+      {section !== "review" && (state.dirty || !online) && trip.items.some(item => item.price_pending) && <div role="status" className="finance-warning"><strong>В текущем черновике стоимость ещё уточняется:</strong><ul>{trip.items.filter(item => item.price_pending).map(item => <li key={item.id}><button type="button" className="text-link" onClick={() => openItem(item.id)}>{item.title || "Событие"}</button></li>)}</ul></div>}
+      {validation && <TripValidationPanel trip={trip} reviewLayout issues={section !== "review" && (state.dirty || !online) ? validation.issues.filter(issue => issue.code !== "price_pending" || !trip.items.some(item => item.id === issue.item_id && item.price_pending)) : validation.issues} fixedIssues={validation.fixed_issues} checkedAt={validation.checked_at} checkedVersion={validation.version} selectedIds={validationSelection} stale={validationStale} importDraftId={state.document.unapplied_import_id}
         onSelect={validationBusy ? undefined : setValidationSelection} onNavigate={validationBusy ? undefined : navigateIssue}
         onRevalidate={validationBusy ? undefined : () => { void checkValidation(); }}
         onGeneratePrompt={validationStale || validationBusy ? undefined : ids => { setPrompt(validationPrompt(state.document, validation.issues, ids)); setPromptNotice(""); }}
@@ -601,6 +607,7 @@ function Editor({ session }: { session: DraftSession }) {
         onRestoreDeferred={validationBusy ? undefined : issue => checkValidation({ mutate: () => tripApi.restoreDeferredIssue(document.id, issue.id, state.document.version) })} />}
       {prompt && <div className="my-4"><label htmlFor="validation-prompt">Промпт для исправления</label><textarea id="validation-prompt" className="w-full" rows={10} readOnly value={prompt} /><button type="button" className="secondary-button" disabled={validationStale || validationBusy} onClick={() => { void copyPrompt(); }}>Скопировать промпт</button>{promptNotice && <p role="status">{promptNotice}</p>}</div>}
     </div>}
+    {shareOpen && section === "client" && <Modal title={"\u0421\u0441\u044b\u043b\u043a\u0430 \u0434\u043b\u044f \u043a\u043b\u0438\u0435\u043d\u0442\u0430"} onClose={() => setShareOpen(false)}><TripPreview id={document.id} embedded revision={state.document.version} blocked={state.access !== "verified" || state.dirty || state.status !== "saved" || state.localStatus !== "saved" || photoBusy.size > 0 || formDirty || workInvalid} /></Modal>}
     {reimportOpen && <Modal title="Обновление маршрута" onClose={() => setReimportOpen(false)}><TripReimport key={document.id} tripId={document.id} currentVersion={state.document.version} onApplied={reimportApplied} /></Modal>}
     {error && state.status !== "conflict" && <ErrorNotice error={error} retry={error instanceof ApiError && [401, 403, 404].includes(error.status) ? undefined : () => {
       if (state.access === "checking") void session.recheckAccess();
@@ -611,18 +618,17 @@ function Editor({ session }: { session: DraftSession }) {
     {!parity && state.dirty && <ConfirmedBudget document={document} />}
     {datesChanged && error instanceof ApiError && error.status === 422 && <div className="mt-3 mb-6" role="status"><p className="text-muted mb-3">Новые даты ещё не сохранены. Исправьте условия элементов или верните диапазон {formatDate(state.document.start_date)} — {formatDate(state.document.end_date)}. Остальные изменения останутся в черновике.</p><button className="secondary-button" onClick={restoreDates}>Вернуть прежние даты</button></div>}
     <div className={styles.content}>
-      <div className={styles.calendarWorkspace} hidden={section !== "calendar"}>{renderCalendar()}{section === "calendar" && unscheduledPanel}</div>
+      <div className={styles.calendarWorkspace} hidden={section !== "calendar"}>{renderCalendar()}</div>
       {section === "day" && <nav className={styles.days} aria-label="Дни поездки">{days.map(value => <button key={value.id} type="button" aria-pressed={dayId === value.id} onClick={() => selectDay(value.id)}>{formatDate(value.date, true)}</button>)}</nav>}
       {section === "day" && <>{dayId && <DayView trip={trip} dayId={dayId} selectedItemId={selectedItemId} calculation={calculation}
-        onOpen={openItem} onDetails={() => openDialog("day")} onFreeTime={createFreeTime} onReorder={reorderDay} onAddEvent={() => add("other")} />}
+        onOpen={openItem} onClarify={(id, field) => { const item = trip.items.find(value => value.id === id); if (item) openEditor(item, false, field); }} onDetails={() => openDialog("day")} onFreeTime={createFreeTime} onReorder={reorderDay} onAddEvent={() => add("other")} />}
         <section className="add-item-section" aria-label="Добавить в маршрут"><h2>Добавить в маршрут</h2><div className="item-type-buttons">{eventCategories.map(({ type, label }) => <button key={type} onClick={() => add(type)}><Plus size={15} aria-hidden />{label}</button>)}</div></section></>}
       <div hidden={section !== "map"}><TravelMaps id={document.id} dirty={state.dirty || formDirty || state.status === "saving"} version={state.document.version} onDirtyChange={setMapDirty} /></div>
       {section === "map" && dayId && <MapView trip={trip} dayId={dayId} onDayChange={selectDay} onChange={change} onAddTransfer={applyTransfer} onOpenItem={openItem} selectedItemId={selectedItemId} onSelectItem={setSelectedItemId} />}
       {section === "notes" && <WorkView trip={trip} onChange={next => session.change(next)} onInvalidChange={setWorkInvalid} onTrip={() => openDialog("settings")}
         onDay={id => { if (!days.some(day => day.id === id) || !canOpenForm()) return; setSelected(id); navigateWorkspace("day", id); }}
         onItem={id => { const item = trip.items.find(value => value.id === id); if (!item || !canOpenForm()) return; const targetDay = item.day_id && days.some(day => day.id === item.day_id) ? item.day_id : dayId; if (targetDay) setSelected(targetDay); navigateWorkspace("day", targetDay); openItem(id); }} />}
-      {section === "client" && <><ClientView toolbarRef={setClientToolbar} trip={trip} tripId={document.id} onChange={next => session.change(next)} onBack={() => navigateWorkspace(previousClientSection.current)} onSave={() => void save()} saveLabel={saveLabel} version={state.document.version} dirty={state.dirty} saving={state.status === "saving"} onInvalidChange={setWorkInvalid} onPhotoBusy={(key, busy) => setPhotoBusy(previous => { const next = new Set(previous); if (busy) next.add(key); else next.delete(key); return next; })} onPhotoChange={(key, value) => { const current = session.draft; session.change(key === "cover" ? { ...current, cover_photo_id: value } : { ...current, days: current.days.map(day => day.id === key ? { ...day, photo_id: value } : day) }); }} />
-        <TripPreview id={document.id} embedded revision={state.document.version} blocked={state.access !== "verified" || state.dirty || state.status !== "saved" || state.localStatus !== "saved" || photoBusy.size > 0 || formDirty || workInvalid} /></>}
+      {section === "client" && <><ClientView onShare={() => setShareOpen(true)} toolbarRef={setClientToolbar} trip={trip} tripId={document.id} onChange={next => session.change(next)} onBack={() => navigateWorkspace(previousClientSection.current)} onSave={() => void save()} saveLabel={saveLabel} version={state.document.version} dirty={state.dirty} saving={state.status === "saving"} onInvalidChange={setWorkInvalid} onPhotoBusy={(key, busy) => setPhotoBusy(previous => { const next = new Set(previous); if (busy) next.add(key); else next.delete(key); return next; })} onPhotoChange={(key, value) => { const current = session.draft; session.change(key === "cover" ? { ...current, cover_photo_id: value } : { ...current, days: current.days.map(day => day.id === key ? { ...day, photo_id: value } : day) }); }} /></>}
       {section === "budget" && <><Budget trip={trip} calculation={calculation} version={document.version} provisional={state.dirty || state.status === "saving"} onChange={change} onRates={() => openDialog("rates")} onOpenItem={openItem} onEditCost={item => { if (canOpenForm()) setQuickCost(item); }} />{estimate.error && state.dirty && <p role="alert" className="finance-warning">{estimate.error}</p>}{expensePanel}</>}
     </div>
     {dialog === "settings" && <Modal variant="panel" title="Параметры поездки" onRequestClose={() => { if (formDirtyRef.current) { setNavigationNotice("Примените изменения или нажмите «Отмена» в форме."); return false; } return true; }} onClose={closeDetailsDialog}>{inIssueContext("settings", <TripForm initial={trip} showDates={false} action="Применить изменения" onDirtyChange={updateFormDirty} onCancel={closeDetailsDialog} onSubmit={values => { change({ ...values, start_date: trip.start_date, end_date: trip.end_date, days: trip.days, rates: values.base_currency !== trip.base_currency ? [] : trip.rates }); closeDetailsDialog(); }} />)}{<section aria-label="Страны и города"><h3>Страны и города</h3><p>{formDirty ? "Примените изменения в параметрах, чтобы изменить место дня." : "Укажите место для каждого дня поездки."}</p>{days.map(value => <button key={value.id} type="button" className="secondary-button" disabled={formDirty} onClick={() => editDestination(value.id)}>{formatDate(value.date, true)} · {[value.country, value.city].filter(Boolean).join(", ") || "Указать место"}</button>)}</section>}</Modal>}
@@ -644,7 +650,7 @@ function Editor({ session }: { session: DraftSession }) {
       onRequestClose={() => canCloseItemEditor("panel")}
       onClose={() => { if (itemPanelOpen) closeEditor(); setEditing(null); setEditingType(null); setActiveIssue(null); }}>
       {formDirty && <p role="status" className={styles.editorDirty}>Есть незавершённые изменения в форме</p>}
-      {inIssueContext("item", <ItemForm context="default" initial={editing} trip={trip} flightHistory={flightHistory} requireTypeChoice={requireTypeChoice} requireSchedule onDirtyChange={updateFormDirty} onTypeChange={setEditingType} useDialogHeading playgroundCompact
+      {inIssueContext("item", <ItemForm initialFocusField={focusField} context="default" initial={editing} trip={trip} flightHistory={flightHistory} requireTypeChoice={requireTypeChoice} requireSchedule onDirtyChange={updateFormDirty} onTypeChange={setEditingType} useDialogHeading playgroundCompact
         onDelete={editingSavedItem ? () => requestDelete(editing) : undefined}
         onCancel={() => { if (canCloseItemEditor("panel")) closeEditor(); }}
         onSubmit={(item, rate) => {

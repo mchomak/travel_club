@@ -1188,7 +1188,7 @@ test("compact editor navigation opens the selected section", async () => {
   await userEvent.type(screen.getByLabelText("Название события"), "Тест");
   await userEvent.click(within(nav).getByRole("tab", { name: "Стоимость" }));
   expect(screen.getByText("Правило расчёта")).toBeVisible();
-  expect(screen.queryByLabelText("Название события")).not.toBeVisible();
+  expect(screen.getByLabelText("Название события")).toBeVisible();
   await userEvent.click(within(nav).getByRole("tab", { name: "Основное" }));
   expect(screen.getByLabelText("Название события")).toHaveValue("Тест");
   await userEvent.keyboard("{ArrowRight}");

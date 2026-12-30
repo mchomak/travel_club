@@ -51,7 +51,7 @@ test("offers a private preview before a client link is issued", async () => {
   const { fetcher } = mockLinkApi(false);
   expect(await screen.findByRole("button", { name: "Опубликовать" })).toBeVisible();
   const preview = screen.getByRole("link", { name: "Предпросмотр черновика" });
-  expect(preview).toHaveAttribute("href", "/trip/preview/example?expected_version=3");
+  expect(preview).toHaveAttribute("href", "http://localhost:3000/trip/preview/example?expected_version=3");
   expect(preview).toHaveAttribute("rel", "noopener noreferrer");
   expect(fetcher.mock.calls.some(([, options]) => options.method === "POST")).toBe(false);
 });

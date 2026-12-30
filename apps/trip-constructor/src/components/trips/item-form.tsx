@@ -27,7 +27,10 @@ import { hasUtcOffsets, localClockMicroseconds, resolveItemSchedule } from '@/li
 
 const scheduleError = "Окончание должно быть позже начала";
 
+export type EventFocusField = keyof ItemInput;
+
 type ItemFormProps = {
+  initialFocusField?: EventFocusField;
   context?: "default" | "long-haul";
   flightHistory?: PreviousFlightPlace[];
   initial: ItemInput;
@@ -47,7 +50,7 @@ type ItemFormProps = {
 
 export function ItemForm({
   initial, trip, onSubmit, onCancel, onDelete, onDirtyChange, onTypeChange,
-  requireTypeChoice = false, requireSchedule = false, context = "default", flightHistory = [], useDialogHeading, playgroundCompact = false, onContextChange, clarificationNotes,
+  requireTypeChoice = false, requireSchedule = false, context = "default", flightHistory = [], useDialogHeading, playgroundCompact = false, onContextChange, clarificationNotes, initialFocusField,
 }: ItemFormProps) {
   const recovered = useRecoveredForm("item");
   const isNew = !trip.items.some(existing => existing.id === initial.id);
@@ -383,17 +386,18 @@ export function ItemForm({
     aria-busy={isSubmitting}
     className={`trip-form ${specialized ? styles.editor : ""}`}
     data-editor-item={item.id}
+    data-editor-initial-focus={initialFocusField}
     header={!playgroundCompact && (flight && <flightEditorConfig.Summary item={item} trip={trip} calculation={calculation} isNew={isNew}
       typeSelector={typeSelector} onClose={onCancel} onDelete={onDelete} useDialogHeading={useDialogHeading} utcOutdated={utcCheck.outdated} /> || excursion && <ExcursionHeader item={item} trip={trip} calculation={calculation} isNew={isNew} typeSelector={typeSelector} onClose={onCancel} onDelete={onDelete} useDialogHeading={useDialogHeading} />
     )}
     feedback={!specialized && error ? <ErrorNotice error={error} /> : null}
     actions={actions}
   >
-    {playgroundCompact ? <CompactEditor item={item} trip={trip} calculation={calculation} categorySelector={categorySelector} editingCategory={editingCategory} onEditCategory={() => { setDraftCategory(category); setDraftSubtype(selectedSubtype ?? (subtypes ? "" : "none")); setEditingCategory(true); }} onDelete={onDelete} onClose={!useDialogHeading ? onCancel : undefined} clarificationNotes={clarificationNotes} isNew={isNew} utcOutdated={flight && utcCheck.outdated}
-      route={<PlaygroundRoute {...itineraryProps} flightHistory={flightHistory} />}
+    {playgroundCompact ? <CompactEditor initialFocusField={initialFocusField} onManualTitle={() => { manualTitle.current = true; }} item={item} trip={trip} calculation={calculation} categorySelector={categorySelector} editingCategory={editingCategory} onEditCategory={() => { setDraftCategory(category); setDraftSubtype(selectedSubtype ?? (subtypes ? "" : "none")); setEditingCategory(true); }} onDelete={onDelete} onClose={!useDialogHeading ? onCancel : undefined} clarificationNotes={clarificationNotes} isNew={isNew} utcOutdated={flight && utcCheck.outdated}
+      route={<><PlaygroundRoute {...itineraryProps} flightHistory={flightHistory} /><div className="form-grid"><LinksFields item={item} links={eventLinkDefinitions(item).filter(link => link.name === "map_url")} compact showVisibility={false} /></div></>}
       schedule={item.type === "hotel" ? <PlaygroundHotelSchedule {...itineraryProps} /> : <PlaygroundSchedule {...itineraryProps} utcOutdated={flight && utcCheck.outdated} onConfirmUtc={utcCheck.confirm} onOffsetChange={flight ? utcCheck.confirmEndpoint : undefined} extra={flight && <details data-editor-section="airport"><summary>Время в аэропорту</summary><div className="form-grid"><FlightAirportFields item={item} trip={trip} /></div></details>} />}
-      cost={<>{hotelNightsWarning}<CostSection {...cost} item={pricedItem} compact config={item.type === "hotel" ? { priceLabel: labels.price, basicModes: ["hotel", "per_person_per_day", "manual"], pendingPrice: true } : { priceLabel: labels.price }} /></>}
-      links={<div className="form-grid"><LinksFields item={item} links={eventLinkDefinitions(item)} compact /></div>}
+      cost={<>{hotelNightsWarning}<CostSection {...cost} item={pricedItem} compact resolvePendingOnPrice config={item.type === "hotel" ? { priceLabel: labels.price, basicModes: ["hotel", "per_person_per_day", "manual"], pendingPrice: true } : { priceLabel: labels.price }} /></>}
+      links={<div className="form-grid"><LinksFields item={item} links={eventLinkDefinitions(item).filter(link => link.name !== "map_url")} compact /></div>}
       advanced={(item.type !== "hotel" || !!item.stages?.length) && <CompactStages persistedStages={isNew ? undefined : initial.stages} />}
     /> : <>
     {!specialized && typeSelector}

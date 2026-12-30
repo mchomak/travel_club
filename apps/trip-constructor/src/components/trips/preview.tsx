@@ -7,6 +7,7 @@ import { tripApi } from "@/lib/trips";
 import { ApiError } from "@/lib/api";
 import { findDraft } from "@/lib/draft-session";
 import { requireSynced } from "./workspace/recent-drafts";
+import { useWebsiteOrigin } from "./workspace/website-origin";
 import { Confirm, ErrorNotice, Field, Loading, useTripAccount } from "./ui";
 
 type LinkAction = "issue" | "rotate" | "revoke";
@@ -28,10 +29,10 @@ export function TripPreview({ id, embedded = false, revision, blocked = false }:
   useLayoutEffect(() => { blockedRef.current = blocked; }, [blocked]);
   const status = useQuery({ queryKey: key, queryFn: () => tripApi.linkStatus(id, user), gcTime: 0, refetchOnWindowFocus: !busy });
   const token = status.data?.token;
-  const websiteOrigin = process.env.NEXT_PUBLIC_WEBSITE_URL;
+  const websiteOrigin = useWebsiteOrigin();
   const previewPath = `/trip/preview/${encodeURIComponent(id)}?expected_version=${document.data?.version ?? ""}`;
   const previewUrl = websiteOrigin ? new URL(previewPath, websiteOrigin).href : previewPath;
-  const clientOrigin = websiteOrigin || (typeof window === "undefined" ? "" : window.location.origin);
+  const clientOrigin = websiteOrigin;
   const url = token && clientOrigin ? new URL(`/trip/${encodeURIComponent(token)}`, clientOrigin).href : "";
   const [confirmation, setConfirmation] = useState<"rotate" | "revoke" | null>(null);
   const [error, setError] = useState("");
@@ -138,7 +139,7 @@ export function TripPreview({ id, embedded = false, revision, blocked = false }:
     {feedback && <p role="status" className="mt-4">{feedback}</p>}
     {mapWarning && <p role="alert" className="finance-warning mt-4">Публикация создана, но карта недоступна: {mapWarning} Вернитесь в редактор, чтобы проверить карту.</p>}
     {error && <p role="alert" className="text-danger mt-4">{error}</p>}
-    {blockers.length > 0 && <div><ul>{blockers.map((message, index) => <li key={index}>{message}</li>)}</ul><Link className="text-link" href={`/admin/trips/${id}`}>Вернуться к проверке поездки</Link></div>}
+    {blockers.length > 0 && <div><ul>{blockers.map((message, index) => <li key={index}>{message}</li>)}</ul>{!embedded && <Link className="text-link" href={`/admin/trips/${id}`}>Вернуться к проверке поездки</Link>}</div>}
     {confirmation && <Confirm
       title={confirmation === "rotate" ? "Заменить ссылку?" : "Отключить ссылку?"}
       action={confirmation === "rotate" ? "Заменить" : "Отключить"}

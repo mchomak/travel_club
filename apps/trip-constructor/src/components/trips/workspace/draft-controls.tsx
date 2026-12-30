@@ -120,10 +120,10 @@ function Versions({ session, apply, close }: { session: DraftSession; apply: (do
   </Modal>;
 }
 
-export function DraftControls({ state, session, active, blocked, recover, apply, children, historyOpen, onHistoryClose, saveLabel, toolbarTarget }: {
+export function DraftControls({ state, session, active, blocked, recover, apply, children, historyOpen, onHistoryClose, saveLabel, toolbarTarget, compactStatus = false }: {
   state: DraftState; session: DraftSession; active: string; blocked: boolean; children: ReactNode;
   recover: (id: string, form: FormDraft) => void; apply: (doc: TripDocument) => void;
-  historyOpen: boolean; onHistoryClose: () => void; saveLabel: string; toolbarTarget: HTMLElement | null;
+  historyOpen: boolean; onHistoryClose: () => void; saveLabel: string; toolbarTarget: HTMLElement | null; compactStatus?: boolean;
 }) {
   const [panel, setPanel] = useState<"conflict" | null>(null);
   const [discard, setDiscard] = useState<string | null>(null);
@@ -131,9 +131,9 @@ export function DraftControls({ state, session, active, blocked, recover, apply,
   const conflict = state.status === "conflict";
   const statusText = `${saveLabel} · ${local}${state.access === "verified" && state.status === "saved" ? ` · На сервере · v${state.document.version}` : ""}`;
   const toolbar = <div className="flex flex-wrap items-center gap-2">
-      <div data-testid="draft-status" role="status" title={statusText} className="mr-auto flex min-h-11 items-center gap-2 text-sm text-muted">
+      <div data-testid="draft-status" role="status" aria-label={statusText} title={statusText} className="mr-auto flex min-h-11 items-center gap-2 text-sm text-muted">
         {state.access === "verified" && state.status === "saved" && state.localStatus === "saved" ? <Check size={18} aria-hidden /> : <CloudOff size={18} aria-hidden />}
-        <span>{statusText}</span>
+        {!compactStatus && <span>{statusText}</span>}
       </div>
       <button className="secondary-button" aria-label="Отменить изменение" title="Отменить изменение" disabled={blocked || conflict || !state.canUndo} onClick={() => session.undo()}><Undo2 size={18} aria-hidden /></button>
       <button className="secondary-button" aria-label="Повторить изменение" title="Повторить изменение" disabled={blocked || conflict || !state.canRedo} onClick={() => session.redo()}><Redo2 size={18} aria-hidden /></button>

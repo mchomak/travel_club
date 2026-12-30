@@ -19,7 +19,7 @@ function RequiredText({ value, onChange, onInvalid, label, maxLength, multiline 
       else { setEmptyDraft(null); onInvalid(false); onChange(next); }
     },
   };
-  return <>{multiline ? <textarea {...props} /> : <input {...props} />}{emptyDraft !== null && <small role="alert">Поле обязательно. Введите текст или удалите запись; последнее сохранённое значение сохранено в черновике.</small>}</>;
+  return <>{multiline ? <textarea rows={5} {...props} /> : <input {...props} />}{emptyDraft !== null && <small role="alert">Поле обязательно. Введите текст или удалите запись; последнее сохранённое значение сохранено в черновике.</small>}</>;
 }
 
 export function WorkView({ trip, onChange, onTrip, onDay, onItem, onInvalidChange }: {
@@ -103,14 +103,14 @@ export function WorkView({ trip, onChange, onTrip, onDay, onItem, onInvalidChang
     </section>
     <section className={styles.panel} aria-labelledby="work-owner-notes-heading">
       <h3 id="work-owner-notes-heading">Внутренние заметки поездки, дней и событий</h3>
-      <div className={styles.card}><div className={styles.owner}><strong>Поездка</strong><button type="button" onClick={onTrip}>Перейти</button></div>
-        <textarea aria-label="Внутренняя заметка поездки" value={trip.internal_note} maxLength={8000} onChange={e => onChange({ ...trip, internal_note: e.target.value })} /></div>
+      <div className={styles.card}><div className={styles.owner}><button type="button" onClick={onTrip}><strong>Поездка</strong></button></div>
+        <textarea rows={5} aria-label="Внутренняя заметка поездки" value={trip.internal_note} maxLength={8000} onChange={e => onChange({ ...trip, internal_note: e.target.value })} /></div>
       {trip.days.filter(day => day.internal_note || focusedOwner === `day:${day.id}`).map(day => <div className={styles.card} key={day.id}>
-        <div className={styles.owner}><strong>День · {day.title || day.date}</strong><button type="button" onClick={() => onDay(day.id)}>Перейти</button></div>
-        <textarea aria-label={`Внутренняя заметка дня ${day.title || day.date}`} value={day.internal_note} onFocus={() => setFocusedOwner(`day:${day.id}`)} onBlur={() => setFocusedOwner(null)} maxLength={8000} onChange={e => onChange({ ...trip, days: trip.days.map(row => row.id === day.id ? { ...row, internal_note: e.target.value } : row) })} /></div>)}
+        <div className={styles.owner}><button type="button" onClick={() => onDay(day.id)}><strong>День · {day.title || day.date}</strong></button></div>
+        <textarea rows={5} aria-label={`Внутренняя заметка дня ${day.title || day.date}`} value={day.internal_note} onFocus={() => setFocusedOwner(`day:${day.id}`)} onBlur={() => setFocusedOwner(null)} maxLength={8000} onChange={e => onChange({ ...trip, days: trip.days.map(row => row.id === day.id ? { ...row, internal_note: e.target.value } : row) })} /></div>)}
       {trip.items.filter(item => item.internal_note || focusedOwner === `item:${item.id}`).map(item => <div className={styles.card} key={item.id}>
-        <div className={styles.owner}><strong>Событие · {item.title}</strong><button type="button" onClick={() => onItem(item.id)}>Перейти</button></div>
-        <textarea aria-label={`Внутренняя заметка события ${item.title}`} value={item.internal_note} onFocus={() => setFocusedOwner(`item:${item.id}`)} onBlur={() => setFocusedOwner(null)} maxLength={8000} onChange={e => onChange({ ...trip, items: trip.items.map(row => row.id === item.id ? { ...row, internal_note: e.target.value } : row) })} /></div>)}
+        <div className={styles.owner}><button type="button" onClick={() => onItem(item.id)}><strong>Событие · {item.title}</strong></button></div>
+        <textarea rows={5} aria-label={`Внутренняя заметка события ${item.title}`} value={item.internal_note} onFocus={() => setFocusedOwner(`item:${item.id}`)} onBlur={() => setFocusedOwner(null)} maxLength={8000} onChange={e => onChange({ ...trip, items: trip.items.map(row => row.id === item.id ? { ...row, internal_note: e.target.value } : row) })} /></div>)}
     </section>
   </section>;
 }

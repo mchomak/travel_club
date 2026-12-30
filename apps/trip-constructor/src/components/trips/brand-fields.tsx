@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type ComponentProps, type Ref } from "react";
 import { createPortal } from "react-dom";
-import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import styles from "./brand-fields.module.css";
 
 function assignRef<T>(ref: Ref<T> | undefined, node: T | null) {
@@ -124,7 +124,7 @@ export function BrandSelect({ ref, children, id, displayLabel, ...props }: Compo
       if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); if (!open) show(); else move(event.key === "ArrowDown" ? 1 : -1); }
       else if (open && event.key === "Enter") { event.preventDefault(); choose(active); }
       else if (open && event.key === "Tab") setOpen(false);
-    }}>{displayLabel ?? choices.find(choice => choice.value === selected)?.label ?? "Выберите"}<span aria-hidden>⌄</span></button>
+    }}>{displayLabel ?? choices.find(choice => choice.value === selected)?.label ?? "Выберите"}<ChevronDown size={18} aria-hidden /></button>
     {open && portal && createPortal(<div ref={popup} data-brand-popup id={listId} role="listbox" className={styles.options} style={position}>{choices.map((choice, index) => <button type="button" role="option" id={`${listId}-${index}`} key={`${choice.value}-${index}`} aria-selected={choice.value === selected} disabled={choice.disabled} className={index === active ? styles.active : undefined} onMouseMove={() => setActive(index)} onClick={() => choose(index)}>{choice.label}</button>)}</div>, portal)}
   </span>;
 }

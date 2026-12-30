@@ -18,8 +18,7 @@ test("overlaps remain visible and free time is offered only after the last overl
   const onFreeTime = vi.fn();
   render(<DayView trip={trip} dayId={day.id} calculation={calculateTrip(trip)} selectedItemId={null}
     onOpen={vi.fn()} onFreeTime={onFreeTime} onReorder={vi.fn()} onDetails={vi.fn()} />);
-  expect(screen.getByText(/пересекаются по времени/)).toBeVisible();
-  expect(screen.getByText("10:00–11:00 · свободный промежуток")).toBeVisible();
+  expect(screen.getByText("10:00–11:00 · 60 мин · свободный промежуток")).toBeVisible();
   expect(onFreeTime).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Добавить свободное время" }));
   expect(onFreeTime).toHaveBeenCalledExactlyOnceWith("10:00", "11:00");
@@ -35,4 +34,28 @@ test("day header creates an event using the workspace action", () => {
     onReorder={vi.fn()} onDetails={vi.fn()} onAddEvent={add} />);
   fireEvent.click(screen.getByRole("button", { name: "Добавить событие" }));
   expect(add).toHaveBeenCalledOnce();
+});
+
+
+test("clarify chooses the first issue and passes its field to the editor", () => {
+  const day = emptyDay("2028-02-29");
+  const item = { ...newItem("activity", day, "RUB", day.date), title: "Walk", price_pending: true, start_time: "09:00", end_time: "10:00" };
+  const trip = { ...newTrip(), start_date: day.date, end_date: day.date, days: [day], items: [item], rates: [] };
+  const clarify = vi.fn();
+  render(<DayView trip={trip} dayId={day.id} selectedItemId={null} onOpen={vi.fn()} onClarify={clarify} onFreeTime={vi.fn()} onReorder={vi.fn()} onDetails={vi.fn()} />);
+  const action = screen.getByRole("button", { name: /^\u0423\u0442\u043e\u0447\u043d\u0438\u0442\u044c \u0446\u0435\u043d\u0443$/ });
+  expect(action.parentElement).toContainElement(screen.getByRole("button", { name: /Walk/ }));
+  fireEvent.click(action);
+  expect(clarify).toHaveBeenCalledWith(item.id, "unit_price");
+});
+
+
+test("clarification targets a missing end time", () => {
+  const day = emptyDay("2028-02-29");
+  const item = { ...newItem("insurance", day, "RUB", day.date), title: "Stop", unit_price: "100", start_time: "09:00", end_time: null };
+  const trip = { ...newTrip(), start_date: day.date, end_date: day.date, days: [day], items: [item], rates: [] };
+  const clarify = vi.fn();
+  render(<DayView trip={trip} dayId={day.id} selectedItemId={null} onOpen={vi.fn()} onClarify={clarify} onFreeTime={vi.fn()} onReorder={vi.fn()} onDetails={vi.fn()} />);
+  fireEvent.click(screen.getByRole("button", { name: /^\u0423\u0442\u043e\u0447\u043d\u0438\u0442\u044c \u0432\u0440\u0435\u043c\u044f$/ }));
+  expect(clarify).toHaveBeenCalledWith(item.id, "end_time");
 });

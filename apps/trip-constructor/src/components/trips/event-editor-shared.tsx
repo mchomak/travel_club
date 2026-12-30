@@ -37,7 +37,7 @@ const defaultLinks: readonly EventLinkDefinition[] = [
 
 type MapLinkSource = { label: string; url: string };
 
-export function LinksFields({ item, links = defaultLinks, compact = false }: { item: ItemInput; links?: readonly EventLinkDefinition[]; compact?: boolean }) {
+export function LinksFields({ item, links = defaultLinks, compact = false, showVisibility = true }: { item: ItemInput; links?: readonly EventLinkDefinition[]; compact?: boolean; showVisibility?: boolean }) {
   const { register } = useFormContext<ItemInput>();
   const visibilityHint = useId();
   const mapSources: MapLinkSource[] = [];
@@ -46,7 +46,7 @@ export function LinksFields({ item, links = defaultLinks, compact = false }: { i
   if (departureUrl && validUrl(departureUrl) === true) mapSources.push({ label: "места отправления", url: departureUrl });
   if (arrivalUrl && arrivalUrl !== departureUrl && validUrl(arrivalUrl) === true) mapSources.push({ label: "места прибытия", url: arrivalUrl });
 
-  if (compact) return <CompactLinks item={item} links={links} mapSources={mapSources} />;
+  if (compact) return <CompactLinks item={item} links={links} mapSources={mapSources} showVisibility={showVisibility} />;
 
   return <div className={`field-wide ${styles.links}`}>
     {links.map(link => <LinkField key={link.name} definition={link} value={item[link.name]} sources={link.name === "map_url" ? mapSources : []} />)}
@@ -57,15 +57,15 @@ export function LinksFields({ item, links = defaultLinks, compact = false }: { i
   </div>;
 }
 
-function CompactLinks({ item, links, mapSources }: { item: ItemInput; links: readonly EventLinkDefinition[]; mapSources: readonly MapLinkSource[] }) {
+function CompactLinks({ item, links, mapSources, showVisibility }: { item: ItemInput; links: readonly EventLinkDefinition[]; mapSources: readonly MapLinkSource[]; showVisibility: boolean }) {
   const { register } = useFormContext<ItemInput>();
   const [editing, setEditing] = useState<EventLinkDefinition["name"] | null>(null);
   const missing = links.filter(link => !item[link.name] && editing !== link.name);
   return <div className={`field-wide ${styles.compactLinks}`}>
     {links.map(link => <CompactLinkRow key={link.name} definition={link} value={item[link.name]} editing={editing === link.name} setEditing={setEditing} sources={link.name === "map_url" ? mapSources : []} />)}
     {missing.length > 0 && <details className={styles.addLink}><summary><Plus size={17} aria-hidden />Добавить ссылку</summary><div>{missing.map(link => <button type="button" key={link.name} aria-label={`Добавить: ${link.label}`} onClick={event => { event.currentTarget.closest("details")!.open = false; setEditing(link.name); }}>{link.label}</button>)}</div></details>}
-    <label className="check-field"><input type="checkbox" {...register("publish_external_url")} /><span>Показывать ссылки клиенту</span></label>
-    <span className={styles.visibilityHint}>Для всех ссылок</span>
+    {showVisibility && <><label className="check-field"><input type="checkbox" {...register("publish_external_url")} /><span>Показывать ссылки клиенту</span></label>
+    <span className={styles.visibilityHint}>Для всех ссылок</span></>}
   </div>;
 }
 
@@ -182,9 +182,10 @@ export type CostSectionProps = {
   calculation: ItemCalculation | null; rate: string; setRate: (rate: string) => void;
   config: CostSectionConfig;
   compact?: boolean;
+  resolvePendingOnPrice?: boolean;
 };
 
-export function CostSection({ item, initial, trip, typeChosen, calculation, rate, setRate, config, compact = false }: CostSectionProps) {
+export function CostSection({ item, initial, trip, typeChosen, calculation, rate, setRate, config, compact = false, resolvePendingOnPrice = false }: CostSectionProps) {
   const amount = calculation?.normalized_amount;
   const { register, setValue, clearErrors, formState: { errors } } = useFormContext<ItemInput>();
   const includedBeforePending = useRef<boolean | undefined>(undefined);
@@ -246,6 +247,7 @@ export function CostSection({ item, initial, trip, typeChosen, calculation, rate
       <div className={compact ? styles.compactPrice : styles.priceContents}><Field label={mode === "manual" ? "Итоговая сумма" : item.type === "hotel" && mode === "per_person_per_day" ? "Цена за человека за ночь" : mode === "hotel" ? "Цена номера за ночь" : mode === defaultModes[item.type] ? config.priceLabel : "Цена за единицу"} hint={item.price_pending ? "Смета неполная. Введите цену, включая 0 для бесплатной услуги." : undefined}>
         <input inputMode="decimal" {...priceField} value={compact ? item.unit_price : undefined} onChange={event => {
           void priceField.onChange(event);
+          if (resolvePendingOnPrice && item.price_pending && event.target.value.trim()) setValue("price_pending", false, { shouldDirty: true });
         }} />
       </Field>
       {compact ? <Field label="Валюта цены"><BrandSelect value={customCurrency ? "__custom" : item.currency} onChange={e => { if (e.target.value === "__custom") { setCustomCurrency(true); return; } const code = e.target.value; setCustomCurrency(false); setValue("currency", code, { shouldDirty: true }); setRate(trip.rates.find(r => r.currency === code)?.rate ?? ""); }}>{currencies.map(c => <option key={c}>{c}</option>)}<option value="__custom">Другая</option></BrandSelect></Field> : <Field label="Валюта цены"><input list={currencyListId} maxLength={3} {...register("currency", { setValueAs: (v: string) => v.toUpperCase() })} onChange={e => { const code = e.target.value.toUpperCase(); setValue("currency", code, { shouldDirty: true }); setRate(trip.rates.find(r => r.currency === code)?.rate ?? ""); }} /><datalist id={currencyListId}>{currencies.map(c => <option key={c}>{c}</option>)}</datalist></Field>}</div>

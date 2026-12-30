@@ -105,7 +105,7 @@
   width: min(44px, 100%);
   height: min(44px, 100%);
   cursor: ns-resize;
-  touch-action: none;
+  touch-action: auto;
 }
 .resizeGrip::after {
   content: "";
@@ -197,3 +197,5 @@
   .oneDay { max-width: 800px; margin-inline: auto; }
   .threeDays { max-width: 1100px; margin-inline: auto; }
 }
+
+.options[open] > label { position: absolute; top: calc(100% + 4px); right: 0; z-index: 8; min-width: 240px; padding: 12px; border: 1px solid var(--color-line); border-radius: 8px; box-shadow: 0 8px 20px #0002; }

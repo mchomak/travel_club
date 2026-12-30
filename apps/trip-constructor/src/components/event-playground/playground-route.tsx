@@ -5,7 +5,7 @@ import { useFormContext } from "react-hook-form";
 import { ArrowDown } from "lucide-react";
 import type { ItemInput } from "@/lib/contracts";
 import { getTripPlaceOptions } from "@/lib/trip-places";
-import { EventTitleField, type ItineraryEditorProps } from "@/components/trips/event-itinerary-sections";
+import { type ItineraryEditorProps } from "@/components/trips/event-itinerary-sections";
 import { GeographicPoint } from "@/components/trips/geographic-point";
 import { importedMapLink } from "@/lib/imported-map-link";
 import { CountryCity, type PreviousFlightPlace } from "@/components/trips/country-city";
@@ -14,7 +14,7 @@ import { maxTextLength } from "@/components/trips/event-editor-validation";
 import { mapsClient, type MapRouteResult } from "@/lib/maps-client";
 import styles from "./event-playground.module.css";
 
-export function PlaygroundRoute({ item, trip, isNew, requireTypeChoice, labels, onManualTitle, flightHistory = [] }: ItineraryEditorProps & { flightHistory?: PreviousFlightPlace[] }) {
+export function PlaygroundRoute({ item, trip, isNew, labels, flightHistory = [] }: ItineraryEditorProps & { flightHistory?: PreviousFlightPlace[] }) {
   const { register, setValue, formState: { errors } } = useFormContext<ItemInput>();
   const transport = ["flight", "train_bus", "transfer", "rental"].includes(item.type);
   const excursion = item.type === "excursion" || (item.type === "activity" && item.subtype === "excursion");
@@ -51,13 +51,12 @@ export function PlaygroundRoute({ item, trip, isNew, requireTypeChoice, labels, 
   const duration = seconds !== null && Number.isFinite(seconds) && seconds >= 0 ? Math.ceil(seconds / 60) : null;
   const names = item.type === "flight" ? ["Аэропорт отправления", "Аэропорт прибытия"] : item.type === "train_bus" && item.subtype === "train" ? ["Станция отправления", "Станция прибытия"] : ["Точка отправления", "Точка прибытия"];
   return <div className={styles.routeFields}>
-    <EventTitleField item={item} autoFocus={!requireTypeChoice} onManualTitle={onManualTitle} label="Название события" />
-    <Field label={transport ? "Описание маршрута" : labels.location} wide><input placeholder={labels.placeholder} {...register("location", { validate: maxTextLength(200), onChange: event => {
+    {(!transport || item.type === "rental") && <Field label={labels.location} wide><input placeholder={labels.placeholder} {...register("location", { validate: maxTextLength(200), onChange: event => {
       if (excursion) {
         setValue("departure_label", event.target.value, { shouldDirty: true });
         setValue("map_place", null, { shouldDirty: true });
       }
-    } })} /></Field>
+    } })} /></Field>}
     {(["start", "end"] as const).map((side, index) => {
       const start = side === "start", point = start ? item.map_place : item.map_end_place;
       const name = start ? item.departure_label : item.arrival_label;
@@ -74,7 +73,7 @@ export function PlaygroundRoute({ item, trip, isNew, requireTypeChoice, labels, 
         if (item.type !== "flight") setValue(start ? "departure_label" : "arrival_label", nextName, { shouldDirty: true });
         if (excursion && start && action !== "unlink") setValue("location", nextName, { shouldDirty: true, shouldValidate: true });
       }} />;
-      return <div key={side} className={styles.routeFields}>{index > 0 && transport && <div className={styles.routeConnection}><ArrowDown size={16} aria-hidden />{[item.departure_city, item.arrival_city].filter(Boolean).join(" → ") || "Маршрут"}</div>}{item.type === "flight" && <Field label={start ? "Место вылета" : "Место прилёта"} error={errors[start ? "departure_label" : "arrival_label"]?.message} wide><input placeholder="Аэропорт или терминал" {...register(start ? "departure_label" : "arrival_label", { validate: maxTextLength(200) })} /></Field>}{!transport && !start ? <details open={!!item.map_end_place || !!item.end_day_id}><summary>Окончание в другом месте</summary>{field}</details> : field}{item.type === "flight" && <details><summary>Страна и город {start ? "вылета" : "прилёта"}</summary><CountryCity label={start ? "Вылет" : "Прилёт"} country={item[start ? "departure_country_code" : "arrival_country_code"] ?? null} city={item[start ? "departure_city" : "arrival_city"] ?? ""} history={flightHistory} onChange={(country, city) => { setValue(start ? "departure_country_code" : "arrival_country_code", country, { shouldDirty: true }); setValue(start ? "departure_city" : "arrival_city", city, { shouldDirty: true }); }} /></details>}</div>;
+      return <div key={side} data-point-side={side} className={styles.routeFields}>{index > 0 && transport && <div className={styles.routeConnection}><ArrowDown size={16} aria-hidden />{[item.departure_city, item.arrival_city].filter(Boolean).join(" → ") || "Маршрут"}</div>}{item.type === "flight" && <Field label={start ? "Место вылета" : "Место прилёта"} error={errors[start ? "departure_label" : "arrival_label"]?.message} wide><input placeholder="Аэропорт или терминал" {...register(start ? "departure_label" : "arrival_label", { validate: maxTextLength(200) })} /></Field>}{!transport && !start ? <details open={!!item.map_end_place || !!item.end_day_id}><summary>Окончание в другом месте</summary>{field}</details> : field}{item.type === "flight" && <details><summary>Страна и город {start ? "вылета" : "прилёта"}</summary><CountryCity label={start ? "Вылет" : "Прилёт"} country={item[start ? "departure_country_code" : "arrival_country_code"] ?? null} city={item[start ? "departure_city" : "arrival_city"] ?? ""} history={flightHistory} onChange={(country, city) => { setValue(start ? "departure_country_code" : "arrival_country_code", country, { shouldDirty: true }); setValue(start ? "departure_city" : "arrival_city", city, { shouldDirty: true }); }} /></details>}</div>;
     })}
     {groundTransport && (mode ? (!signature ? <p className="field-hint">Для оценки пути нужны два места с адресом на карте.</p> : duration !== null ? <p role="status" className="field-hint">{mode === "drive" ? "На машине" : "Пешком"}: около {duration} мин. Стоимость укажите отдельно.</p> : current ? <div><p role="status" className="field-hint">Время пути недоступно. Укажите время вручную.</p><button type="button" className="text-link" onClick={() => { if (from && to) mapsClient.retry(from, to, mode); setRetry(value => value + 1); }}>Повторить оценку</button></div> : <p role="status" className="field-hint">Оцениваем время пути…</p>) : <p className="field-hint">Время общественного транспорта укажите вручную.</p>)}
   </div>;

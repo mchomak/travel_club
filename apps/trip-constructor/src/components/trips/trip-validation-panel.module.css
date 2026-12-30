@@ -39,7 +39,7 @@
 .headerActions { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
 .progress { display: grid; gap: 5px; min-width: 185px; color: var(--color-accent); font-size: 13px; }
 .progress progress { width: 100%; accent-color: var(--color-accent); }
-.reviewGrid { grid-template-columns: minmax(275px, .75fr) minmax(0, 1.2fr); gap: 14px; max-width: 1150px; }
+.reviewGrid { grid-template-columns: minmax(275px, .75fr) minmax(0, 1.2fr); gap: 14px; }
 .issueNavigation { gap: 0; padding: 12px; }
 .issueNavigation button { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 54px; line-height: 1.35; }
 .issueNavigation button span:nth-child(2) { display: grid; gap: 3px; }
@@ -61,3 +61,8 @@
 
 .issue > :global(button.text-link), .issueFooter :global(button.text-link) { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 7px 12px; border: 1px solid var(--color-line); border-radius: 8px; background: var(--color-paper); font-weight: 620; }
 .issue > :global(button.text-link):hover, .issueFooter :global(button.text-link):hover { background: #edf2eb; }
+
+.filterDetails[open] { display: grid; gap: 12px; }
+.filterDetails[open] .filters { margin: 0; }
+.reviewGrid { margin-top: 4px; }
+.filters label { gap: 7px; }

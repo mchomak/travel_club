@@ -1,4 +1,4 @@
-.budget { display: grid; gap: 20px; max-width: 1200px; margin: 0 auto; }
+.budget { display: grid; gap: 20px;  }
 .budget header { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
 .budget h1 { font-size: 1.6rem; font-weight: 700; }
 .budget header p, .budget small { color: var(--constructor-accent-07); }

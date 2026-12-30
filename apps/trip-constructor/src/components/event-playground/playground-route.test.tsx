@@ -124,7 +124,7 @@ test("legacy rental exposes both endpoints and its existing location", () => {
   render(<Harness initial={{ ...newItem("rental", day, "RUB", day.date), location: "Старый адрес" }} />);
   expect(screen.getByText("Точка отправления")).toBeInTheDocument();
   expect(screen.getByText("Точка прибытия")).toBeInTheDocument();
-  expect(screen.getByLabelText("Описание маршрута")).toHaveValue("Старый адрес");
+  expect(screen.getByLabelText("\u041c\u0435\u0441\u0442\u043e")).toHaveValue("Старый адрес");
 });
 
 test("walking transfers show a route estimate", async () => {
