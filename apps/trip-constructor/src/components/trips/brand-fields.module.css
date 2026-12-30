@@ -1,6 +1,13 @@
 .date { position:relative; display:flex; min-width:0; width:100%; }
 .date input { width:100%; padding-right:46px; }
 .date input::-webkit-calendar-picker-indicator { opacity:0; }
+.dateDisplay { position:absolute; inset-block:0; inset-inline:13px 46px; display:flex; align-items:center; pointer-events:none; white-space:nowrap; }
+.date[data-formatted] input:not(:focus) { color:transparent; }
+.date input:focus + .dateDisplay { visibility:hidden; }
+@media (forced-colors: active) {
+  .date[data-formatted] input:not(:focus) { color:CanvasText; }
+  .dateDisplay { display:none; }
+}
 .dateTrigger { position:absolute; right:0; top:0; min-width:44px; min-height:44px; display:grid; place-items:center; color:var(--color-accent); }
 .calendar { position:fixed; z-index:1000; width:min(308px, calc(100vw - 16px)); max-height:calc(100dvh - 16px); overflow:auto; padding:12px; background:var(--color-paper); border:1px solid var(--color-line); border-radius:12px; box-shadow:0 12px 32px #172f502b; color:var(--color-ink); }
 .calendarHead { display:flex; align-items:center; gap:4px; }

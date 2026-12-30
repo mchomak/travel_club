@@ -24,11 +24,11 @@
 .card { background: var(--constructor-surface-13); }
 .row { flex-wrap: wrap; }
 
-.view h2 { font-size: clamp(21px, 2.3vw, 29px); font-weight: 690; letter-spacing: -.027em; }
+.view h2 { font-size: clamp(1.3125rem, 2.3vw, 1.8125rem); font-weight: 690; letter-spacing: -.027em; }
 .panel { gap: 10px; padding: 16px; border-radius: 12px; }
-.panel h3 { font-size: 16px; font-weight: 680; }
-.panel h3 small { color: var(--color-muted); font-size: 13px; font-weight: 500; }
-.panel button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: var(--color-paper); font-size: 14px; font-weight: 620; }
+.panel h3 { font-size: 1rem; font-weight: 680; }
+.panel h3 small { color: var(--color-muted); font-size: .8125rem; font-weight: 500; }
+.panel button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: var(--color-paper); font-size: .875rem; font-weight: 620; }
 .panel button:hover:not(:disabled) { background: var(--constructor-surface-08); }
 .row input[type="checkbox"] { width: 22px; height: 22px; accent-color: var(--color-accent); }
 

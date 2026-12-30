@@ -66,6 +66,11 @@ export function formatMoney(value: string, currency: string) {
   const [whole, fraction] = new Decimal(value).toFixed(2).split(".");
   return `${whole.replace(/\B(?=(\d{3})+(?!\d))/g, " ")},${fraction} ${currency}`;
 }
+export function formatNumericDate(date: string) {
+  const [year, month, day] = date.split("-");
+  return `${day}.${month}.${year}`;
+}
+
 export function formatDate(date: string, short = false) { return new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: short ? "short" : "long", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`)); }
 export function timeLabel(item: Pick<ItemInput, "start_time" | "end_time" | "departure_utc_offset_minutes" | "arrival_utc_offset_minutes">) {
   const start = item.start_time?.slice(0, 5), end = item.end_time?.slice(0, 5);

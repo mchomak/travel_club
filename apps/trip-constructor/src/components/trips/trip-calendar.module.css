@@ -174,13 +174,13 @@
 .workspace :global(.trip-calendar-day-heading) strong { white-space: normal; overflow-wrap: normal; line-height: 1.15; }
 
 .controls { position: relative; display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
-.controls h2 { margin-right: auto; font-size: clamp(18px, 2vw, 25px); line-height: 1.2; font-weight: 690; }
+.controls h2 { margin-right: auto; font-size: clamp(1.125rem, 2vw, 1.5625rem); line-height: 1.2; font-weight: 690; }
 .srOnly { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .paging { display: flex; gap: 4px; }
 .paging button, .options summary, .options button { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 7px 10px; border: 1px solid var(--color-line); border-radius: 8px; background: var(--color-paper); font-weight: 620; }
 .paging button:disabled { opacity: .45; }
 .options { position: relative; }
-.options summary { cursor: pointer; font-size: 13px; }
+.options summary { cursor: pointer; font-size: .8125rem; }
 .options[open] { z-index: 7; }
 .options[open] > label, .options[open] > button { position: relative; z-index: 8; background: var(--color-paper); }
 .add { margin-left: 0; }

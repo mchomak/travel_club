@@ -7,11 +7,11 @@
 .scrollThumb { position: absolute; top: 0; right: 3px; width: 6px; border-radius: 6px; background: #87958c; }
 .scrollTrack:hover .scrollThumb, .scrollTrack:focus-visible .scrollThumb { background: #4d6656; }
 .scrollTrack:focus-visible { outline: 2px solid #205c44; outline-offset: -2px; }
-:global(.modal-panel):has(.compact) { scrollbar-width: none; }
-:global(.modal-panel):has(.compact)::-webkit-scrollbar { display: none; }
+:global(.modal-panel):has(.compact), :global(.modal-panel) .compact[data-event-scrollport] { scrollbar-width: none; }
+:global(.modal-panel):has(.compact)::-webkit-scrollbar, :global(.modal-panel) .compact[data-event-scrollport]::-webkit-scrollbar { display: none; }
 @media (forced-colors: active) {
-  :global(.modal-panel):has(.compact) { scrollbar-width: auto; scrollbar-gutter: stable; }
-  :global(.modal-panel):has(.compact)::-webkit-scrollbar { display: initial; }
+  :global(.modal-panel):has(.compact), :global(.modal-panel) .compact[data-event-scrollport] { scrollbar-width: auto; scrollbar-gutter: stable; }
+  :global(.modal-panel):has(.compact)::-webkit-scrollbar, :global(.modal-panel) .compact[data-event-scrollport]::-webkit-scrollbar { display: initial; }
   .scrollAnchor { display: none; }
 }
 .compact { --editor-control-height: 44px; --editor-control-radius: 8px; --editor-control-border: #aeb9af; --editor-field-gap: 14px; --editor-group-gap: 18px; container-type: inline-size; padding: 0 1.25rem 1.5rem; color: #171d1a; }

@@ -73,10 +73,10 @@ test('hotel summaries and saved pricing warning reflect the stay', () => {
   const item = { ...base, type: 'hotel' as const, calculation_mode: 'per_person_per_day' as const, check_in: '2026-11-03', check_out: '2026-11-05', check_in_time: '15:00', check_out_time: '11:00', duration_days: 1 };
   render(<ItemForm initial={item} trip={{ ...trip, items: [item] }} playgroundCompact onCancel={() => {}} onSubmit={() => {}} />);
   const summary = screen.getByRole('group', { name: 'Сводка события' });
-  expect(summary).toHaveTextContent('3 ноября, 15:00');
-  expect(summary).toHaveTextContent('5 ноября, 11:00');
+  expect(summary).toHaveTextContent('03.11.2026, 15:00');
+  expect(summary).toHaveTextContent('05.11.2026, 11:00');
   const schedule = document.querySelector('[data-editor-section="schedule"]') as HTMLElement;
-  expect(within(schedule.querySelector('summary')!).getByText(/5 ноября, 11:00/)).toBeInTheDocument();
+  expect(within(schedule.querySelector('summary')!).getByText(/05\.11\.2026, 11:00/)).toBeInTheDocument();
   expect(screen.getByText(/В сохранённом расчёте указано 1 дней/)).toBeInTheDocument();
 });
 

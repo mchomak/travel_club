@@ -2,9 +2,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import { OverlayScrollbar } from "@/components/event-playground/overlay-scrollbar";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Decimal from "decimal.js";
-import { ArrowLeft, CalendarDays, ChevronRight, ClipboardCheck, Eye, FileJson, List, Map as MapIcon, NotebookPen, Plus, Settings2, Wallet } from "lucide-react";
+import { CalendarDays, ChevronRight, ClipboardCheck, Eye, FileJson, List, Map as MapIcon, NotebookPen, Plus, Settings2, Wallet } from "lucide-react";
 import styles from "./workspace/workspace.module.css";
 import type { Calculation, ItemInput, ItemSubtype, ItemType, TripDocument, TripInput } from "@/lib/contracts";
 import { ApiError } from "@/lib/api";
@@ -14,7 +15,6 @@ import { programRangeImpact } from "@/lib/program-dates";
 import { reviewTrip } from "@/lib/day-program";
 import { buildCalendarEntries, type AirportKind } from "@/lib/calendar";
 import { tripApi, tripInput, validationPrompt, type TripValidation } from "@/lib/trips";
-import { tripDirection } from "@/lib/trip-direction";
 import { serializeTripExport } from "@/lib/trip-export";
 import { eventCategories, extraExpenses, formatDate, formatMoney, itemDisplayLabel, newCategoryItem, newItem } from "@/lib/trip-ui";
 import { Confirm, ErrorNotice, Loading, Modal, useTripAccount } from "./ui";
@@ -87,7 +87,6 @@ function Editor({ session }: { session: DraftSession }) {
   useEffect(() => { session.setScheduleValidation(true); }, [session]);
   const document = state.document;
   const trip = state.draft;
-  const direction = useMemo(() => tripDirection(trip), [trip]);
   const flightHistory = useMemo(() => {
     const places: { countryCode: string; city: string }[] = [], seen = new Set<string>();
     for (const item of trip.items) {
@@ -577,7 +576,14 @@ function Editor({ session }: { session: DraftSession }) {
   const editingFlight = editingType === "flight";
   const formActive = !!(dialog || itemPanelOpen || airportPanelOpen || quickCost);
   return <FormDraftContext.Provider value={formActive ? { draft: trip, recovered: formSlot.recovered, write: remember } : null}>
-    <header data-trip-workspace={section} className={styles.top}><Link href="/admin/trips" className={styles.back}><ArrowLeft size={18} aria-hidden /><Image src="/admin/travel-club.svg" width={68} height={32} alt="Travel Club" /><span>Поездки</span></Link><div className={styles.title}><button type="button" title={trip.internal_title} onClick={() => openDialog("settings")}>{trip.internal_title}</button><span title={direction || undefined}>{direction && `${direction} · `}{formatDate(trip.start_date)} — {formatDate(trip.end_date)} · {trip.participants} участников</span></div><div ref={setToolbarTarget} className={styles.toolbar} /><div className={styles.actions}><CommandMenu><button type="button" onClick={openReimport} disabled={state.access !== "verified" || formActive || state.dirty || state.status === "saving"}><FileJson size={17} aria-hidden />Импорт</button><button type="button" onClick={() => void exportValidationTrip()} disabled={validationBusy || formActive}><FileJson size={17} aria-hidden />Экспорт</button><button type="button" onClick={() => openDialog("settings")}><Settings2 size={17} aria-hidden />Настройки</button><button type="button" disabled={formActive || mapDirty || workInvalid || state.access !== "verified" || state.status !== "saved"} onClick={() => setHistoryOpen(true)}>История версий</button><button type="button" disabled={formActive} onClick={() => openDialog("dates")}>Даты поездки</button></CommandMenu></div></header>
+    <header data-trip-workspace={section} className={styles.top}>
+      <div className={styles.topInner}>
+        <Image className={styles.logo} src="/admin/travel-club.svg" width={68} height={32} alt="Travel Club" />
+        <div className={styles.title}><button type="button" title={trip.internal_title} onClick={() => openDialog("settings")}>{trip.internal_title}</button></div>
+        <div ref={setToolbarTarget} className={styles.toolbar} /><div className={styles.actions}><CommandMenu><button type="button" onClick={openReimport} disabled={state.access !== "verified" || formActive || state.dirty || state.status === "saving"}><FileJson size={17} aria-hidden />Импорт</button><button type="button" onClick={() => void exportValidationTrip()} disabled={validationBusy || formActive}><FileJson size={17} aria-hidden />Экспорт</button><button type="button" onClick={() => openDialog("settings")}><Settings2 size={17} aria-hidden />Настройки</button><button type="button" disabled={formActive || mapDirty || workInvalid || state.access !== "verified" || state.status !== "saved"} onClick={() => setHistoryOpen(true)}>История версий</button><button type="button" disabled={formActive} onClick={() => openDialog("dates")}>Даты поездки</button></CommandMenu></div>
+      </div>
+    </header>
+    <div className={styles.workspaceBody}>
     {section !== "client" && <nav className={styles.nav} aria-label="Разделы поездки">{workspaceSections.map(([id, label, Icon]) => <button key={id} type="button" aria-pressed={section === id} onClick={() => navigateWorkspace(id)}><Icon size={18} aria-hidden />{label}</button>)}</nav>}
     <DraftControls session={session} state={state} active={formSlot.id} blocked={formActive || mapDirty || workInvalid}
       recover={recoverForm} apply={reimportApplied} historyOpen={historyOpen} onHistoryClose={() => setHistoryOpen(false)} saveLabel={saveLabel} compactStatus={section === "client"} toolbarTarget={section === "client" ? clientToolbar : toolbarTarget}>
@@ -645,7 +651,7 @@ function Editor({ session }: { session: DraftSession }) {
     {dialog === "day" && day && <Modal variant="panel" title="Детали дня" onClose={closeDetailsDialog}>{inIssueContext("day", <DayForm day={day} tripId={document.id} onDirtyChange={updateFormDirty} onCancel={closeDetailsDialog} onSave={updated => { change({ days: trip.days.map(d => d.id === updated.id ? updated : d) }); closeDetailsDialog(); }} />)}</Modal>}
     {dialog === "rates" && <Modal title="Валюты и курсы" onClose={closeDetailsDialog}>{withHistoryError(<RatesForm trip={trip} onDirtyChange={updateFormDirty} onCancel={closeDetailsDialog} onSave={rates => { change({ rates }); closeDetailsDialog(); }} />)}</Modal>}
     {quickCost && <Modal variant="panel" title={`Стоимость: ${quickCost.title}`} onRequestClose={() => { if (formDirtyRef.current) { setNavigationNotice("Примените или отмените изменения стоимости."); return false; } return true; }} onClose={() => { finishForm(); setQuickCost(null); }}><QuickCostForm key={quickCost.id} initial={quickCost} trip={trip} onDirtyChange={updateFormDirty} onCancel={() => { finishForm(); setQuickCost(null); }} onSave={(item, rate) => { change({ items: trip.items.map(existing => existing.id === item.id ? item : existing), rates: rate ? [...trip.rates.filter(existing => existing.currency !== rate.currency), rate] : trip.rates }); finishForm(); setQuickCost(null); }} /></Modal>}
-    {editing && <Modal variant="panel" open={itemPanelOpen}
+    {editing && <Modal variant="panel" open={itemPanelOpen} headerExtra={<OverlayScrollbar scrollTarget="[data-event-scrollport]" />}
       title={editingSavedItem ? editingFlight ? "Редактирование авиаперелёта" : "Редактирование элемента" : editingFlight ? "Новый перелёт" : "Новый элемент"}
       onRequestClose={() => canCloseItemEditor("panel")}
       onClose={() => { if (itemPanelOpen) closeEditor(); setEditing(null); setEditingType(null); setActiveIssue(null); }}>
@@ -663,6 +669,7 @@ function Editor({ session }: { session: DraftSession }) {
     {airportEditing && airportFlight && <Modal variant="panel" open={airportPanelOpen} title={airportEditing.kind === "before" ? "Приезд в аэропорт" : "Выход из аэропорта"} onClose={() => { if (airportPanelOpen) finishForm(); setAirportPanelOpen(false); setAirportEditing(null); }}>{withHistoryError(<AirportBlockForm flight={airportFlight} days={days} kind={airportEditing.kind} onDirtyChange={updateFormDirty} onCancel={() => { finishForm(); setAirportPanelOpen(false); }} onSave={duration => { const field = airportEditing.kind === "before" ? "airport_before_minutes" : "airport_after_minutes"; change({ items: trip.items.map(item => item.id === airportFlight.id ? { ...item, [field]: duration } : item) }); finishForm(); setAirportPanelOpen(false); }} />)}</Modal>}
     {deleting && <Confirm title="Удалить элемент?" action="Удалить элемент" onClose={() => setDeleting(null)} onConfirm={() => { change({ items: trip.items.filter(i => i.id !== deleting.id) }); if (editing?.id === deleting.id && itemPanelOpen) closeEditor(); setDeleting(null); }}>«{deleting.title}» будет удалён из маршрута и сметы.{formDirty && (editing?.id === deleting.id) && " Несохранённые изменения в форме будут потеряны."}</Confirm>}
     {dateRemoval && <Confirm title="Сократить поездку?" action="Удалить дни и сохранить" onClose={restoreDates} onConfirm={() => { setDismissedDateError(error); void save(true); }}><p>Заполненные дни, которые будут удалены:</p><ul className="my-3 list-disc pl-5">{removedDates.map(date => <li key={date}><time dateTime={date}>{formatDate(date)}</time></li>)}</ul><p>Их элементы и заметки будут удалены. Отмена вернёт прежний диапазон поездки и сохранит содержимое дней.</p></Confirm>}
+    </div>
   </FormDraftContext.Provider>;
 }
 function AuthorizedEditor({ session }: { session: DraftSession }) {

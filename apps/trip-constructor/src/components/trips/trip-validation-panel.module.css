@@ -1,7 +1,7 @@
-﻿.panel { display: grid; gap: 1rem; min-width: 0; }
+.panel { display: grid; gap: 1.125rem; min-width: 0; }
 .header { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 1rem; }
 .header h2 { font-size: 1.25rem; font-weight: 600; }
-.header p { color: #64748b; margin-top: .25rem; }
+.header p { color: #64748b; margin-top: .4rem; }
 .counts { display: flex; flex-wrap: wrap; gap: .5rem 1rem; font-size: .875rem; color: #475569; }
 .filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: .75rem; }
 .filters label { display: grid; gap: .3rem; font-size: .875rem; font-weight: 500; }
@@ -55,7 +55,7 @@
 @media (max-width: 700px) { .reviewGrid { grid-template-columns: minmax(0, 1fr); } }
 
 .filterDetails { border: 1px solid var(--color-line); border-radius: 8px; background: var(--color-paper); padding: 0 12px; }
-.filterDetails summary { min-height: 40px; display: flex; align-items: center; cursor: pointer; font-size: 14px; font-weight: 620; color: var(--color-accent); }
+.filterDetails summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-size: 14px; font-weight: 620; color: var(--color-accent); }
 .filterDetails[open] { padding-bottom: 12px; }
 .filterDetails .filters { margin: 8px 0; }
 
@@ -64,5 +64,5 @@
 
 .filterDetails[open] { display: grid; gap: 12px; }
 .filterDetails[open] .filters { margin: 0; }
-.reviewGrid { margin-top: 4px; }
+
 .filters label { gap: 7px; }

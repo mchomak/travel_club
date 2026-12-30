@@ -24,7 +24,7 @@ function placePopup(trigger: HTMLElement, preferredWidth: number, preferredHeigh
 function iso(date: Date) { return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`; }
 function parse(value: string) { const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value); return match ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])) : new Date(); }
 
-export function BrandDate({ ref, type: _type, ...props }: ComponentProps<"input">) {
+export function BrandDate({ ref, type: _type, dateDisplay, ...props }: ComponentProps<"input"> & { dateDisplay?: string }) {
   void _type;
   const input = useRef<HTMLInputElement>(null);
   const [portal, setPortal] = useState<Element | null>(null);
@@ -55,8 +55,9 @@ export function BrandDate({ ref, type: _type, ...props }: ComponentProps<"input"
     node.dispatchEvent(new Event("change", { bubbles: true }));
     setOpen(false); trigger.current?.focus();
   }
-  return <span className={styles.date}>
+  return <span className={styles.date} data-formatted={dateDisplay ? true : undefined}>
     <input {...props} type="date" onChange={event => { setSelectedDate(event.target.value); props.onChange?.(event); }} ref={node => { input.current = node; assignRef(ref, node); }} />
+    {dateDisplay && <span aria-hidden className={styles.dateDisplay}>{dateDisplay}</span>}
     <button ref={trigger} className={styles.dateTrigger} type="button" aria-label="Открыть календарь" aria-expanded={open} disabled={props.disabled} onClick={() => { if (!open) { setMonth(parse(input.current?.value ?? "")); setSelectedDate(input.current?.value ?? ""); setPortal(trigger.current?.closest('[role="dialog"]') ?? document.body); } setOpen(!open); }}><CalendarDays size={18} aria-hidden /></button>
     {open && portal && createPortal(<div ref={popup} data-brand-popup role="dialog" aria-label="Выбор даты" className={styles.calendar} style={position}>
       <div className={styles.calendarHead}><button type="button" aria-label="Предыдущий месяц" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}><ChevronLeft size={18} /></button>

@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { BedDouble, BusFront, CarFront, Coffee, Footprints, Landmark, Plane, Plus, Shield, Utensils, ChevronRight } from "lucide-react";
+import { BedDouble, BusFront, CarFront, Coffee, Footprints, Landmark, Plane, Plus, Shield, Utensils, ChevronDown, ChevronRight, ListOrdered } from "lucide-react";
 import type { Calculation, ItemInput, TripInput } from "@/lib/contracts";
 import { minuteOfTime, timeOfMinute } from "@/lib/calendar-interaction";
 import { getDayProgram, reviewTrip } from "@/lib/day-program";
@@ -85,8 +85,14 @@ export function DayView({ trip, dayId, calculation, selectedItemId, onOpen, onDe
                 {item.description && <small>{item.description}</small>}
               </span>
             </button>
-            {field && onClarify ? <button type="button" className={styles.clarify} onClick={() => onClarify(item.id, field)}>{field === "unit_price" ? "\u0423\u0442\u043e\u0447\u043d\u0438\u0442\u044c \u0446\u0435\u043d\u0443" : (field === "start_time" || field === "end_time") ? "\u0423\u0442\u043e\u0447\u043d\u0438\u0442\u044c \u0432\u0440\u0435\u043c\u044f" : "\u0423\u0442\u043e\u0447\u043d\u0438\u0442\u044c \u0434\u0435\u0442\u0430\u043b\u0438"}</button> : <span className={styles.price}>{price && item.included ? formatMoney(price, trip.base_currency) : "\u2014"}</span>}<ChevronRight aria-hidden size={18} /></div>
-            {!!item.stages?.length && <ul className={styles.stages}>{item.stages.map(stage => <li key={stage.id}>{stage.start_time?.slice(0, 5)} {stage.title}</li>)}</ul>}
+            <div className={styles.entryActions}>{field && onClarify ? <button type="button" className={styles.clarify} onClick={() => onClarify(item.id, field)}>{field === "unit_price" ? "\u0423\u0442\u043e\u0447\u043d\u0438\u0442\u044c \u0446\u0435\u043d\u0443" : (field === "start_time" || field === "end_time") ? "\u0423\u0442\u043e\u0447\u043d\u0438\u0442\u044c \u0432\u0440\u0435\u043c\u044f" : "\u0423\u0442\u043e\u0447\u043d\u0438\u0442\u044c \u0434\u0435\u0442\u0430\u043b\u0438"}</button> : <span className={styles.price}>{price && item.included ? formatMoney(price, trip.base_currency) : "\u2014"}</span>}<ChevronRight aria-hidden size={18} /></div></div>
+            {!!item.stages?.length && <details className={styles.stages}>
+              <summary><ListOrdered size={17} aria-hidden /><span>Этапы события <small>{item.stages.length}</small></span><ChevronDown size={18} aria-hidden /></summary>
+              <ol>{item.stages.map(stage => <li key={stage.id}>
+                {stage.start_time && <time dateTime={stage.start_time}>{stage.start_time.slice(0, 5)}</time>}
+                <span>{stage.title}</span>
+              </li>)}</ol>
+            </details>}
             {order.length > 1 && <div className={styles.reorder}>
               <button type="button" aria-label={`Поднять «${item.title}»`} disabled={index <= 0} onClick={() => reorder(item, -1)}>↑</button>
               <button type="button" aria-label={`Опустить «${item.title}»`} disabled={index >= order.length - 1} onClick={() => reorder(item, 1)}>↓</button>

@@ -3,38 +3,49 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import styles from "./event-playground.module.css";
 
-/** A visual overlay for the panel's native scroll position; the panel remains the scroll container. */
-export function OverlayScrollbar() {
+/** Mirrors a native scroll container without reserving space for its scrollbar. */
+export function OverlayScrollbar({ scrollTarget }: { scrollTarget?: string }) {
   const anchor = useRef<HTMLDivElement>(null);
   const track = useRef<HTMLDivElement>(null);
   const scrollport = useRef<HTMLElement | null>(null);
   const drag = useRef<{ pointer: number; startY: number; startScroll: number } | null>(null);
-  const [size, setSize] = useState({ height: 0, thumb: 0, top: 0, max: 0, scroll: 0, id: "" });
+  const [size, setSize] = useState({ height: 0, thumb: 0, top: 0, max: 0, scroll: 0, offset: 0, id: "" });
   const scrollable = size.max > 0;
 
   useEffect(() => {
-    const panel = anchor.current?.closest<HTMLElement>(".modal-panel");
-    if (!panel) return;
-    scrollport.current = panel;
+    const origin = anchor.current;
+    const panel = origin?.closest<HTMLElement>(".modal-panel");
+    const target = scrollTarget ? panel?.querySelector<HTMLElement>(scrollTarget) : panel;
+    if (!origin || !panel || !target) return;
+    scrollport.current = target;
     const update = () => {
-      const height = panel.clientHeight, max = Math.max(0, panel.scrollHeight - height);
-      const thumb = max ? Math.max(32, height * height / panel.scrollHeight) : 0;
-      setSize(previous => {
-        const next = { height, thumb, max, top: max ? panel.scrollTop / max * (height - thumb) : 0, scroll: panel.scrollTop, id: panel.id };
-        return Object.keys(next).every(key => next[key as keyof typeof next] === previous[key as keyof typeof next]) ? previous : next;
-      });
+      const height = target.clientHeight;
+      const max = Math.max(0, target.scrollHeight - height);
+      const thumb = max ? Math.min(height, Math.max(32, height * height / target.scrollHeight)) : 0;
+      const offset = scrollTarget ? target.getBoundingClientRect().top - origin.getBoundingClientRect().top : 0;
+      const next = { height, thumb, max, top: max ? target.scrollTop / max * (height - thumb) : 0, scroll: target.scrollTop, offset, id: target.id };
+      setSize(previous => Object.keys(next).every(key => next[key as keyof typeof next] === previous[key as keyof typeof next]) ? previous : next);
     };
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
-    observer?.observe(panel);
+    observer?.observe(target);
     const form = panel.querySelector("form");
-    if (form) observer?.observe(form);
-    const fallback = !observer && form ? new MutationObserver(update) : null;
-    if (fallback && form) fallback.observe(form, { subtree: true, childList: true, attributes: true, attributeFilter: ["open", "hidden", "style"] });
-    panel.addEventListener("scroll", update, { passive: true });
+    const header = origin.closest("header");
+    if (form && form !== target) observer?.observe(form);
+    if (header) observer?.observe(header);
+    // Tabs and accordions can change scrollHeight without resizing the scrollport.
+    const contentObserver = new MutationObserver(update);
+    contentObserver.observe(target, { subtree: true, childList: true, attributes: true, attributeFilter: ["open", "hidden", "style"] });
+    target.addEventListener("scroll", update, { passive: true });
     window.addEventListener("resize", update);
     update();
-    return () => { panel.removeEventListener("scroll", update); window.removeEventListener("resize", update); observer?.disconnect(); fallback?.disconnect(); scrollport.current = null; };
-  }, []);
+    return () => {
+      target.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+      observer?.disconnect();
+      contentObserver.disconnect();
+      scrollport.current = null;
+    };
+  }, [scrollTarget]);
 
   useEffect(() => {
     const element = track.current;
@@ -72,6 +83,6 @@ export function OverlayScrollbar() {
     else if (event.key === "Home" || event.key === "End") { event.preventDefault(); panel.scrollTop = event.key === "Home" ? 0 : size.max; }
   };
   return <div ref={anchor} className={styles.scrollAnchor}>
-    {scrollable && <div ref={track} className={styles.scrollTrack} role="scrollbar" aria-label="Прокрутка редактора" aria-controls={size.id} aria-orientation="vertical" aria-valuemin={0} aria-valuemax={Math.round(size.max)} aria-valuenow={Math.round(size.scroll)} tabIndex={0} style={{ height: size.height }} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }} onKeyDown={onKeyDown}><span className={styles.scrollThumb} style={{ height: size.thumb, transform: `translateY(${size.top}px)` }} /></div>}
+    {scrollable && <div ref={track} className={styles.scrollTrack} role="scrollbar" aria-label="Прокрутка редактора" aria-controls={size.id} aria-orientation="vertical" aria-valuemin={0} aria-valuemax={Math.round(size.max)} aria-valuenow={Math.round(size.scroll)} tabIndex={0} style={{ height: size.height, top: size.offset }} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }} onKeyDown={onKeyDown}><span className={styles.scrollThumb} style={{ height: size.thumb, transform: `translateY(${size.top}px)` }} /></div>}
   </div>;
 }

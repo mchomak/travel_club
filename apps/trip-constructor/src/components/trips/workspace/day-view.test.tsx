@@ -44,7 +44,7 @@ test("clarify chooses the first issue and passes its field to the editor", () =>
   const clarify = vi.fn();
   render(<DayView trip={trip} dayId={day.id} selectedItemId={null} onOpen={vi.fn()} onClarify={clarify} onFreeTime={vi.fn()} onReorder={vi.fn()} onDetails={vi.fn()} />);
   const action = screen.getByRole("button", { name: /^\u0423\u0442\u043e\u0447\u043d\u0438\u0442\u044c \u0446\u0435\u043d\u0443$/ });
-  expect(action.parentElement).toContainElement(screen.getByRole("button", { name: /Walk/ }));
+  expect(action.closest("li")).toContainElement(screen.getByRole("button", { name: /Walk/ }));
   fireEvent.click(action);
   expect(clarify).toHaveBeenCalledWith(item.id, "unit_price");
 });
