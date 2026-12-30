@@ -356,11 +356,13 @@ test("a client sees only published updates until their link is replaced or disab
   const hotel = { ...newItem("hotel", trip.days[0], "RUB", trip.start_date), title: "Отель А", check_in_time: "15:00", check_out_time: "11:00" };
   const initial = await updateFixture(page, { ...trip, client_title: firstTitle, internal_note: "PRIVATE_E2E_NOTES", cover_photo_id: photoA, days: trip.days.map((day, index) => index ? day : { ...day, photo_id: photoA }), items: [item, hotel].map(value => ({ ...value, original_amount: "0", normalized_amount: "0", rate_used: "1" })) });
   await page.goto(`/admin/trips/${trip.id}?section=client`);
+  await page.getByRole("button", { name: "Ссылка для клиента", exact: true }).click();
   await page.getByRole("button", { name: "Опубликовать" }).click();
-  const address = page.getByLabel("Ссылка для клиента", { exact: true });
+  const address = page.getByRole("textbox", { name: "Ссылка для клиента", exact: true });
   await expect(address).not.toHaveValue("");
   const original = await address.inputValue();
   await page.reload();
+  await page.getByRole("button", { name: "Ссылка для клиента", exact: true }).click();
   await expect(address).toHaveValue(original);
 
   const anonymous = await browser.newContext();
@@ -419,6 +421,7 @@ test("a client sees only published updates until their link is replaced or disab
     await expect(page.getByRole("alert").filter({ hasText: "Поездка изменилась. Вернитесь в редактор" })).toBeVisible();
     await expect(address).toHaveValue(original);
     await page.reload();
+    await page.getByRole("button", { name: "Ссылка для клиента", exact: true }).click();
     const publication = page.waitForResponse(response => response.url().includes(`/api/trips/${trip.id}/public-link`) && response.request().method() === "POST");
     await page.getByRole("button", { name: "Обновить публикацию" }).click();
     expect((await publication).status()).toBe(200);
@@ -1360,13 +1363,14 @@ test("calendar opens overnight travel and hotel from a tablet without page overf
   await checkOut.click();
   await panel.locator("summary").getByText("Маршрут", { exact: true }).click();
   await expect(panel.getByLabel("Название события")).toHaveValue("Отель у моря");
-  await panel.locator("summary").getByText("Расписание", { exact: true }).click();
+  await panel.getByRole("tab", { name: "Расписание", exact: true }).click();
   await expect(panel.getByRole("group", { name: "Выезд" }).getByLabel("Местное время")).toHaveValue(/^11:00(?::00)?$/);
   await panel.getByRole("button", { name: "Отмена", exact: true }).click();
   await page.reload();
   await secondDay.getByRole("button", { name: "Открыть перелёт Рейс после полуночи, 2026-10-02, 00:00 — 01:00" }).click();
-  await panel.locator("summary").getByText("Расписание", { exact: true }).click();
+  await panel.getByRole("tab", { name: "Расписание", exact: true }).click();
   await expect(panel.getByRole("combobox", { name: "Дата окончания" }).locator("..").locator("select")).toHaveValue(trip.days[1].id);
+  await panel.getByRole("tab", { name: "Основное", exact: true }).click();
   await panel.getByText("Билеты и ссылки", { exact: true }).click();
   await expect(ticketLink).toHaveAttribute("href", "https://example.com/ticket");
   await panel.getByRole("button", { name: "Отмена", exact: true }).click();
@@ -1376,6 +1380,7 @@ test("calendar opens overnight travel and hotel from a tablet without page overf
   await page.getByRole("navigation", { name: "Разделы поездки" }).getByRole("button", { name: "Календарь" }).click();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.setViewportSize({ width: 390, height: 844 });
+  await selectBrand(calendar.getByRole("combobox", { name: "Масштаб календаря", exact: true }), "1");
   await expect(calendar.locator(".trip-calendar-day-heading")).toHaveCount(1);
   const before = await calendar.locator(".trip-calendar-day-heading strong").textContent();
   await calendar.getByRole("button", { name: "Следующие дни" }).click();

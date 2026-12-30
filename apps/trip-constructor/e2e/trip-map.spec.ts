@@ -243,7 +243,7 @@ test('real Leaflet route, mode and boundaries survive save/reload/duplicate; mis
   await expect(section(page)).toContainText('Неполный итог');
   await chooseDay(page, 1);
   await expect(leg.getByRole('button', { name: /Пешком/ })).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('main').getByRole('link', { name: 'Поездки', exact: true }).click();
+  await page.getByRole('link', { name: 'Поездки', exact: true }).click();
   await page.locator('.trip-row').filter({ hasText: trip.internal_title }).getByRole('button', { name: 'Копировать' }).click();
   await page.getByRole('dialog', { name: 'Копировать поездку?' }).getByRole('button', { name: 'Создать копию' }).click();
   await expect(page).toHaveURL(/\/admin\/trips\/[^/]+$/);
