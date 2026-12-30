@@ -1,11 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Eye, EyeOff } from "lucide-react";
 import { authApi } from "@/lib/api";
 import { announceDraftLogin, closeDrafts } from "@/lib/draft-session";
 import { safeAuthReturnTarget } from "@/lib/return-target";
+
+const subscribeHydration = () => () => {};
+const clientHydrated = () => true;
+const serverHydrated = () => false;
 
 export function LoginForm({ next = "/home" }: { next?: string }) {
   const router = useRouter();
@@ -14,10 +18,11 @@ export function LoginForm({ next = "/home" }: { next?: string }) {
   const [visible, setVisible] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const hydrated = useSyncExternalStore(subscribeHydration, clientHydrated, serverHydrated);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending) return;
+    if (!hydrated || pending) return;
     setPending(true); setError("");
     try {
       const account = await authApi.login(login, password);
@@ -30,7 +35,7 @@ export function LoginForm({ next = "/home" }: { next?: string }) {
     } finally { setPending(false); }
   }
 
-  return <form onSubmit={submit} className="space-y-6" aria-describedby={error ? "login-error" : undefined}>
+  return <form method="post" onSubmit={submit} className="space-y-6" aria-describedby={error ? "login-error" : undefined}>
     <div><label htmlFor="login" className="mb-2 block font-medium">Логин</label>
       <input id="login" name="login" autoComplete="username" required maxLength={120}
         value={login} onChange={event => setLogin(event.target.value)} /></div>
@@ -43,7 +48,7 @@ export function LoginForm({ next = "/home" }: { next?: string }) {
           {visible ? <EyeOff size={19} /> : <Eye size={19} />}
         </button></div></div>
     {error && <p id="login-error" role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
-    <button type="submit" className="primary-button w-full" disabled={pending}>
+    <button type="submit" className="primary-button w-full" disabled={!hydrated || pending}>
       {pending ? "Входим…" : <>Войти в кабинет <ArrowRight size={18} aria-hidden /></>}
     </button>
   </form>;

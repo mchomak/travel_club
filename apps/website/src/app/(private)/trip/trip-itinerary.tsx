@@ -304,7 +304,7 @@ export function TripItinerary({ trip, photoBase, overviewMapSrc, editing = false
     <section id="about" className={s.about} data-geography={hasGeography}>
       <div>
         <h2>О путешествии</h2>
-        {about && <p className={s.aboutCopy} style={introColor ? { color: introColor.ink } : undefined}>{about}</p>}
+        {about && <p className={s.aboutCopy} style={introColor ? { color: introColor.ink } : undefined} tabIndex={editing ? 0 : undefined} role={editing ? "button" : undefined} data-editor-field={editing ? "trip-note" : undefined}>{about}</p>}
         {!places.length && !countries.length && !note && <p className={s.aboutCopy}>Описание путешествия пока не добавлено.</p>}
       </div>
       {hasGeography && <div className={s.geography}>

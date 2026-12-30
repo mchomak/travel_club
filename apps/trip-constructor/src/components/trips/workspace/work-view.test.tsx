@@ -63,7 +63,11 @@ test("owner notes edit source fields, retain focus when cleared, and navigate", 
 
 test("records can be edited, checked, deleted and restored without reverting other edits", () => {
   const { changes } = setup();
-  fireEvent.change(screen.getByLabelText("Новая заметка"), { target: { value: "Помнить" } });
+  const newNote = screen.getByLabelText("Новая заметка");
+  expect(newNote.tagName).toBe("TEXTAREA");
+  expect(newNote).toHaveAttribute("rows", "3");
+  expect(newNote).toHaveAttribute("maxLength", "8000");
+  fireEvent.change(newNote, { target: { value: "Помнить\nвзять билеты" } });
   fireEvent.click(screen.getByRole("button", { name: "Добавить заметку" }));
   fireEvent.change(screen.getByLabelText("Новое дело"), { target: { value: "Позвонить" } });
   fireEvent.click(screen.getByRole("button", { name: "Добавить" }));
@@ -73,7 +77,7 @@ test("records can be edited, checked, deleted and restored without reverting oth
   fireEvent.click(screen.getByRole("button", { name: "Удалить заметку" }));
   fireEvent.change(screen.getByLabelText("Роль контакта 1"), { target: { value: "Организатор" } });
   fireEvent.click(screen.getByRole("button", { name: "Отменить" }));
-  expect(screen.getByLabelText("Отдельная заметка 1")).toHaveValue("Помнить");
+  expect(screen.getByLabelText("Отдельная заметка 1")).toHaveValue("Помнить\nвзять билеты");
   expect(screen.getByLabelText("Выполнено: Позвонить")).toBeChecked();
   expect(changes.mock.lastCall?.[0].contacts[0]).toMatchObject({ name: "Гид", role: "Организатор" });
   fireEvent.click(screen.getByRole("button", { name: "Удалить дело 1" }));

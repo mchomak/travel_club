@@ -348,6 +348,8 @@ Travel Club — monorepo с тремя самостоятельными Next.js-
 
 В Constructor обзорная статическая карта редактируется в блоке «Карты путешествия» компонента `apps/trip-constructor/src/components/trips/travel-maps.tsx`; backend маршруты находятся в `backend/app/static_map_routes.py`. Выбери и подтверди точки, расставь их по порядку и создай карту; карта дня и редактирование переездов находятся в `apps/trip-constructor/src/components/trips/workspace/map-view.tsx` и `map-transfer-panel.tsx`. `GEOAPIFY_ROUTING_API_KEY` необязателен: он используется только для серверного расчёта маршрутов, а при пустом значении используется `GEOAPIFY_API_KEY`.
 
+Клиентская редакция конструктора находится в `apps/trip-constructor/src/components/trips/workspace/client-view.tsx`: она показывает Website-шаблон `/trip/preview/:id?editor=1` во фрейме и связывает поля и координаты через origin-проверенный `postMessage`. Website сохраняет собственную разметку и отдаёт авторизованный предпросмотр; Constructor держит изменяемый клиентский черновик отдельно от сохранённой версии, а сохранение и публикация остаются отдельными действиями. Для Website origin используй `NEXT_PUBLIC_WEBSITE_URL`, если задан; без настройки Constructor на localhost:3101 направляет Website-запросы через gateway localhost:3000. При разных origin редактор остаётся доступен в локальном режиме без встроенного Website-фрейма.
+
 ### Запуск и общие проверки (PowerShell)
 
 Первый локальный запуск:
