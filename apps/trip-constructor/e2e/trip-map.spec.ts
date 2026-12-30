@@ -136,7 +136,7 @@ test('map, review and budget remain visible alongside long lists on iPad sizes',
     await page.setViewportSize(viewport);
     await page.goto(`/admin/trips/${trip.id}?section=map&day=${trip.days[0].id}`);
     await expect(map(page)).toBeVisible();
-    await section(page).getByText('Точка 24', { exact: true }).scrollIntoViewIfNeeded();
+    await section(page).getByRole('list', { name: 'Места дня' }).getByText('Точка 24', { exact: true }).scrollIntoViewIfNeeded();
     await checkSticky(map(page));
     if (qa) await page.screenshot({ path: path.join(qa, `sticky-map-${viewport.width}.png`), animations: 'disabled' });
 
