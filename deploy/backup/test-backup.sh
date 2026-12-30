@@ -16,15 +16,16 @@ cat > "$work/bin/docker" <<'SH'
 #!/bin/sh
 printf "%s\n" "$*" >> "$DOCKER_LOG"
 case "$*" in
-  *pg_dump*) [ "${FAIL_DUMP:-0}" = 0 ] || exit 1; printf 'valid dump' ;;
+  *pg_dump*) cat > "$DOCKER_STDIN"; [ "${FAIL_DUMP:-0}" = 0 ] || exit 1; printf 'valid dump' ;;
   *pg_restore*) [ "${FAIL_VERIFY:-0}" = 0 ] || exit 1; cat >/dev/null ;;
   *) exit 1 ;;
 esac
 SH
 chmod +x "$work/bin/"*
-export PATH="$work/bin:$PATH" DOCKER_LOG="$work/docker.log"
+export PATH="$work/bin:$PATH" DOCKER_LOG="$work/docker.log" DOCKER_STDIN="$work/docker-stdin"
 script=$(cd "$(dirname "$0")" && pwd)/backup.sh
-bash "$script" private "$work/checkout" "$work/backups" 2
+printf "parent input\n" | bash "$script" private "$work/checkout" "$work/backups" 2
+[ ! -s "$DOCKER_STDIN" ]
 [ "$(find "$work/backups/private" -name '*.dump' | wc -l)" -eq 1 ]
 if FAIL_DUMP=1 bash "$script" private "$work/checkout" "$work/backups" 2; then exit 1; fi
 [ "$(find "$work/backups/private" -type f ! -name '.lock' | wc -l)" -eq 1 ]

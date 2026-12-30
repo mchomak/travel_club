@@ -24,7 +24,7 @@ cd "$checkout"
 compose=(docker compose -p travel_club -f compose.deploy.yaml)
 tmp=$(mktemp "$root/$kind/.dump.XXXXXXXX")
 trap 'rm -f -- "$tmp"' EXIT
-"${compose[@]}" exec -T "$service" sh -lc "pg_dump -U \"\$POSTGRES_USER\" -d $db -Fc" > "$tmp"
+"${compose[@]}" exec -T "$service" sh -lc "pg_dump -U \"\$POSTGRES_USER\" -d $db -Fc" < /dev/null > "$tmp"
 test -s "$tmp"
 "${compose[@]}" exec -T "$service" pg_restore --list < "$tmp" > /dev/null
 # A unique suffix avoids collisions between runs started in the same second.
