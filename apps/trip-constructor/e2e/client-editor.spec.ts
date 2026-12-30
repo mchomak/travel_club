@@ -74,6 +74,13 @@ test("client editor previews draft changes and keeps publication separate", asyn
   await frame.getByRole("button", { name: "Изменить обложку" }).click();
   const cover = page.getByRole("group", { name: "Редактирование: Обложка" });
   await cover.getByText("Выбрать из галереи").click();
+  const footer = cover.getByRole("button", { name: "Сохранить поле" });
+  const beforeScroll = await footer.boundingBox();
+  const scrollTop = await cover.getByText("Выбрать из галереи").evaluate(element => { const body = element.parentElement?.parentElement; body?.scrollTo(0, 1000); return body?.scrollTop ?? 0; });
+  expect(scrollTop).toBeGreaterThan(0);
+  const afterScroll = await footer.boundingBox();
+  expect(afterScroll?.y).toBe(beforeScroll?.y);
+  await expect(footer).toBeInViewport();
   await cover.getByRole("button", { name: "Ночная панорама Шанхая с реки" }).click();
   await cover.getByRole("button", { name: "Сохранить поле" }).click();
   await expect.poll(async () => (await (await page.request.get(`/api/trips/${trip.id}`)).json() as TripDocument).cover_photo_id, { timeout: 20000 }).toBe("shanghai-night");

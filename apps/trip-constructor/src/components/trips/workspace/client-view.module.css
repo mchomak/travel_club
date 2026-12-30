@@ -138,11 +138,12 @@
 .resources p, .resources ul { margin-top:16px; }
 .resources a { display:inline-block; padding:10px 0; text-decoration:underline; }
 
-.editPanel { position:fixed; z-index:100; overflow:auto; scrollbar-gutter:stable; scrollbar-width:thin; scrollbar-color:var(--constructor-line-05) transparent; padding:16px; border:1px solid var(--constructor-line-05); border-radius:12px; background:var(--constructor-surface-16); color:var(--constructor-ink-01); box-shadow:0 8px 28px var(--constructor-shadow-popover); }
+.editPanel { position:fixed; z-index:100; display:flex; flex-direction:column; overflow:hidden; padding:16px; border:1px solid var(--constructor-line-05); border-radius:12px; background:var(--constructor-surface-16); color:var(--constructor-ink-01); box-shadow:0 8px 28px var(--constructor-shadow-popover); }
+.panelBody { min-height:0; overflow:auto; scrollbar-gutter:stable; scrollbar-width:thin; scrollbar-color:var(--constructor-line-05) transparent; }
 .editPanel label { display:grid; gap:5px; margin:0 0 12px; }
 .editPanel input, .editPanel textarea, .editPanel select { width:100%; min-width:0; }
 .editPanel textarea { min-height:110px; max-height:40vh; }
-.panelActions { display:flex; justify-content:flex-end; margin-top:12px; }
+.panelActions { display:flex; flex:none; justify-content:flex-end; margin-top:12px; }
 .panelHint { margin-top:12px; font-size:12px; }
 .panelNotice { position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 .gallery { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
