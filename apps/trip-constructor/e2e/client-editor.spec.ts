@@ -75,11 +75,23 @@ test("client editor previews draft changes and keeps publication separate", asyn
   const cover = page.getByRole("group", { name: "Редактирование: Обложка" });
   await cover.getByText("Выбрать из галереи").click();
   const footer = cover.getByRole("button", { name: "Сохранить поле" });
-  const beforeScroll = await footer.boundingBox();
-  const scrollTop = await cover.getByText("Выбрать из галереи").evaluate(element => { const body = element.parentElement?.parentElement; body?.scrollTo(0, 1000); return body?.scrollTop ?? 0; });
-  expect(scrollTop).toBeGreaterThan(0);
-  const afterScroll = await footer.boundingBox();
-  expect(afterScroll?.y).toBe(beforeScroll?.y);
+  const geometry = await cover.evaluate(async panel => {
+    const settle = () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    const button = panel.querySelector<HTMLElement>('[aria-label="Сохранить поле"]')!;
+    const body = panel.querySelector("details")!.parentElement!;
+    const measure = () => {
+      const outer = panel.getBoundingClientRect(), action = button.getBoundingClientRect();
+      return { gap: outer.bottom - action.bottom, contained: action.top >= outer.top && action.bottom <= outer.bottom && action.left >= outer.left && action.right <= outer.right && action.top >= 0 && action.bottom <= window.innerHeight };
+    };
+    await settle();
+    const before = measure();
+    body.scrollTo(0, 1000);
+    await settle();
+    return { before, after: measure(), scrollTop: body.scrollTop };
+  });
+  expect(geometry.scrollTop).toBeGreaterThan(0);
+  expect(geometry.before.contained && geometry.after.contained).toBe(true);
+  expect(Math.abs(geometry.after.gap - geometry.before.gap)).toBeLessThan(1);
   await expect(footer).toBeInViewport();
   await cover.getByRole("button", { name: "Ночная панорама Шанхая с реки" }).click();
   await cover.getByRole("button", { name: "Сохранить поле" }).click();
