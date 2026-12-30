@@ -50,7 +50,9 @@ test("client editor previews draft changes and keeps publication separate", asyn
   await page.goto(`/admin/trips/${trip.id}?workspace=v2&section=client`);
   const frame = page.frameLocator('iframe[title="Предпросмотр клиентской программы"]');
   await expect(frame.locator('[data-editor-field="trip-title"]')).toHaveText("Исходная поездка");
+  const frameTop = (await page.locator('iframe[title="Предпросмотр клиентской программы"]').boundingBox())!.y;
   await frame.locator('[data-editor-field="trip-title"]').click();
+  expect((await page.locator('iframe[title="Предпросмотр клиентской программы"]').boundingBox())!.y).toBe(frameTop);
   const title = page.getByRole("group", { name: "Редактирование: Название поездки для клиента" });
   await expect(title.getByLabel("Название поездки для клиента")).toBeFocused();
   await title.getByLabel("Название поездки для клиента").fill("Поездка для клиента");
