@@ -1,52 +1,71 @@
 import Image from "next/image";
-import styles from "./services.module.css";
+import s from "./services.module.css";
+import page from "./experiment-home.module.css";
 
-function Photo({ src, alt, wide = false }: { src: string; alt: string; wide?: boolean }) {
-  return <Image className={`${styles.photo} ${wide ? styles.widePhoto : ""}`} src={src} alt={alt} width={2000} height={1333} sizes="(max-width: 700px) 100vw, 60vw" unoptimized />;
+const tariffs = [
+  { name: "Base", price: "7 000", days: "До 10 дней", scope: "Одна страна, одно место проживания", detail: "План по дням без привязки ко времени", edits: "Один раунд правок" },
+  { name: "Plus", price: "15 000", days: "До 14 дней", scope: "Одна страна, до трёх мест проживания", detail: "Расписание по времени и до двух переездов", edits: "Два раунда правок" },
+  { name: "Global", price: "25 000", days: "До 30 дней", scope: "До трёх стран и пяти мест проживания", detail: "Международная логистика и до четырёх переездов", edits: "Два раунда правок" },
+];
+
+function Plans() {
+  return <section id="plans" className={s.plans} aria-label="Тарифы Travel Design">
+    {tariffs.map(tariff => <article key={tariff.name} className={tariff.name === "Plus" ? s.plus : undefined}>
+      <h4>{tariff.name}</h4>
+      <p className={s.price}>от <strong>{tariff.price}</strong> ₽</p>
+      <ul>
+        <li>{tariff.days}</li>
+        <li>{tariff.scope}</li>
+        <li>{tariff.detail}</li>
+        <li>{tariff.edits}</li>
+      </ul>
+    </article>)}
+  </section>;
 }
 
-function Action({ href, children, red = false }: { href: string; children: string; red?: boolean }) {
-  return <a className={`${styles.action} ${red ? styles.redAction : ""}`} href={href}>{children}<span aria-hidden="true">↗</span></a>;
+function OtherServices() {
+  return <section className={s.other} id="other-services" aria-label="Консультация и поддержка">
+    <article>
+      <Image src="/website/assets/photos/istanbul-tea-kubra.jpg" width={720} height={400} alt="Чай на террасе в Стамбуле" unoptimized />
+      <div>
+        <h3>Travel Consult</h3>
+        <p>За час онлайн сравним до трёх направлений, обсудим сезон и бюджет. После встречи пришлём рекомендации в письменном виде.</p>
+        <a className={page.button} href="/start">Записаться на консультацию</a>
+      </div>
+    </article>
+    <article>
+      <Image src="/website/assets/photos/test3-4401167.jpg" width={720} height={400} alt="У выхода на посадку" unoptimized />
+      <div>
+        <h3>Travel Support</h3>
+        <p>Если в дороге изменятся планы, поможем разобраться с транспортом и перестроить день. Семь дней на связи в мессенджере по согласованному графику.</p>
+        <a className={page.button} href="/start">Обсудить поддержку</a>
+      </div>
+    </article>
+  </section>;
 }
 
 export function Services() {
-  return <section className={styles.services} id="formats" aria-labelledby="formats-title" data-design-section="formats">
-    <div className={styles.wrap}>
-      <div className={styles.intro}>
-        <div><h2 id="formats-title">Продуманные <em>путешествия</em><span className={styles.dot}>.</span></h2><p className={styles.introText}>Четыре услуги — от выбора направления и разработки маршрута до поддержки в дороге и знакомства с Москвой.</p></div>
-        <Photo src="/website/assets/photos/test3-37178122.jpg" alt="Панорама Стамбула и мечети на берегу Босфора" />
+  return <div className={s.services}>
+    <section id="formats" aria-labelledby="formats-title" className={s.design}>
+      <div className={s.intro}>
+        <h2 id="formats-title">Путешествуйте<br />по-своему.</h2>
+        <a href="/start?format=undecided" className={page.link}>Помогите выбрать</a>
       </div>
-      <article className={styles.feature}>
-        <div className={styles.identity}><span className={styles.number}>01</span><div><p className={styles.eyebrow}>Персональная консультация</p><h3>Travel Consult</h3><p className={styles.subtitle}>Помогаем определиться с направлением, датами, бюджетом и форматом поездки.</p></div></div>
-        <div className={styles.copy}><p>Обсуждаем ваши идеи, интересы и планы на путешествие.</p><p>Результат — рекомендации и понятный план дальнейших действий.</p><Action href="/start">Записаться на консультацию</Action></div>
+      <article className={s.feature}>
+        <div className={s.image}>
+          <Image src="/website/assets/photos/thailand-boat.jpg" fill sizes="(max-width: 680px) 100vw, 55vw" alt="Лодка у известняковых скал Таиланда" unoptimized />
+          <svg className={s.track} viewBox="0 0 640 320" fill="none" aria-hidden="true">
+            <path d="M0 213 C78 230 126 116 214 147 S344 264 404 217 S466 94 521 108 S596 111 640 54" />
+          </svg>
+        </div>
+        <div className={s.copy}>
+          <h3>Travel Design</h3>
+          <p>Ваш индивидуальный маршрут. Подберём места, свяжем их удобными переездами и составим программу по дням с ориентиром по бюджету.</p>
+          <a className={page.button} href="/start?format=route">Создать маршрут</a>
+        </div>
       </article>
-      <div className={`${styles.intro} ${styles.designIntro}`}>
-        <div><h2>Маршрут, созданный <em>для вас</em><span className={styles.dot}>.</span></h2><p className={styles.introText}>Путешествие начинается с продуманного плана.</p></div>
-        <Photo src="/website/assets/photos/test3-36086093.jpg" alt="Дорога вдоль средиземноморского побережья" wide />
-      </div>
-      <article className={styles.feature}>
-        <div className={styles.identity}><span className={styles.number}>02</span><div><p className={styles.eyebrow}>Индивидуальный маршрут</p><h3>Travel Design</h3><p className={styles.subtitle}>Создание маршрута вашего путешествия.</p></div></div>
-        <div className={styles.copy}><p>Создаём индивидуальный маршрут с учётом ваших интересов, времени и бюджета: программа по дням, места, логистика и рекомендации.</p></div>
-      </article>
-      <div className={styles.tariffs} aria-label="Тарифы Travel Design">
-        <p className={styles.eyebrow}>Тарифы<br />Travel Design</p>
-        <div><h4>Base</h4><p>Маршрут для поездки с одной базой проживания.</p></div>
-        <div><h4>Plus</h4><p>Детализированный маршрут с несколькими базами проживания в одной стране.</p></div>
-        <div><h4>Global</h4><p>Разработка сложного маршрута, в том числе по нескольким странам.</p></div>
-        <Action href="/start?format=route">Создать маршрут</Action>
-      </div>
-      <div className={styles.remaining}><h2>Поддержка в пути и новые открытия<span className={styles.dot}>.</span></h2><p>Для путешествия и знакомства с городом.</p></div>
-      <article className={styles.compact}>
-        <div className={styles.identity}><span className={styles.number}>03</span><div><p className={styles.eyebrow}>Поддержка в поездке</p><h3>Travel Support</h3><p className={styles.subtitle}>Помощь во время путешествия.</p></div></div>
-        <Photo src="/website/assets/photos/test3-4401167.jpg" alt="Зал ожидания аэропорта с видом на самолёт" />
-        <div className={styles.copy}><p>Помогаем с организационными вопросами и изменениями планов во время путешествия.</p><Action href="/start">Обсудить поддержку</Action></div>
-      </article>
-      <article className={styles.compact}>
-        <div className={styles.identity}><span className={styles.number}>04</span><div><p className={styles.eyebrow}>Москва изнутри</p><h3>Moscow Guide</h3><p className={styles.subtitle}>Знакомство с городом.</p></div></div>
-        <Photo src="/website/assets/photos/test3-12900779.jpg" alt="Москва-река и Кремль" />
-        <div className={styles.copy}><p>Знакомство с Москвой в формате прогулки по подготовленному маршруту.</p><Action href="/start?format=moscow_guide">Открыть Москву</Action></div>
-      </article>
-      <div className={styles.help}><h3>Не уверены, какая услуга вам подойдёт?</h3><p>Расскажите о своих планах — поможем выбрать подходящий формат.</p><Action href="/start?format=undecided" red>Помогите выбрать</Action></div>
-    </div>
-  </section>;
+    </section>
+    <Plans />
+    <OtherServices />
+  </div>;
 }

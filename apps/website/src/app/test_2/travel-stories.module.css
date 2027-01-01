@@ -1,0 +1,57 @@
+.section {
+  --section-heading: var(--tc-blue);
+  --section-link: var(--tc-blue);
+  padding-top: 20px;
+}
+.header, .wrap, .footer { width: min(calc(100% - clamp(36px, 7vw, 104px)), var(--tc-container-max)); margin-inline: auto; }
+.header { padding: 26px 0 20px; }
+.header p { margin-top: 6px; }
+.story {
+  --from: var(--tc-paper);
+  --to: var(--tc-paper);
+  background: linear-gradient(180deg, var(--from), var(--to));
+  padding-block: clamp(24px, 4vw, 55px);
+}
+.section[data-archive-theme=country] .story[data-country=china] { --to: #eee4dc; }
+.section[data-archive-theme=country] .story[data-country=madagascar] { --from: #eee4dc; --to: #ede7ce; }
+.section[data-archive-theme=country] .story[data-country=thailand] { --from: #ede7ce; --to: #dfede8; }
+.section[data-archive-theme=country] .footer { --footer-start: #dfede8; }
+.wrap { display: grid; grid-template-rows: auto auto 1fr; gap: 10px; }
+.heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 14px; }
+.heading h3 { font-size: clamp(28px, 5.5vw, 64px); line-height: 1.05; }
+.heading span { font-variant-numeric: tabular-nums; }
+.figure { position: relative; aspect-ratio: 16 / 9; overflow: hidden; background: var(--tc-blue); }
+.figure > [data-photo-slot] { position: absolute; inset: 0; }
+.figure svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: white;
+  filter: drop-shadow(0 1px 3px #08192e);
+  pointer-events: none;
+}
+.figure svg path { stroke: currentColor; stroke-width: 3; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.story .figure figcaption {
+  margin: 0;
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 4px 8px;
+  background: var(--tc-blue);
+  color: white;
+  pointer-events: none;
+}
+.copy { align-self: center; }
+.copy .route { margin-block: 8px 2px; font-size: .88em; color: #445467; }
+.copy a, .footer a { display: inline-flex; align-items: center; min-height: 44px; gap: 7px; font-weight: 700; text-decoration: underline; }
+.footer {
+  width: 100%;
+  padding: 6px max(18px, 3.5vw, (100% - var(--tc-container-max)) / 2) 32px;
+  background: linear-gradient(180deg, var(--footer-start, var(--tc-paper)), var(--tc-paper));
+}
+@media (min-width: 721px) {
+  .wrap { grid-template: auto 1fr / minmax(0, 1.16fr) minmax(0, 1fr); column-gap: clamp(24px, 6vw, 96px); }
+  .heading { grid-column: 1 / -1; }
+  .copy { padding-block: 10px; }
+}

@@ -1,0 +1,124 @@
+.archive {
+  --dawn: #f0d7c8;
+  --sand: #efdfb9;
+  --water: #b7dedc;
+  position: relative;
+}
+.heading {
+  width: var(--measure);
+  margin: auto;
+  border-top: 1px solid var(--tc-red);
+  padding-top: clamp(24px, 4vw, 55px);
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.archive article { background: linear-gradient(var(--before), var(--tone) 36%, var(--tone) 63%, var(--after)); }
+.archive [data-country=china] { --before: var(--paper); --tone: var(--dawn); --after: #f0dbbf; }
+.archive [data-country=madagascar] { --before: #f0dbbf; --tone: var(--sand); --after: #d3dec9; }
+.archive [data-country=thailand] { --before: #d3dec9; --tone: var(--water); --after: var(--paper); }
+.spread {
+  width: var(--measure);
+  margin: auto;
+  padding-block: clamp(44px, min(6vw, 8svh), 108px);
+  display: grid;
+  grid-template: "photo title" auto "photo copy" auto / minmax(0, 1.15fr) minmax(0, 1fr);
+  column-gap: clamp(32px, 5vw, 92px);
+  row-gap: 22px;
+  align-content: center;
+}
+.title { grid-area: title; align-self: end; }
+.title h3 { font: 500 clamp(40px, 5.2vw, 82px)/1.07 var(--tc-font-body); letter-spacing: -.04em; }
+.title sup { top: -.94em; margin-left: .28em; font-size: .38em; font-weight: 400; vertical-align: baseline; letter-spacing: -.025em; }
+.title p { font: 400 clamp(22px, 2.2vw, 36px)/1.18 var(--serif); margin-top: 12px; text-wrap: balance; }
+.figure { grid-area: photo; position: relative; align-self: center; min-width: 0; }
+.figure .photo { height: clamp(350px, 34vw, 540px); }
+.figure figcaption { margin-top: 9px; font-size: 13px; letter-spacing: .025em; text-align: right; }
+.inset, .track { display: none; }
+.track { position: absolute; inset: 0; width: 100%; height: 92%; stroke: white; stroke-width: 1.35; stroke-linejoin: round; pointer-events: none; filter: drop-shadow(0 1px 3px #102640); }
+.archive[data-edition="1"] [data-country=china] .track,
+.archive[data-edition="2"] .track { display: block; }
+.copy { grid-area: copy; }
+.copy p { max-width: 56ch; }
+.copy ol { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 0; margin: 20px 0 8px; padding: 0; font-size: .85em; font-weight: 700; }
+.copy li { display: inline-flex; gap: 10px; align-items: center; margin-right: 10px; }
+.copy li::before { content: ""; height: 6px; width: 6px; border-radius: 50%; border: 1px solid var(--tc-red); }
+.copy li:first-child::before, .copy li:last-child::before { background: var(--tc-red); }
+.archive[data-edition="2"] .title h3, .archive[data-edition="4"] .title h3 { font-family: var(--serif); }
+.archive[data-edition="2"] .figure { padding-right: 24px; }
+.archive[data-edition="2"] figcaption { position: absolute; right: 0; top: 0; writing-mode: vertical-rl; margin: 0; }
+.archive[data-edition="2"] .copy p::first-letter, .archive[data-edition="4"] .copy p::first-letter {
+  float: left;
+  padding: .06em .12em 0 0;
+  color: #983522;
+  font: 400 3.3em/.82 var(--serif);
+}
+.archive[data-edition="3"] .spread { grid-template: "title title" auto "photo copy" 1fr / 1.25fr 1fr; }
+.archive[data-edition="3"] .title { display: flex; align-items: end; gap: 24px; }
+.archive[data-edition="3"] .title h3 { font-size: clamp(56px, 8vw, 130px); }
+.archive[data-edition="3"] .title p { max-width: 22ch; margin: 0 0 6px; }
+.archive[data-edition="3"] .copy { align-self: center; }
+.archive[data-edition="3"] .photo { height: clamp(300px, 28vw, 470px); }
+.archive[data-edition="3"] .copy ol { display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px; }
+.archive[data-edition="4"] .figure { padding: 0 12% 10% 0; }
+.archive[data-edition="4"] .inset {
+  display: block;
+  width: 48%;
+  height: 41%;
+  object-fit: cover;
+  border: clamp(5px, .7vw, 10px) solid #fffdf6;
+  position: absolute;
+  bottom: 4%;
+  right: 1%;
+  transform: rotate(5deg);
+  box-shadow: 0 12px 30px #172f5029;
+  pointer-events: none;
+}
+.archive[data-edition="4"] figcaption { text-align: left; width: 54%; }
+.archive[data-edition="4"] .figure::after {
+  content: "";
+  position: absolute;
+  top: -4%;
+  right: 5%;
+  width: 21%;
+  aspect-ratio: 1;
+  background: url("./postmark.svg") center/contain no-repeat;
+  transform: rotate(-17deg);
+  pointer-events: none;
+}
+@media (min-width: 701px) {
+  .archive[data-edition="2"] [data-country=madagascar] .spread,
+  .archive[data-edition="4"] [data-country=madagascar] .spread { grid-template-areas: "title photo" "copy photo"; grid-template-columns: 1fr 1.15fr; }
+}
+@media (max-width: 700px) {
+  .spread, .archive[data-edition="3"] .spread {
+    min-height: calc(100svh - var(--nav));
+    grid-template: "title" auto "photo" auto "copy" auto / minmax(0, 1fr);
+    row-gap: clamp(13px, 2.4svh, 24px);
+    padding-block: 26px;
+  }
+  .title h3, .archive[data-edition="3"] .title h3 { font-size: clamp(38px, 11vw, 58px); }
+  .title p { margin-top: 5px; font-size: clamp(19px, 5vw, 26px); }
+  .figure .photo, .archive[data-edition="3"] .photo { height: clamp(170px, 32svh, 84vw); }
+  .figure figcaption { font-size: 12px; margin-top: 5px; }
+  .copy ol { margin: 12px 0 3px; font-size: 13px; }
+  .archive[data-edition="3"] .title { display: block; }
+  .archive[data-edition="3"] .title p { max-width: none; margin-block: 6px 0; }
+  .archive[data-edition="3"] .figure { margin-inline: calc(-1 * var(--gutter)); }
+  .archive[data-edition="3"] figcaption { padding-inline: var(--gutter); }
+  .archive[data-edition="3"] .copy ol { display: flex; }
+  .archive[data-edition="4"] .figure { padding-bottom: 4%; }
+  .archive[data-edition="4"] .photo { height: clamp(155px, 27svh, 76vw); }
+  .archive[data-edition="4"] .figure::after { top: 3%; }
+}
+@media (max-height: 740px) and (max-width: 700px) {
+  .spread, .archive[data-edition="3"] .spread { padding-block: 14px; gap: 10px; }
+  .figure .photo, .archive[data-edition="3"] .photo, .archive[data-edition="4"] .photo { height: clamp(116px, 24svh, 64vw); }
+}
+@media (max-width: 350px) and (max-height: 680px) {
+  .spread, .archive[data-edition="3"] .spread { gap: 8px; }
+  .figure .photo, .archive[data-edition="3"] .photo, .archive[data-edition="4"] .photo { height: 18svh; }
+  .copy ol { margin-block: 6px 0; }
+}

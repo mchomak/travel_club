@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none" stroke="#b93625" opacity=".85">
+  <defs><path id="rim" d="M18 60a42 42 0 1 1 84 0a42 42 0 1 1-84 0"/></defs>
+  <circle cx="60" cy="60" r="54" stroke-dasharray="5 1 28 2 7 1"/>
+  <circle cx="60" cy="60" r="51" stroke-width=".6"/>
+  <circle cx="60" cy="60" r="37"/>
+  <text fill="#b93625" stroke="none" font-family="sans-serif" font-size="9" letter-spacing="2.6"><textPath href="#rim" startOffset="11%">TRAVEL CLUB</textPath><textPath href="#rim" startOffset="61%">FIELD NOTES</textPath></text>
+  <path d="M26 69l17-21 9 8 13-22 25 36M38 54l5 2 3-4m11-4 8 3 5-8m-27 28 10-17m14-6 12 22M25 74q10-5 20 0t20 0 20 0m-53 6q7-4 16 0t17 0 17 0M9 60h10m82 0h10"/>
+  <circle cx="78" cy="42" r="4"/>
+</svg>

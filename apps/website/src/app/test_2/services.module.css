@@ -1,0 +1,46 @@
+.section {
+  --section-heading: var(--tc-blue);
+  --section-link: var(--tc-blue);
+  padding: 20px 0 clamp(48px, 7vw, 94px);
+}
+.wrap { width: min(calc(100% - clamp(36px, 7vw, 104px)), var(--tc-container-max)); margin-inline: auto; }
+.header { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 12px 28px; margin: 20px 0 24px; }
+.header a, .others a { display: inline-flex; align-items: center; min-height: 44px; gap: 8px; font-weight: 700; }
+.feature { display: grid; color: var(--tc-paper); background: var(--tc-blue); }
+.photo { position: relative; min-width: 0; aspect-ratio: 16 / 9; isolation: isolate; }
+.photo img { object-fit: cover; object-position: center 58%; }
+.photo svg { position: absolute; inset: 0; width: 100%; height: 100%; color: white; filter: drop-shadow(0 1px 3px #101e32); }
+.photo svg path { stroke: currentColor; stroke-width: 3; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.photo[data-route=red] svg { color: var(--tc-red); filter: drop-shadow(0 0 1px white) drop-shadow(0 0 1px white); }
+.copy { padding: clamp(20px, 4vw, 56px); align-self: center; }
+.copy h3 { color: var(--tc-paper); font-size: clamp(28px, 4vw, 54px); }
+.subtitle { font-weight: 700; margin-block: 4px 10px; }
+.feature .copy .primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  padding: 8px 15px;
+  margin-top: 16px;
+  background: var(--tc-paper);
+  color: var(--tc-blue);
+  font-weight: 700;
+}
+.feature a:focus-visible { outline-color: var(--tc-paper); }
+.tariffControls { display: flex; justify-content: flex-end; padding-block: 10px 4px; }
+.tariffControls > div { margin-inline: 0; }
+.tariffs { border-block: 1px solid #172f5040; }
+.tariffs summary { min-height: 48px; padding-block: 12px; cursor: pointer; font-weight: 700; }
+.tariffs dl { display: grid; gap: 12px 22px; padding: 8px 0; }
+.tariffs dl > div { border-top: 1px solid #172f5033; padding-top: 8px; }
+.tariffs dl dt { font-weight: 700; }
+.tariffs > p { margin-block: 8px 16px; }
+.others { display: grid; gap: 12px 28px; margin-top: 26px; }
+.others article { padding: 12px 0; border-top: 1px solid #172f5040; min-width: 0; }
+.others p { margin-block: 4px; }
+@media (min-width: 721px) {
+  .feature { grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); }
+  .photo { aspect-ratio: auto; min-height: 330px; }
+  .tariffs dl, .others { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

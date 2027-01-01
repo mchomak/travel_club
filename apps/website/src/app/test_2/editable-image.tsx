@@ -14,13 +14,14 @@ type EditableImageProps = {
   preload?: boolean;
   decorative?: boolean;
   background?: boolean;
+  source?: { src: string; alt: string; position?: string };
 };
 
-export function EditableImage({ slotId, className, sizes = "100vw", preload = false, decorative = false, background = false }: EditableImageProps) {
+export function EditableImage({ slotId, className, sizes = "100vw", preload = false, decorative = false, background = false, source }: EditableImageProps) {
   const [editShown, setEditShown] = useState(false);
-  const slot = photoSlots[slotId];
+  const slot = { ...photoSlots[slotId], ...source };
   const editor = useImageEditor();
-  if (!slot) throw new Error(`Unknown photo slot: ${slotId}`);
+  if (!photoSlots[slotId]) throw new Error(`Unknown photo slot: ${slotId}`);
   const replacement = editor.photos[slotId];
   // Serve local photo assets directly; Next Image still provides native lazy loading and layout.
   return <div

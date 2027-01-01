@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 120" fill="none" stroke="#174c58" stroke-width="2">
+ <path d="M66 8q6-9 12 0l61 98q4 9-7 9H12q-11 0-7-9z" fill="#f4f5e7"/>
+ <path d="M72 13l59 95H13z" stroke-width="1"/>
+ <circle cx="85" cy="61" r="8"/>
+ <path d="M37 84q12-5 24 0t24 0 22 0M46 78q25-12 52 0M69 72q0-17-10-22m-10 10q0-10 10-10t15 7m-17 5q-3-8 2-12 0-10 12-10M51 45l8 5"/>
+ <text x="72" y="101" text-anchor="middle" fill="#174c58" stroke="none" font-family="sans-serif" font-size="12" letter-spacing="1">SAMUI ’26</text>
+</svg>

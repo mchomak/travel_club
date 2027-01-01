@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 98" fill="none" stroke="#af3324" stroke-width="2">
+ <rect x="3" y="3" width="138" height="92" rx="8" fill="#faf4e6"/>
+ <rect x="8" y="8" width="128" height="82" rx="5" stroke-width="1"/>
+ <path d="M15 64h114M21 60V44h8v16m5 0V36l9-4v28m9 0 5-19m5 0 5 19M59 31V12m17 48V34l9-9v35m8 0V19l8 8v33m7 0V40h12v20"/>
+ <circle cx="59" cy="36" r="6"/><circle cx="59" cy="22" r="2"/>
+ <text x="72" y="82" text-anchor="middle" stroke="none" fill="#af3324" font-family="sans-serif" font-size="12" letter-spacing="2">SHANGHAI ’25</text>
+</svg>
