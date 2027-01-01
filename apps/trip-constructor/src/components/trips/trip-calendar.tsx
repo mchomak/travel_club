@@ -401,7 +401,7 @@ export function TripCalendar({ days, items, calculation, baseCurrency, onOpenIte
         <button type="button" aria-label="Предыдущие дни" disabled={safeStart === 0} onClick={() => setPageStart(Math.max(0, safeStart - pageSize))}><ChevronLeft size={18} aria-hidden /></button>
         <button type="button" aria-label="Следующие дни" disabled={safeStart + pageSize >= orderedDays.length} onClick={() => setPageStart(safeStart + pageSize)}><ChevronRight size={18} aria-hidden /></button>
       </div>}
-      <details className={styles.options}><summary aria-label="Настройки календаря">Настройки</summary>
+      <details data-disclosure-overlay className={styles.options}><summary aria-label="Настройки календаря">Настройки</summary>
         <label className={styles.dateJump}>Перейти к дате
           <BrandDate aria-label="Перейти к дате" min={orderedDays[0].date} max={orderedDays[orderedDays.length - 1].date} value={orderedDays.find(day => day.id === selectedDayId)?.date ?? ""} onChange={event => {
             const index = orderedDays.findIndex(day => day.date === event.target.value);

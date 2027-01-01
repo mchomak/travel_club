@@ -63,7 +63,7 @@ function CompactLinks({ item, links, mapSources, showVisibility }: { item: ItemI
   const missing = links.filter(link => !item[link.name] && editing !== link.name);
   return <div className={`field-wide ${styles.compactLinks}`}>
     {links.map(link => <CompactLinkRow key={link.name} definition={link} value={item[link.name]} editing={editing === link.name} setEditing={setEditing} sources={link.name === "map_url" ? mapSources : []} />)}
-    {missing.length > 0 && <details className={styles.addLink}><summary><Plus size={17} aria-hidden />Добавить ссылку</summary><div>{missing.map(link => <button type="button" key={link.name} aria-label={`Добавить: ${link.label}`} onClick={event => { event.currentTarget.closest("details")!.open = false; setEditing(link.name); }}>{link.label}</button>)}</div></details>}
+    {missing.length > 0 && <details data-disclosure-overlay className={styles.addLink}><summary><Plus size={17} aria-hidden />Добавить ссылку</summary><div>{missing.map(link => <button type="button" key={link.name} aria-label={`Добавить: ${link.label}`} onClick={event => { event.currentTarget.closest("details")!.open = false; setEditing(link.name); }}>{link.label}</button>)}</div></details>}
     {showVisibility && <><label className="check-field"><input type="checkbox" {...register("publish_external_url")} /><span>Показывать ссылки клиенту</span></label>
     <span className={styles.visibilityHint}>Для всех ссылок</span></>}
   </div>;
@@ -82,7 +82,7 @@ function CompactLinkRow({ definition: { name, label }, value, editing, setEditin
       <Icon size={18} aria-hidden />
       <div className={styles.compactLinkText}><strong>{label}</strong><span title={value}>{url?.hostname ?? "Проверьте адрес"}</span></div>
       {url ? <a className={styles.linkIconButton} href={value} target="_blank" rel="noopener noreferrer" aria-label={`Открыть ссылку «${label}»`} title="Открыть ссылку"><ExternalLink size={18} aria-hidden /></a> : <span className={styles.linkIconButton} aria-hidden />}
-      <details className={styles.linkMenu}><summary className={styles.linkIconButton} aria-label={`Действия: ${label}`} title="Действия со ссылкой"><Ellipsis size={18} aria-hidden /></summary><div>
+      <details data-disclosure-overlay className={styles.linkMenu}><summary className={styles.linkIconButton} aria-label={`Действия: ${label}`} title="Действия со ссылкой"><Ellipsis size={18} aria-hidden /></summary><div>
         <button type="button" aria-label={`Изменить ссылку «${label}»`} onClick={event => { event.currentTarget.closest("details")!.open = false; setEditing(name); }}>Изменить</button>
         <button type="button" className="text-danger" aria-label={`Удалить ссылку «${label}»`} onClick={event => { event.currentTarget.closest("details")!.open = false; setValue(name, null, { shouldDirty: true, shouldValidate: true }); setEditing(null); }}>Удалить</button>
       </div></details>

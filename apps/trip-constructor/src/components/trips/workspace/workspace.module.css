@@ -13,10 +13,28 @@
 .commandPopup button:hover, .commandPopup button:focus-visible { background:var(--soft-green); }
 .dateModes label { justify-content:flex-start; }
 .dateModes input[type="radio"] { flex:none; width:auto; min-width:0; margin:0; }
-.nav, .days { display:flex; gap:6px; min-width:0; overflow-x:auto; overscroll-behavior-x:contain; padding:14px 0; scrollbar-width:thin; scrollbar-color:var(--constructor-accent-11) transparent; }
+.nav, .days { position:relative; display:flex; gap:6px; min-width:0; overflow-x:auto; overscroll-behavior-x:contain; padding:14px 0; scrollbar-width:thin; scrollbar-color:var(--constructor-accent-11) transparent; }
 .nav { gap:4px; padding:4px; margin:8px 0; width:fit-content; max-width:100%; border-radius:10px; background:var(--constructor-nav); }
 .nav button, .days button { flex:none; display:flex; align-items:center; justify-content:center; gap:8px; min-height:44px; padding:0 13px; border-radius:9px; font-size:0.875rem; color:var(--color-muted); }
 .nav button[aria-pressed="true"], .days button[aria-pressed="true"] { background:var(--color-paper); color:var(--color-accent); font-weight:700; box-shadow:0 1px 3px var(--constructor-shadow-02); }
+.nav button, .days button { position:relative; }
+.selectionIndicator {
+  --selection-duration: 170ms;
+  position:absolute;
+  top:4px;
+  left:0;
+  height:44px;
+  border-radius:9px;
+  background:var(--color-paper);
+  box-shadow:0 1px 3px var(--constructor-shadow-02);
+  pointer-events:none;
+  visibility:hidden;
+  transition:transform var(--selection-duration) ease-out, width var(--selection-duration) ease-out;
+}
+.days .selectionIndicator { top:14px; --selection-duration:150ms; }
+.selectionIndicator[data-visible] { visibility:visible; }
+.selectionIndicator[data-visible] ~ button[aria-pressed="true"] { background:transparent; box-shadow:none; }
+@media (prefers-reduced-motion: reduce) { .selectionIndicator { transition:none; } }
 .content { min-width:0; }
 :global(.admin-shell):has(.top) { --workspace-sticky-top: 76px; }
 @media (max-width: 1100px) { :global(.admin-shell):has(.top) { --workspace-sticky-top: 130px; } }

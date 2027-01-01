@@ -21,7 +21,7 @@ export function GeographicPoint({ label, place, name, options, onChange, fieldNa
       <div className={styles.heading}>
         <MapPin size={19} aria-hidden />
         <div><strong>{place?.name || name || "Место не выбрано"}</strong><span>{place?.address || (place || name ? "Адрес не указан" : "Выберите место или добавьте его по ссылке")}</span></div>
-        <details className={styles.menu}>
+        <details data-disclosure-overlay className={styles.menu}>
           <summary aria-label={`Действия: ${label}`}><Ellipsis size={20} aria-hidden /></summary>
           <div><button type="button" onClick={event => { event.currentTarget.closest("details")!.open = false; setEditing(value => !value); }}>{editing ? "Закрыть" : "Изменить место"}</button>
           {place && <button type="button" className="text-danger" onClick={event => { event.currentTarget.closest("details")!.open = false; onChange(null, name || place.name, "unlink"); setEditing(false); }}>Удалить привязку</button>}</div>

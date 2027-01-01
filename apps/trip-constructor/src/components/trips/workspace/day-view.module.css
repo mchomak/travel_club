@@ -78,6 +78,9 @@
 .stages summary > span { flex: 1; }
 .stages summary small { margin-inline-start: 4px; padding: .1em .45em; border-radius: .4em; background: var(--soft-green); font-variant-numeric: tabular-nums; }
 .stages[open] summary > svg:last-child { transform: rotate(180deg); }
+@media (prefers-reduced-motion: no-preference) {
+  .stages summary > svg:last-child { transition: transform 170ms ease-out; }
+}
 .stages ol { margin: 0 12px 12px; padding: 8px 0 0; border-top: 1px solid var(--color-line); list-style: none; }
 .stages li { position: relative; display: grid; grid-template-columns: 5ch minmax(0, 1fr); gap: 10px; padding: 5px 0 5px 16px; }
 .stages li { background: linear-gradient(var(--color-line), var(--color-line)) left top / 1px 100% no-repeat; }

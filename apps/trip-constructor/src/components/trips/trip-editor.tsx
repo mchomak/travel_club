@@ -24,6 +24,7 @@ import { FormDraftContext, type FormDraft } from "./workspace/form-drafts";
 import { DatePanel } from "./workspace/date-panel";
 import { DayView } from "./workspace/day-view";
 import { DayNavigation } from "./workspace/day-navigation";
+import { SelectionIndicator } from "./workspace/selection-indicator";
 import { MapView } from "./workspace/map-view";
 import { WorkView } from "./workspace/work-view";
 import { ClientView } from "./workspace/client-view";
@@ -597,7 +598,10 @@ function Editor({ session }: { session: DraftSession }) {
       </div>
     </header>
     <div className={styles.workspaceBody}>
-    {section !== "client" && <nav className={styles.nav} aria-label="Разделы поездки">{workspaceSections.map(([id, label, Icon]) => <button key={id} type="button" aria-pressed={section === id} onClick={() => navigateWorkspace(id)}><Icon size={18} aria-hidden />{label}</button>)}</nav>}
+    {section !== "client" && <nav className={styles.nav} aria-label="Разделы поездки">
+      <SelectionIndicator selected={section} />
+      {workspaceSections.map(([id, label, Icon]) => <button key={id} type="button" aria-pressed={section === id} onClick={() => navigateWorkspace(id)}><Icon size={18} aria-hidden />{label}</button>)}
+    </nav>}
     <DraftControls session={session} state={state} active={formSlot.id} blocked={formActive || mapDirty || workInvalid || clientPanelOpen}
       recover={recoverForm} apply={reimportApplied} historyOpen={historyOpen} onHistoryClose={() => setHistoryOpen(false)} saveLabel={saveLabel} compactStatus={section === "client"} toolbarTarget={section === "client" ? clientToolbar : toolbarTarget}>
       {section !== "client" && trip.items.some(item => item.price_pending) && <button type="button" className={styles.financeNotice} title="Стоимость некоторых переездов не указана. Добавьте цены в бюджете." onClick={() => navigateWorkspace("budget")}>Смета неполная</button>}

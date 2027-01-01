@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
 import { BedDouble, BusFront, CarFront, Coffee, Footprints, Landmark, Plane, Plus, Shield, Utensils, ChevronDown, ChevronRight, ListOrdered } from "lucide-react";
 import type { Calculation, ItemInput, TripInput } from "@/lib/contracts";
 import { minuteOfTime, timeOfMinute } from "@/lib/calendar-interaction";
@@ -23,6 +23,15 @@ export function DayView({ trip, dayId, calculation, selectedItemId, onOpen, onDe
 }) {
   const program = useMemo(() => getDayProgram(trip, dayId), [trip, dayId]);
   const warnings = useMemo(() => reviewTrip(trip, dayId), [trip, dayId]);
+  const view = useRef<HTMLElement>(null);
+  const previousDay = useRef(dayId);
+  useLayoutEffect(() => {
+    const changed = previousDay.current !== dayId;
+    previousDay.current = dayId;
+    if (!changed || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    const animation = view.current?.animate?.([{ opacity: 0.45 }, { opacity: 1 }], { duration: 150, easing: "ease-out" });
+    return () => animation?.cancel();
+  }, [dayId]);
   const { day, entries, route } = program;
   if (!day) return null;
   const city = [day.country, day.city, day.place].filter(Boolean).join(" · ");
@@ -48,7 +57,7 @@ export function DayView({ trip, dayId, calculation, selectedItemId, onOpen, onDe
     [items[index], items[target]] = [items[target], items[index]];
     onReorder(items);
   }
-  return <section className={styles.view} aria-label="Программа дня">
+  return <section ref={view} className={styles.view} aria-label="Программа дня">
     <header className={styles.heading}>
       <div><h2>{day.title || city || "Программа дня"}</h2>{day.title && city && <p>{city}</p>}</div>
       <div className={styles.actions}>{total && <strong>{formatMoney(total, trip.base_currency)}</strong>}<button type="button" className="secondary-button" onClick={onDetails}>Детали дня</button>{onAddEvent && <button type="button" className={styles.add} onClick={onAddEvent}><Plus size={18} aria-hidden />Добавить событие</button>}</div>

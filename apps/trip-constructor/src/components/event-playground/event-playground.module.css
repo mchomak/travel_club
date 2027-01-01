@@ -38,6 +38,13 @@
 .metrics svg { flex: none; }
 .sections { display: grid; gap: .65rem; margin-top: .25rem; }
 .sections > [role="tabpanel"]:not([hidden]) { display: grid; gap: .65rem; }
+@media (prefers-reduced-motion: no-preference) {
+  .sections > [role="tabpanel"]:not([hidden]) { animation: editor-tab-enter 150ms ease-out; }
+}
+@keyframes editor-tab-enter {
+  from { opacity: .45; }
+  to { opacity: 1; }
+}
 .summaryCard { background:#eef4ef; border:1px solid #d5e2d8; border-radius:12px; padding:1rem; clear:both; }
 .summaryIdentity { display:flex; gap:1rem; align-items:center; }
 .summaryIdentity :global(.field) { flex:1; min-width:0; }
